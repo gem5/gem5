@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021 ARM Limited
+ * Copyright (c) 2021, 2026 Arm Limited
  * All rights reserved.
  *
  * The license below extends only to copyright in the software and shall
@@ -54,6 +54,8 @@ SimpleExtLink::SimpleExtLink(const Params &p)
     // endpoint bandwidth multiplier - message size multiplier ratio,
     // determines the link bandwidth in bytes
     m_bw_multiplier = p.bandwidth_factor;
+
+    m_port_buffers = p.port_buffers;
 }
 
 void
@@ -65,7 +67,8 @@ SimpleExtLink::print(std::ostream& out) const
 SimpleIntLink::SimpleIntLink(const Params &p)
     : BasicIntLink(p),
       m_bw_multiplier(p.bandwidth_factor),
-      m_buffers(p.buffers)
+      m_link_buffers(p.link_buffers),
+      m_port_buffers(p.port_buffers)
 {
 
 }

@@ -59,7 +59,7 @@ class WeightBased : public BaseRoutingUnit
     WeightBased(const Params &p);
 
     void addOutPort(LinkID link_id,
-                    const std::vector<MessageBuffer *> &m_out_buffer,
+                    const std::vector<VNetBuffers> &m_out_buffer,
                     const NetDest &routing_table_entry,
                     const PortDirection &dst_inport,
                     const PortDirection &src_outport,
@@ -73,7 +73,7 @@ class WeightBased : public BaseRoutingUnit
     struct LinkInfo {
         const LinkID m_link_id;
         const NetDest m_routing_entry;
-        const std::vector<MessageBuffer*> m_out_buffers;
+        const std::vector<VNetBuffers> m_out_buffers;
         int m_order;
         int m_weight;
     };

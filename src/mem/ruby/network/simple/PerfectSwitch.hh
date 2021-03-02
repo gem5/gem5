@@ -76,9 +76,13 @@ class PerfectSwitch : public Consumer
     { return csprintf("PerfectSwitch-%i", m_switch_id); }
 
     void init(SimpleNetwork *);
-    void addInPort(const std::vector<MessageBuffer *> &in,
+
+    // one buffer per vnet per channel
+    typedef std::vector<MessageBuffer *> VNetBuffers;
+
+    void addInPort(const std::vector<VNetBuffers> &in,
                    const PortDirection &dst_inport);
-    void addOutPort(const std::vector<MessageBuffer *> &out,
+    void addOutPort(const std::vector<VNetBuffers> &out,
                     const NetDest &routing_table_entry,
                     const PortDirection &dst_inport,
                     const PortDirection &src_outport, Tick routing_latency,
@@ -98,37 +102,41 @@ class PerfectSwitch : public Consumer
     PerfectSwitch& operator=(const PerfectSwitch& obj);
 
     void operateVnet(int vnet);
-    void operateMessageBuffer(MessageBuffer *b, int vnet);
+    void operateMessageBuffer(MessageBuffer *b, int vnet, int ch);
 
     const SwitchID m_switch_id;
     Switch * const m_switch;
 
     // Vector of queues associated to each port.
-    std::vector<std::vector<MessageBuffer*> > m_in;
-    std::vector<PortDirection> m_in_dir;
+    // Each entry contains one or more buffer per vnet (if vnet has multiple
+    // physical chs). Buffer vector is empty for the vnet if port not using it
 
-    // Each output port also has a latency for routing to that port
+    struct InputPort
+    {
+        PortDirection dir;
+        std::vector<VNetBuffers> buffers;
+    };
+    std::vector<InputPort> m_in;
+
     struct OutputPort
     {
         Tick latency;
-        std::vector<MessageBuffer*> buffers;
+        std::vector<VNetBuffers> buffers;
     };
     std::vector<OutputPort> m_out;
 
-    // input ports ordered by priority; indexed by vnet first
-    std::vector<std::vector<MessageBuffer*> > m_in_prio;
-    // input ports grouped by priority; indexed by vnet,prio_lv
-    std::vector<std::vector<std::vector<MessageBuffer*>>> m_in_prio_groups;
+    // input port buffers ordered by priority; indexed by vnet first
+    std::vector<std::vector<VNetBuffers *>> m_in_prio;
+    // input ports buffers grouped by priority; indexed by vnet,prio_lv
+    std::vector<std::vector<std::vector<VNetBuffers *>>> m_in_prio_groups;
 
-    void updatePriorityGroups(int vnet, MessageBuffer* buf);
+    void updatePriorityGroups(int vnet, VNetBuffers *buf);
 
     uint32_t m_virtual_networks;
     int m_wakeups_wo_switch;
 
     SimpleNetwork* m_network_ptr;
     std::vector<int> m_pending_message_count;
-
-    MessageBuffer* inBuffer(int in_port, int vnet) const;
 };
 
 inline std::ostream&

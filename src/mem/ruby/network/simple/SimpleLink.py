@@ -1,4 +1,4 @@
-# Copyright (c) 2021 ARM Limited
+# Copyright (c) 2021, 2026 Arm Limited
 # All rights reserved.
 #
 # The license below extends only to copyright in the software and shall
@@ -52,6 +52,65 @@ class SimpleExtLink(BasicExtLink):
     cxx_header = "mem/ruby/network/simple/SimpleLink.hh"
     cxx_class = "gem5::ruby::SimpleExtLink"
 
+    # Port buffers used between the PerfectSwitch and Throttle objects for the
+    # output port connected to this link. One buffer is allocated per vnet.
+    # These are created by setup_buffers and the user should not
+    # set these manually.
+    port_buffers = VectorParam.MessageBuffer([], "Buffers for ext_links")
+
+    # Number of channels per vnet for this links.
+    # May be set manually if != than network.physical_vnets_channels
+    physical_vnets_channels = VectorParam.Int(
+        [], "Number of channels per vnet"
+    )
+
+    def setup_buffers(self, network):
+        if len(self.port_buffers) > 0:
+            fatal("User should not manually set port buffers")
+
+        num_vnets = int(network.number_of_virtual_networks)
+
+        # Are we using shared channels?
+        shared = False
+
+        # An empty network list means all vnets share one physical channel.
+        # Otherwise, use a per-link override when supplied, or inherit the
+        # network default.
+        if len(network.physical_vnets_channels) == 0:
+            if len(self.physical_vnets_channels) > 0:
+                fatal(
+                    "Per-link physical_vnets_channels overrides require "
+                    "network.physical_vnets_channels"
+                )
+            shared = True
+        elif len(self.physical_vnets_channels) == 0:
+            self.physical_vnets_channels = network.physical_vnets_channels
+
+        if not shared and (len(self.physical_vnets_channels) != num_vnets):
+            fatal("physical_vnets_channels must provide a count for all vnets")
+
+        # For external links we always have only one output buffer per vnet,
+        # so unlike SimpleIntLink allocate only one port buffer per vnet
+        buffers = []
+        for i in range(num_vnets):
+            channel_count = (
+                1 if shared else int(self.physical_vnets_channels[i])
+            )
+
+            buffer_size = network.buffer_size * channel_count
+            max_dequeue_rate = channel_count
+
+            buffers.append(
+                MessageBuffer(
+                    ordered=True,
+                    buffer_size=buffer_size,
+                    allow_zero_latency=True,
+                    max_dequeue_rate=max_dequeue_rate,
+                )
+            )
+            setattr(self, "port_buffer_vnet%d" % i, buffers[-1])
+        self.port_buffers = buffers
+
 
 class SimpleIntLink(BasicIntLink):
     type = "SimpleIntLink"
@@ -59,41 +118,87 @@ class SimpleIntLink(BasicIntLink):
     cxx_class = "gem5::ruby::SimpleIntLink"
 
     # Buffers for this internal link.
-    # One buffer is allocated per vnet when setup_buffers is called.
+    # One buffer is allocated per vnet per ch when setup_buffers is called.
     # These are created by setup_buffers and the user should not
     # set these manually.
-    buffers = VectorParam.MessageBuffer([], "Buffers for int_links")
+    link_buffers = VectorParam.MessageBuffer([], "Buffers for int_links")
+    # Port buffers used between the PerfectSwitch and Throttle objects for the
+    # output port connected to this link. One buffer is allocated per vnet per
+    # ch.
+    # These are created by setup_buffers and the user should not
+    # set these manually.
+    port_buffers = VectorParam.MessageBuffer([], "Buffers for int_links")
+    # Number of channels per vnet for this links. Also don't set it manually
+    physical_vnets_channels = VectorParam.Int(
+        [], "Number of channels per vnet"
+    )
 
     def setup_buffers(self, network):
-        if len(self.buffers) > 0:
-            fatal("User should not manually set links' \
-                   in_buffers or out_buffers")
+        if len(self.link_buffers) > 0:
+            fatal("User should not manually set link buffers")
+        if len(self.port_buffers) > 0:
+            fatal("User should not manually set port buffers")
 
-        # The network needs number_of_virtual_networks buffers per
-        # in and out port
-        buffers = []
-        for i in range(int(network.number_of_virtual_networks)):
-            buffers.append(MessageBuffer(ordered=True))
+        num_vnets = int(network.number_of_virtual_networks)
 
-        # If physical_vnets_channels is set we adjust the buffer sizes and
-        # the max_dequeue_rate in order to achieve the expected thoughput
-        # assuming a fully pipelined link, i.e., throughput of 1 msg per cycle
-        # per channel (assuming the channels width matches the protocol
-        # logical message size, otherwise maximum thoughput may be smaller).
+        # An empty network list means all vnets share one physical channel.
+        # Otherwise, use a per-link override when supplied, or inherit the
+        # network default.
+
+        # Are we using shared channels?
+        shared = False
+
+        if len(network.physical_vnets_channels) == 0:
+            if len(self.physical_vnets_channels) > 0:
+                fatal(
+                    "Per-link physical_vnets_channels overrides require "
+                    "network.physical_vnets_channels"
+                )
+            shared = True
+        elif len(self.physical_vnets_channels) == 0:
+            self.physical_vnets_channels = network.physical_vnets_channels
+
+        if not shared and (len(self.physical_vnets_channels) != num_vnets):
+            fatal("physical_vnets_channels must provide a count for all vnets")
+
+        # adjust the buffer sizes and the max_dequeue_rate in order to achieve
+        # the expected thoughput assuming a fully pipelined link, i.e.,
+        # throughput of 1 msg per cycle per channel (assuming the channels
+        # width matches the protocol logical message size, otherwise maximum
+        # thoughput may be smaller).
         # In MessageBuffer, an entry occupied by a dequeued message at cycle
         # X will available for enqueuing another message at cycle X+1. So
         # for a 1 cy enqueue latency, 2 entries are needed. For any latency,
         # the size should be at least latency+1.
-        if len(network.physical_vnets_channels) != 0:
-            assert len(network.physical_vnets_channels) == int(
-                network.number_of_virtual_networks
+        buffers = []
+        for i in range(num_vnets):
+            channel_count = (
+                1 if shared else int(self.physical_vnets_channels[i])
             )
-            for i in range(int(network.number_of_virtual_networks)):
-                buffers[i].buffer_size = network.physical_vnets_channels[i] * (
-                    self.latency + 1
+            for j in range(channel_count):
+                buffers.append(
+                    MessageBuffer(
+                        ordered=True,
+                        buffer_size=self.latency + 1,
+                        max_dequeue_rate=1,
+                    )
                 )
-                buffers[i].max_dequeue_rate = network.physical_vnets_channels[
-                    i
-                ]
+                setattr(self, "link_buffer_vnet%d_ch%d" % (i, j), buffers[-1])
+        self.link_buffers = buffers
 
-        self.buffers = buffers
+        buffers = []
+        for i in range(num_vnets):
+            channel_count = (
+                1 if shared else int(self.physical_vnets_channels[i])
+            )
+            for j in range(channel_count):
+                buffers.append(
+                    MessageBuffer(
+                        ordered=True,
+                        buffer_size=network.buffer_size,
+                        allow_zero_latency=True,
+                        max_dequeue_rate=1,
+                    )
+                )
+                setattr(self, "port_buffer_vnet%d_ch%d" % (i, j), buffers[-1])
+        self.port_buffers = buffers

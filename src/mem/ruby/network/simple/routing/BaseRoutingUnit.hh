@@ -66,8 +66,10 @@ class BaseRoutingUnit : public SimObject
     {
     }
 
+    typedef std::vector<MessageBuffer *> VNetBuffers;
+
     virtual void addOutPort(LinkID link_id,
-                            const std::vector<MessageBuffer *> &m_out_buffer,
+                            const std::vector<VNetBuffers> &m_out_buffer,
                             const NetDest &routing_table_entry,
                             const PortDirection &dst_inport,
                             const PortDirection &src_outport,

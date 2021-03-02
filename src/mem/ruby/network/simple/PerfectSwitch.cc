@@ -78,25 +78,33 @@ PerfectSwitch::init(SimpleNetwork *network_ptr)
 }
 
 void
-PerfectSwitch::addInPort(const std::vector<MessageBuffer *> &in,
+PerfectSwitch::addInPort(const std::vector<PerfectSwitch::VNetBuffers> &_in,
                          const PortDirection &dst_inport)
 {
     NodeID port = m_in.size();
-    m_in.push_back(in);
-    m_in_dir.push_back(dst_inport);
+    m_in.push_back({dst_inport, _in});
+
+    assert(m_in.empty() || (m_in.back().buffers.size() == _in.size()));
+
+    std::vector<PerfectSwitch::VNetBuffers> &in = m_in.back().buffers;
 
     for (int i = 0; i < in.size(); ++i) {
-        if (in[i] != nullptr) {
-            in[i]->setConsumer(this);
-            in[i]->setIncomingLink(port);
-            in[i]->setVnet(i);
-            updatePriorityGroups(i, in[i]);
+        if (!in[i].empty()) {
+            assert(in[i][0] != nullptr);
+            [[maybe_unused]] int prio = in[i][0]->routingPriority();
+            for (int j = 0; j < in[i].size(); ++j) {
+                assert(prio == in[i][j]->routingPriority());
+                in[i][j]->setConsumer(this);
+                in[i][j]->setIncomingLink(port);
+                in[i][j]->setVnet(i);
+            }
+            updatePriorityGroups(i, &(in[i]));
         }
     }
 }
 
 void
-PerfectSwitch::updatePriorityGroups(int vnet, MessageBuffer* in_buf)
+PerfectSwitch::updatePriorityGroups(int vnet, VNetBuffers *in_buf)
 {
     while (m_in_prio.size() <= vnet) {
         m_in_prio.emplace_back();
@@ -106,22 +114,25 @@ PerfectSwitch::updatePriorityGroups(int vnet, MessageBuffer* in_buf)
     m_in_prio[vnet].push_back(in_buf);
 
     std::sort(m_in_prio[vnet].begin(), m_in_prio[vnet].end(),
-        [](const MessageBuffer* i, const MessageBuffer* j)
-        { return i->routingPriority() < j->routingPriority(); });
+              [](const VNetBuffers *i, const VNetBuffers *j) {
+                  return i->front()->routingPriority() <
+                         j->front()->routingPriority();
+              });
 
     // reset groups
     m_in_prio_groups[vnet].clear();
-    int cur_prio = m_in_prio[vnet].front()->routingPriority();
+    int cur_prio = m_in_prio[vnet].front()->front()->routingPriority();
     m_in_prio_groups[vnet].emplace_back();
     for (auto buf : m_in_prio[vnet]) {
-        if (buf->routingPriority() != cur_prio)
+        if (buf->front()->routingPriority() != cur_prio) {
             m_in_prio_groups[vnet].emplace_back();
+        }
         m_in_prio_groups[vnet].back().push_back(buf);
     }
 }
 
 void
-PerfectSwitch::addOutPort(const std::vector<MessageBuffer *> &out,
+PerfectSwitch::addOutPort(const std::vector<VNetBuffers> &out,
                           const NetDest &routing_table_entry,
                           const PortDirection &dst_inport,
                           const PortDirection &src_outport,
@@ -138,17 +149,6 @@ PerfectSwitch::~PerfectSwitch()
 {
 }
 
-MessageBuffer*
-PerfectSwitch::inBuffer(int in_port, int vnet) const
-{
-    if (m_in[in_port].size() <= vnet) {
-        return nullptr;
-    }
-    else {
-        return m_in[in_port][vnet];
-    }
-}
-
 void
 PerfectSwitch::operateVnet(int vnet)
 {
@@ -159,13 +159,15 @@ PerfectSwitch::operateVnet(int vnet)
         // first check the port with the oldest message
         unsigned start_in_port = 0;
         Tick lowest_tick = MaxTick;
+        unsigned start_ch = 0;
         for (int i = 0; i < in.size(); ++i) {
-            MessageBuffer *buffer = in[i];
-            if (buffer) {
+            for (int j = 0; j < in[i]->size(); ++j) {
+                MessageBuffer *buffer = (*in[i])[j];
                 Tick ready_time = buffer->readyTime();
                 if (ready_time < lowest_tick){
                     lowest_tick = ready_time;
                     start_in_port = i;
+                    start_ch = j;
                 }
             }
         }
@@ -175,15 +177,18 @@ PerfectSwitch::operateVnet(int vnet)
         // check all ports starting with the one with the oldest message
         for (int i = 0; i < in.size(); ++i) {
             int in_port = (i + start_in_port) % in.size();
-            MessageBuffer *buffer = in[in_port];
-            if (buffer)
-                operateMessageBuffer(buffer, vnet);
+            for (int j = 0; j < in[in_port]->size(); ++j) {
+                int ch = (j + start_ch) % in[in_port]->size();
+                MessageBuffer *buffer = (*in[in_port])[ch];
+                operateMessageBuffer(buffer, vnet, ch);
+            }
         }
     }
 }
 
 void
-PerfectSwitch::operateMessageBuffer(MessageBuffer *buffer, int vnet)
+PerfectSwitch::operateMessageBuffer(MessageBuffer *buffer, int vnet,
+                                    int incoming_ch)
 {
     MsgPtr msg_ptr;
     Message *net_msg_ptr = NULL;
@@ -194,7 +199,8 @@ PerfectSwitch::operateMessageBuffer(MessageBuffer *buffer, int vnet)
     Tick current_time = m_switch->clockEdge();
 
     while (buffer->isReady(current_time)) {
-        DPRINTF(RubyNetwork, "incoming: %d\n", buffer->getIncomingLink());
+        DPRINTF(RubyNetwork, "incoming: link %d vnet %d ch %d\n",
+                buffer->getIncomingLink(), vnet, incoming_ch);
 
         // Peek at message
         msg_ptr = buffer->peekMsgPtr();
@@ -205,21 +211,30 @@ PerfectSwitch::operateMessageBuffer(MessageBuffer *buffer, int vnet)
 
         output_links.clear();
         m_switch->getRoutingUnit().route(
-            m_in_dir[buffer->getIncomingLink()], *net_msg_ptr, vnet,
+            m_in[buffer->getIncomingLink()].dir, *net_msg_ptr, vnet,
             m_network_ptr->isVNetOrdered(vnet), output_links);
 
         // Check for resources - for all outgoing queues
         bool enough = true;
+        std::vector<int> output_channels;
         for (int i = 0; i < output_links.size(); i++) {
             int outgoing = output_links[i].m_link_id;
             OutputPort &out_port = m_out[outgoing];
 
-            if (!out_port.buffers[vnet]->areNSlotsAvailable(1, current_time))
-                enough = false;
+            output_channels.push_back(-1);
+            for (int ch = 0; ch < out_port.buffers[vnet].size(); ++ch) {
+                if (out_port.buffers[vnet][ch]->areNSlotsAvailable(
+                        1, current_time)) {
+                    output_channels[i] = ch;
+                    break;
+                }
+            }
+            enough = enough && (output_channels[i] != -1);
 
-            DPRINTF(RubyNetwork, "Checking if node is blocked ..."
-                    "outgoing: %d, vnet: %d, enough: %d\n",
-                    outgoing, vnet, enough);
+            DPRINTF(RubyNetwork,
+                    "Checking if node is blocked ..."
+                    "outgoing: %d, vnet: %d ch: %d, enough: %d\n",
+                    outgoing, vnet, output_channels[i], enough);
         }
 
         // There were not enough resources
@@ -252,6 +267,9 @@ PerfectSwitch::operateMessageBuffer(MessageBuffer *buffer, int vnet)
         for (int i=0; i<output_links.size(); i++) {
             int outgoing = output_links[i].m_link_id;
             OutputPort &out_port = m_out[outgoing];
+            int outgoing_ch = output_channels[i];
+            assert(outgoing_ch >= 0);
+            assert(outgoing_ch < out_port.buffers[vnet].size());
 
             if (i > 0) {
                 // create a private copy of the unmodified message
@@ -270,12 +288,15 @@ PerfectSwitch::operateMessageBuffer(MessageBuffer *buffer, int vnet)
             net_msg_ptr->getDestination() = output_links[i].m_destinations;
 
             // Enqeue msg
-            DPRINTF(RubyNetwork, "Enqueuing net msg from "
-                    "inport[%d][%d] to outport [%d][%d].\n",
-                    buffer->getIncomingLink(), vnet, outgoing, vnet);
+            DPRINTF(RubyNetwork,
+                    "Enqueuing net msg from "
+                    "inport[%d][%d][%d] to outport [%d][%d][%d].\n",
+                    buffer->getIncomingLink(), vnet, incoming_ch, outgoing,
+                    vnet, outgoing_ch);
 
-            out_port.buffers[vnet]->enqueue(msg_ptr, current_time,
-                out_port.latency, m_switch->getNetPtr()->getRandomization(),
+            out_port.buffers[vnet][outgoing_ch]->enqueue(
+                msg_ptr, current_time, out_port.latency,
+                m_switch->getNetPtr()->getRandomization(),
                 m_switch->getNetPtr()->getWarmupEnabled());
         }
     }

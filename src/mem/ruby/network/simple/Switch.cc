@@ -44,6 +44,7 @@
 
 #include "base/cprintf.hh"
 #include "mem/ruby/network/MessageBuffer.hh"
+#include "mem/ruby/network/simple/SimpleLink.hh"
 #include "mem/ruby/network/simple/SimpleNetwork.hh"
 
 namespace gem5
@@ -54,19 +55,30 @@ namespace ruby
 
 using stl_helpers::operator<<;
 
-Switch::Switch(const Params &p)
-  : BasicRouter(p),
-    perfectSwitch(m_id, this, p.virt_nets),
-    m_int_routing_latency(p.int_routing_latency),
-    m_ext_routing_latency(p.ext_routing_latency),
-    m_routing_unit(*p.routing_unit), m_num_connected_buffers(0),
-    switchStats(this)
+namespace
 {
-    m_port_buffers.reserve(p.port_buffers.size());
-    for (auto& buffer : p.port_buffers) {
-        m_port_buffers.emplace_back(buffer);
+
+std::vector<int>
+effectiveChannels(const std::vector<int> &channels, int num_vnets)
+{
+    if (channels.empty()) {
+        return std::vector<int>(num_vnets, 1);
     }
+
+    assert(channels.size() == num_vnets);
+    return channels;
 }
+
+} // anonymous namespace
+
+Switch::Switch(const Params &p)
+    : BasicRouter(p),
+      perfectSwitch(m_id, this, p.virt_nets),
+      m_int_routing_latency(p.int_routing_latency),
+      m_ext_routing_latency(p.ext_routing_latency),
+      m_routing_unit(*(p.routing_unit)),
+      switchStats(this)
+{}
 
 void
 Switch::init()
@@ -77,99 +89,172 @@ Switch::init()
 }
 
 void
-Switch::addInPort(const std::vector<MessageBuffer *> &in,
-                  PortDirection dst_inport)
+Switch::addIntInPort(SimpleIntLink *link, PortDirection dst_inport)
 {
-    perfectSwitch.addInPort(in, dst_inport);
+    int num_vnets = m_network_ptr->params().number_of_virtual_networks;
+    const std::vector<int> channels =
+        effectiveChannels(link->params().physical_vnets_channels, num_vnets);
+
+    const std::vector<MessageBuffer *> &in = link->m_link_buffers;
+
+    std::vector<VNetBuffers> in_buffs;
+    int idx = 0;
+    for (int i = 0; i < num_vnets; ++i) {
+        in_buffs.emplace_back();
+        for (int j = 0; j < channels[i]; ++j) {
+            assert(idx < in.size());
+            assert(in[idx] != nullptr);
+            in_buffs.back().push_back(in[idx]);
+            ++idx;
+        }
+    }
+    assert(idx == in.size());
+
+    perfectSwitch.addInPort(in_buffs, dst_inport);
+}
+
+void
+Switch::addExtInPort(SimpleExtLink *link,
+                     const std::vector<MessageBuffer *> &ext_buffers,
+                     PortDirection dst_inport)
+{
+    int num_vnets = m_network_ptr->params().number_of_virtual_networks;
+    [[maybe_unused]] const std::vector<int> channels =
+        effectiveChannels(link->params().physical_vnets_channels, num_vnets);
+    assert(ext_buffers.size() == num_vnets);
+
+    std::vector<VNetBuffers> in_buffs;
+    for (int i = 0; i < num_vnets; ++i) {
+        in_buffs.emplace_back();
+        if (ext_buffers[i] != nullptr) {
+            in_buffs.back().push_back(ext_buffers[i]);
+        }
+    }
+
+    perfectSwitch.addInPort(in_buffs, dst_inport);
+}
+
+void
+Switch::addIntOutPort(SimpleIntLink *link, const NetDest &routing_table_entry,
+                      PortDirection dst_inport, PortDirection src_outport)
+{
+    int num_vnets = m_network_ptr->params().number_of_virtual_networks;
+    const std::vector<int> channels =
+        effectiveChannels(link->params().physical_vnets_channels, num_vnets);
+    std::vector<int> bw = m_network_ptr->params().physical_vnets_bandwidth;
+    bw.resize(channels.size(), link->m_bw_multiplier);
+
+    assert(link->m_link_buffers.size() == link->m_port_buffers.size());
+    addOutPort(link->name(), link->m_link_buffers, link->m_port_buffers,
+               routing_table_entry, link->m_latency, link->m_weight,
+               link->m_bw_multiplier, channels, bw, false, dst_inport,
+               src_outport);
+}
+
+void
+Switch::addExtOutPort(SimpleExtLink *link,
+                      const std::vector<MessageBuffer *> &ext_buffers,
+                      const NetDest &routing_table_entry,
+                      PortDirection dst_inport, PortDirection src_outport)
+{
+    int num_vnets = m_network_ptr->params().number_of_virtual_networks;
+    const std::vector<int> orig_channels =
+        effectiveChannels(link->params().physical_vnets_channels, num_vnets);
+    std::vector<int> orig_bw =
+        m_network_ptr->params().physical_vnets_bandwidth;
+    orig_bw.resize(orig_channels.size(), link->m_bw_multiplier);
+
+    // since the external links always have single buffer per vnet,
+    // force the number of channels to 1 and increment the bw accordingly
+    std::vector<int> new_channels;
+    std::vector<int> new_bw;
+    for (int i = 0; i < orig_channels.size(); ++i) {
+        new_channels.push_back(1);
+        new_bw.push_back(orig_bw[i] * orig_channels[i]);
+    }
+
+    assert(ext_buffers.size() == link->m_port_buffers.size());
+
+    addOutPort(link->name(), ext_buffers, link->m_port_buffers,
+               routing_table_entry, link->m_latency, link->m_weight,
+               link->m_bw_multiplier, new_channels, new_bw, true, dst_inport,
+               src_outport);
 }
 
 void
 Switch::addOutPort(std::string link_name,
-                   const std::vector<MessageBuffer *> &out,
+                   const std::vector<MessageBuffer *> &flat_out_buffers,
+                   const std::vector<MessageBuffer *> &flat_port_buffers,
                    const NetDest &routing_table_entry, Cycles link_latency,
-                   int link_weight, int bw_multiplier, bool is_external,
-                   PortDirection dst_inport, PortDirection src_outport)
+                   int link_weight, int link_bandwidth_multiplier,
+                   const std::vector<int> &physical_vnets_channels,
+                   const std::vector<int> &physical_vnets_bandwidth,
+                   bool is_external, PortDirection dst_inport,
+                   PortDirection src_outport)
 {
-    const std::vector<int> &physical_vnets_channels =
-        m_network_ptr->params().physical_vnets_channels;
+    int num_vnets = m_network_ptr->params().number_of_virtual_networks;
+    assert(num_vnets > 0);
+    assert(num_vnets == physical_vnets_channels.size());
+    assert(num_vnets == physical_vnets_bandwidth.size());
 
-    // Create a throttle
-    if (physical_vnets_channels.size() > 0 && !out.empty()) {
-        // Assign a different bandwith for each vnet channel if specified by
-        // physical_vnets_bandwidth, otherwise all channels use bw_multiplier
-        std::vector<int> physical_vnets_bandwidth =
-            m_network_ptr->params().physical_vnets_bandwidth;
-        physical_vnets_bandwidth.resize(out.size(), bw_multiplier);
+    std::vector<VNetBuffers> out_buffers;
+    std::vector<VNetBuffers> port_buffers;
+    int idx = 0;
+    for (int i = 0; i < num_vnets; ++i) {
+        out_buffers.emplace_back();
+        port_buffers.emplace_back();
+        for (int j = 0; j < physical_vnets_channels[i]; ++j) {
+            assert(idx < flat_out_buffers.size());
+            assert(flat_port_buffers[idx] != nullptr);
+            if (flat_out_buffers[idx] == nullptr) {
+                // Only possible with an external link.
+                assert(is_external && (j == 0));
+            }
 
-        throttles.emplace_back(m_id, m_network_ptr->params().ruby_system,
-            throttles.size(), link_latency,
-            physical_vnets_channels, physical_vnets_bandwidth,
+            out_buffers.back().push_back(flat_out_buffers[idx]);
+            port_buffers.back().push_back(flat_port_buffers[idx]);
+            ++idx;
+        }
+    }
+    assert(idx == flat_out_buffers.size());
+
+    assert(num_vnets == out_buffers.size());
+    assert(num_vnets == port_buffers.size());
+    for (int i = 0; i < num_vnets; ++i) {
+        assert(out_buffers[i].size() == port_buffers[i].size());
+        assert(out_buffers[i].size() == physical_vnets_channels[i]);
+    }
+    // An empty network-level channel list means that all vnets share one
+    // physical channel. This needs to use scalar throttle to share bw
+    // rather than each getting allocated a bw
+    if (m_network_ptr->params().physical_vnets_channels.empty()) {
+        throttles.emplace_back(
+            m_id, m_network_ptr->params().ruby_system, throttles.size(),
+            link_latency, link_bandwidth_multiplier,
             m_network_ptr->getEndpointBandwidth(), this, link_name);
     } else {
-        throttles.emplace_back(m_id, m_network_ptr->params().ruby_system,
-            throttles.size(), link_latency, bw_multiplier,
+        throttles.emplace_back(
+            m_id, m_network_ptr->params().ruby_system, throttles.size(),
+            link_latency, physical_vnets_channels, physical_vnets_bandwidth,
             m_network_ptr->getEndpointBandwidth(), this, link_name);
     }
 
-    // Create one buffer per vnet (these are intermediaryQueues)
-    std::vector<MessageBuffer*> intermediateBuffers;
+    Tick routing_latency = is_external ? cyclesToTicks(m_ext_routing_latency)
+                                       : cyclesToTicks(m_int_routing_latency);
 
-    for (int i = 0; i < out.size(); ++i) {
-        assert(m_num_connected_buffers < m_port_buffers.size());
-        MessageBuffer* buffer_ptr =
-            m_port_buffers[m_num_connected_buffers];
-        m_num_connected_buffers++;
-        intermediateBuffers.push_back(buffer_ptr);
-    }
-
-    Tick routing_latency = is_external ? cyclesToTicks(m_ext_routing_latency) :
-                                         cyclesToTicks(m_int_routing_latency);
     // Hook the queues to the PerfectSwitch
-    perfectSwitch.addOutPort(intermediateBuffers, routing_table_entry,
-                             dst_inport, src_outport, routing_latency,
-                             link_weight);
+    perfectSwitch.addOutPort(port_buffers, routing_table_entry, dst_inport,
+                             src_outport, routing_latency, link_weight);
 
     // Hook the queues to the Throttle
-    throttles.back().addLinks(intermediateBuffers, out);
+    throttles.back().addLinks(port_buffers, out_buffers);
 }
 
 void
-Switch::print(std::ostream& out) const
+Switch::print(std::ostream &out) const
 {
     // FIXME printing
     out << "[Switch]";
-}
-
-bool
-Switch::functionalRead(Packet *pkt)
-{
-    for (unsigned int i = 0; i < m_port_buffers.size(); ++i) {
-        if (m_port_buffers[i]->functionalRead(pkt))
-            return true;
-    }
-    return false;
-}
-
-bool
-Switch::functionalRead(Packet *pkt, WriteMask &mask)
-{
-    bool read = false;
-    for (unsigned int i = 0; i < m_port_buffers.size(); ++i) {
-        if (m_port_buffers[i]->functionalRead(pkt, mask))
-            read = true;
-    }
-    return read;
-}
-
-uint32_t
-Switch::functionalWrite(Packet *pkt)
-{
-    // Access the buffers in the switch for performing a functional write
-    uint32_t num_functional_writes = 0;
-    for (unsigned int i = 0; i < m_port_buffers.size(); ++i) {
-        num_functional_writes += m_port_buffers[i]->functionalWrite(pkt);
-    }
-    return num_functional_writes;
 }
 
 Switch::SwitchStats::SwitchStats(Switch *parent)
