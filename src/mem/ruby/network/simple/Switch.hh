@@ -114,8 +114,8 @@ class Switch : public BasicRouter
                     int link_weight, int link_bandwidth_multiplier,
                     const std::vector<int> &physical_vnets_channels,
                     const std::vector<int> &physical_vnets_bandwidth,
-                    bool is_external, PortDirection dst_inport,
-                    PortDirection src_outport);
+                    bool shared_channel, bool is_external,
+                    PortDirection dst_inport, PortDirection src_outport);
 
     const statistics::Formula & getMsgCount(unsigned int type) const
     { return *(switchStats.m_msg_counts[type]); }

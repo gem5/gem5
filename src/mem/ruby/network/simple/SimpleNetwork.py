@@ -58,16 +58,25 @@ class SimpleNetwork(RubyNetwork):
     endpoint_bandwidth = Param.Int(1000, "bandwidth adjustment factor")
     trace_routes = Param.Bool(False, "Generate trace with all used routes")
 
-    physical_vnets_channels = VectorParam.Int(
+    physical_vnets_int_channels = VectorParam.Int(
         [],
-        "Set to emulate multiple channels for each vnet."
-        "If not set, all vnets share the same physical channel.",
+        "Set to use multiple channels for each vnet."
+        "If not set, all vnets share the same physical channel."
+        "This applies only to links internal router-to-router links",
+    )
+
+    # Applies to ports connecting routers to devices and routers used to
+    # to multiplex access to the same port
+    physical_vnets_ext_channels = VectorParam.Int(
+        [],
+        "See physical_vnets_int_channels."
+        "This applies only to external links",
     )
 
     physical_vnets_bandwidth = VectorParam.Int(
         [],
-        "Assign a different link bandwidth factor for each vnet channels."
-        "Only valid when physical_vnets_channels is set. This overrides the"
+        "Assign a different link bandwidth factor for each vnet channel."
+        "Only valid when physical_vnets_*_channels is set. This overrides the"
         "bandwidth_factor parameter set for the  individual links.",
     )
 

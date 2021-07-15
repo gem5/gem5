@@ -74,22 +74,29 @@ SimpleNetwork::SimpleNetwork(const Params &p)
         m_switches[id] = s;
     }
 
-    const std::vector<int> &physical_vnets_channels =
-        p.physical_vnets_channels;
-    const std::vector<int> &physical_vnets_bandwidth =
-        p.physical_vnets_bandwidth;
-    bool physical_vnets = physical_vnets_channels.size() > 0;
-    int vnets = p.number_of_virtual_networks;
+    const auto &int_channels = p.physical_vnets_int_channels;
+    const auto &ext_channels = p.physical_vnets_ext_channels;
+    const auto &bandwidth = p.physical_vnets_bandwidth;
 
-    fatal_if(physical_vnets && (physical_vnets_channels.size() != vnets),
-        "physical_vnets_channels must provide channel count for all vnets");
+    const bool physical_int = !int_channels.empty();
+    const bool physical_ext = !ext_channels.empty();
+    const int vnets = p.number_of_virtual_networks;
 
-    fatal_if(!physical_vnets && (physical_vnets_bandwidth.size() != 0),
-        "physical_vnets_bandwidth also requires physical_vnets_channels");
+    fatal_if(physical_int && int_channels.size() != vnets,
+             "physical_vnets_int_channels must provide a channel count for "
+             "all vnets");
 
-    fatal_if((physical_vnets_bandwidth.size() != vnets) &&
-             (physical_vnets_bandwidth.size() != 0),
-        "physical_vnets_bandwidth must provide BW for all vnets");
+    fatal_if(physical_ext && ext_channels.size() != vnets,
+             "physical_vnets_ext_channels must provide a channel count for "
+             "all vnets");
+
+    fatal_if(
+        !bandwidth.empty() && !physical_int && !physical_ext,
+        "physical_vnets_bandwidth requires physical_vnets_int_channels or "
+        "physical_vnets_ext_channels");
+
+    fatal_if(!bandwidth.empty() && bandwidth.size() != vnets,
+             "physical_vnets_bandwidth must provide bandwidth for all vnets");
 
     if (p.trace_routes) {
         routeProfiler.enable();

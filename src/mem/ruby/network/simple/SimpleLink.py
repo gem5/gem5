@@ -59,7 +59,7 @@ class SimpleExtLink(BasicExtLink):
     port_buffers = VectorParam.MessageBuffer([], "Buffers for ext_links")
 
     # Number of channels per vnet for this links.
-    # May be set manually if != than network.physical_vnets_channels
+    # May be set manually if != than network.physical_vnets_ext_channels
     physical_vnets_channels = VectorParam.Int(
         [], "Number of channels per vnet"
     )
@@ -76,15 +76,15 @@ class SimpleExtLink(BasicExtLink):
         # An empty network list means all vnets share one physical channel.
         # Otherwise, use a per-link override when supplied, or inherit the
         # network default.
-        if len(network.physical_vnets_channels) == 0:
+        if len(network.physical_vnets_ext_channels) == 0:
             if len(self.physical_vnets_channels) > 0:
                 fatal(
                     "Per-link physical_vnets_channels overrides require "
-                    "network.physical_vnets_channels"
+                    "network.physical_vnets_ext_channels"
                 )
             shared = True
         elif len(self.physical_vnets_channels) == 0:
-            self.physical_vnets_channels = network.physical_vnets_channels
+            self.physical_vnets_channels = network.physical_vnets_ext_channels
 
         if not shared and (len(self.physical_vnets_channels) != num_vnets):
             fatal("physical_vnets_channels must provide a count for all vnets")
@@ -148,15 +148,15 @@ class SimpleIntLink(BasicIntLink):
         # Are we using shared channels?
         shared = False
 
-        if len(network.physical_vnets_channels) == 0:
+        if len(network.physical_vnets_int_channels) == 0:
             if len(self.physical_vnets_channels) > 0:
                 fatal(
                     "Per-link physical_vnets_channels overrides require "
-                    "network.physical_vnets_channels"
+                    "network.physical_vnets_int_channels"
                 )
             shared = True
         elif len(self.physical_vnets_channels) == 0:
-            self.physical_vnets_channels = network.physical_vnets_channels
+            self.physical_vnets_channels = network.physical_vnets_int_channels
 
         if not shared and (len(self.physical_vnets_channels) != num_vnets):
             fatal("physical_vnets_channels must provide a count for all vnets")

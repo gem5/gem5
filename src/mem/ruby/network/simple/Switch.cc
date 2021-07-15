@@ -144,11 +144,13 @@ Switch::addIntOutPort(SimpleIntLink *link, const NetDest &routing_table_entry,
     std::vector<int> bw = m_network_ptr->params().physical_vnets_bandwidth;
     bw.resize(channels.size(), link->m_bw_multiplier);
 
+    const bool shared_channel =
+        m_network_ptr->params().physical_vnets_int_channels.empty();
     assert(link->m_link_buffers.size() == link->m_port_buffers.size());
     addOutPort(link->name(), link->m_link_buffers, link->m_port_buffers,
                routing_table_entry, link->m_latency, link->m_weight,
-               link->m_bw_multiplier, channels, bw, false, dst_inport,
-               src_outport);
+               link->m_bw_multiplier, channels, bw, shared_channel, false,
+               dst_inport, src_outport);
 }
 
 void
@@ -160,6 +162,8 @@ Switch::addExtOutPort(SimpleExtLink *link,
     int num_vnets = m_network_ptr->params().number_of_virtual_networks;
     const std::vector<int> orig_channels =
         effectiveChannels(link->params().physical_vnets_channels, num_vnets);
+    const bool shared_channel =
+        m_network_ptr->params().physical_vnets_ext_channels.empty();
     std::vector<int> orig_bw =
         m_network_ptr->params().physical_vnets_bandwidth;
     orig_bw.resize(orig_channels.size(), link->m_bw_multiplier);
@@ -177,8 +181,8 @@ Switch::addExtOutPort(SimpleExtLink *link,
 
     addOutPort(link->name(), ext_buffers, link->m_port_buffers,
                routing_table_entry, link->m_latency, link->m_weight,
-               link->m_bw_multiplier, new_channels, new_bw, true, dst_inport,
-               src_outport);
+               link->m_bw_multiplier, new_channels, new_bw, shared_channel,
+               true, dst_inport, src_outport);
 }
 
 void
@@ -189,8 +193,8 @@ Switch::addOutPort(std::string link_name,
                    int link_weight, int link_bandwidth_multiplier,
                    const std::vector<int> &physical_vnets_channels,
                    const std::vector<int> &physical_vnets_bandwidth,
-                   bool is_external, PortDirection dst_inport,
-                   PortDirection src_outport)
+                   bool shared_channel, bool is_external,
+                   PortDirection dst_inport, PortDirection src_outport)
 {
     int num_vnets = m_network_ptr->params().number_of_virtual_networks;
     assert(num_vnets > 0);
@@ -227,7 +231,7 @@ Switch::addOutPort(std::string link_name,
     // An empty network-level channel list means that all vnets share one
     // physical channel. This needs to use scalar throttle to share bw
     // rather than each getting allocated a bw
-    if (m_network_ptr->params().physical_vnets_channels.empty()) {
+    if (shared_channel) {
         throttles.emplace_back(
             m_id, m_network_ptr->params().ruby_system, throttles.size(),
             link_latency, link_bandwidth_multiplier,
