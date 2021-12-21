@@ -90,13 +90,14 @@ class Switch : public BasicRouter
     ~Switch() = default;
     void init();
 
-    void addInPort(const std::vector<MessageBuffer*>& in);
+    void addInPort(const std::vector<MessageBuffer *> &in,
+                   PortDirection dst_inport = "");
     void addOutPort(std::string switch_name,
-                    const std::vector<MessageBuffer*>& out,
-                    const NetDest& routing_table_entry,
-                    Cycles link_latency, int link_weight, int bw_multiplier,
-                    bool is_external,
-                    PortDirection dst_inport = "");
+                    const std::vector<MessageBuffer *> &out,
+                    const NetDest &routing_table_entry, Cycles link_latency,
+                    int link_weight, int bw_multiplier, bool is_external,
+                    PortDirection dst_inport = "",
+                    PortDirection src_outport = "");
 
     const statistics::Formula & getMsgCount(unsigned int type) const
     { return *(switchStats.m_msg_counts[type]); }

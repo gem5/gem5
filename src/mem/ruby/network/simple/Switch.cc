@@ -77,19 +77,18 @@ Switch::init()
 }
 
 void
-Switch::addInPort(const std::vector<MessageBuffer*>& in)
+Switch::addInPort(const std::vector<MessageBuffer *> &in,
+                  PortDirection dst_inport)
 {
-    perfectSwitch.addInPort(in);
+    perfectSwitch.addInPort(in, dst_inport);
 }
 
 void
 Switch::addOutPort(std::string link_name,
-                   const std::vector<MessageBuffer*>& out,
-                   const NetDest& routing_table_entry,
-                   Cycles link_latency, int link_weight,
-                   int bw_multiplier,
-                   bool is_external,
-                   PortDirection dst_inport)
+                   const std::vector<MessageBuffer *> &out,
+                   const NetDest &routing_table_entry, Cycles link_latency,
+                   int link_weight, int bw_multiplier, bool is_external,
+                   PortDirection dst_inport, PortDirection src_outport)
 {
     const std::vector<int> &physical_vnets_channels =
         m_network_ptr->params().physical_vnets_channels;
@@ -127,7 +126,8 @@ Switch::addOutPort(std::string link_name,
                                          cyclesToTicks(m_int_routing_latency);
     // Hook the queues to the PerfectSwitch
     perfectSwitch.addOutPort(intermediateBuffers, routing_table_entry,
-                             dst_inport, routing_latency, link_weight);
+                             dst_inport, src_outport, routing_latency,
+                             link_weight);
 
     // Hook the queues to the Throttle
     throttles.back().addLinks(intermediateBuffers, out);

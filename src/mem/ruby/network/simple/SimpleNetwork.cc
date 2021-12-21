@@ -154,14 +154,11 @@ SimpleNetwork::makeInternalLink(SwitchID src, SwitchID dest, BasicLink* link,
     // Connect it to the two switches
     SimpleIntLink *simple_link = safe_cast<SimpleIntLink*>(link);
 
-    m_switches[dest]->addInPort(simple_link->m_buffers);
-    m_switches[src]->addOutPort(simple_link->name(),
-                                simple_link->m_buffers, routing_table_entry[0],
-                                simple_link->m_latency,
-                                simple_link->m_weight,
-                                simple_link->m_bw_multiplier,
-                                false,
-                                dst_inport);
+    m_switches[dest]->addInPort(simple_link->m_buffers, dst_inport);
+    m_switches[src]->addOutPort(
+        simple_link->name(), simple_link->m_buffers, routing_table_entry[0],
+        simple_link->m_latency, simple_link->m_weight,
+        simple_link->m_bw_multiplier, false, dst_inport, src_outport);
 
     for (auto buffer : simple_link->m_buffers) {
         buffer->setIntLink(simple_link);

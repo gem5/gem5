@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021 ARM Limited
+ * Copyright (c) 2021, 2026 Arm Limited
  * All rights reserved.
  *
  * The license below extends only to copyright in the software and shall
@@ -76,11 +76,12 @@ class PerfectSwitch : public Consumer
     { return csprintf("PerfectSwitch-%i", m_switch_id); }
 
     void init(SimpleNetwork *);
-    void addInPort(const std::vector<MessageBuffer*>& in);
-    void addOutPort(const std::vector<MessageBuffer*>& out,
-                    const NetDest& routing_table_entry,
+    void addInPort(const std::vector<MessageBuffer *> &in,
+                   const PortDirection &dst_inport);
+    void addOutPort(const std::vector<MessageBuffer *> &out,
+                    const NetDest &routing_table_entry,
                     const PortDirection &dst_inport,
-                    Tick routing_latency,
+                    const PortDirection &src_outport, Tick routing_latency,
                     int link_weight);
 
     int getInLinks() const { return m_in.size(); }
@@ -104,6 +105,7 @@ class PerfectSwitch : public Consumer
 
     // Vector of queues associated to each port.
     std::vector<std::vector<MessageBuffer*> > m_in;
+    std::vector<PortDirection> m_in_dir;
 
     // Each output port also has a latency for routing to that port
     struct OutputPort

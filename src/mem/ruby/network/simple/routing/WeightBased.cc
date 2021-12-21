@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021 ARM Limited
+ * Copyright (c) 2021, 2026 Arm Limited
  * All rights reserved.
  *
  * The license below extends only to copyright in the software and shall
@@ -57,10 +57,10 @@ WeightBased::WeightBased(const Params &p)
 
 void
 WeightBased::addOutPort(LinkID link_id,
-                    const std::vector<MessageBuffer*>& m_out_buffer,
-                    const NetDest& routing_table_entry,
-                    const PortDirection &direction,
-                    int link_weight)
+                        const std::vector<MessageBuffer *> &m_out_buffer,
+                        const NetDest &routing_table_entry,
+                        const PortDirection &dst_inport,
+                        const PortDirection &src_outport, int link_weight)
 {
     gem5_assert(link_id == m_links.size(), "WeightBased::addOutPort");
     m_links.emplace_back(new LinkInfo{link_id,
@@ -71,10 +71,8 @@ WeightBased::addOutPort(LinkID link_id,
 }
 
 void
-WeightBased::route(const Message &msg,
-                   int vnet,
-                   bool deterministic,
-                   std::vector<RouteInfo> &out_links)
+WeightBased::route(const PortDirection &inport, const Message &msg, int vnet,
+                   bool deterministic, std::vector<RouteInfo> &out_links)
 {
     // Makes sure ordering was reset adaptive option was set
     if (params().adaptive_routing) {

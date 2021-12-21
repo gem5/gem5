@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021 ARM Limited
+ * Copyright (c) 2021, 2026 Arm Limited
  * All rights reserved.
  *
  * The license below extends only to copyright in the software and shall
@@ -67,10 +67,11 @@ class BaseRoutingUnit : public SimObject
     }
 
     virtual void addOutPort(LinkID link_id,
-                           const std::vector<MessageBuffer*>& m_out_buffer,
-                           const NetDest& routing_table_entry,
-                           const PortDirection &direction,
-                           int link_weight) = 0;
+                            const std::vector<MessageBuffer *> &m_out_buffer,
+                            const NetDest &routing_table_entry,
+                            const PortDirection &dst_inport,
+                            const PortDirection &src_outport,
+                            int link_weight) = 0;
 
     struct RouteInfo
     {
@@ -81,9 +82,8 @@ class BaseRoutingUnit : public SimObject
         const LinkID m_link_id;
     };
 
-    virtual void route(const Message &msg,
-                       int vnet,
-                       bool deterministic,
+    virtual void route(const PortDirection &inport, const Message &msg,
+                       int vnet, bool deterministic,
                        std::vector<RouteInfo> &out_links) = 0;
 
     void init_parent(Switch *parent_switch)

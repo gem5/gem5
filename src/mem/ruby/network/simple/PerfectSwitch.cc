@@ -78,10 +78,12 @@ PerfectSwitch::init(SimpleNetwork *network_ptr)
 }
 
 void
-PerfectSwitch::addInPort(const std::vector<MessageBuffer*>& in)
+PerfectSwitch::addInPort(const std::vector<MessageBuffer *> &in,
+                         const PortDirection &dst_inport)
 {
     NodeID port = m_in.size();
     m_in.push_back(in);
+    m_in_dir.push_back(dst_inport);
 
     for (int i = 0; i < in.size(); ++i) {
         if (in[i] != nullptr) {
@@ -119,18 +121,16 @@ PerfectSwitch::updatePriorityGroups(int vnet, MessageBuffer* in_buf)
 }
 
 void
-PerfectSwitch::addOutPort(const std::vector<MessageBuffer*>& out,
-                          const NetDest& routing_table_entry,
+PerfectSwitch::addOutPort(const std::vector<MessageBuffer *> &out,
+                          const NetDest &routing_table_entry,
                           const PortDirection &dst_inport,
-                          Tick routing_latency,
-                          int link_weight)
+                          const PortDirection &src_outport,
+                          Tick routing_latency, int link_weight)
 {
     // Add to routing unit
-    m_switch->getRoutingUnit().addOutPort(m_out.size(),
-                                          out,
-                                          routing_table_entry,
-                                          dst_inport,
-                                          link_weight);
+    m_switch->getRoutingUnit().addOutPort(m_out.size(), out,
+                                          routing_table_entry, dst_inport,
+                                          src_outport, link_weight);
     m_out.push_back({routing_latency, out});
 }
 
@@ -204,9 +204,9 @@ PerfectSwitch::operateMessageBuffer(MessageBuffer *buffer, int vnet)
         m_switch->profFrontEndRdy(net_msg_ptr, buffer, vnet);
 
         output_links.clear();
-        m_switch->getRoutingUnit().route(*net_msg_ptr, vnet,
-                                         m_network_ptr->isVNetOrdered(vnet),
-                                         output_links);
+        m_switch->getRoutingUnit().route(
+            m_in_dir[buffer->getIncomingLink()], *net_msg_ptr, vnet,
+            m_network_ptr->isVNetOrdered(vnet), output_links);
 
         // Check for resources - for all outgoing queues
         bool enough = true;
