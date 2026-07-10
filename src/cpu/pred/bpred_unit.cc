@@ -14,6 +14,7 @@
  * modified or unmodified, in source code or in binary form.
  *
  * Copyright (c) 2004-2005 The Regents of The University of Michigan
+ * Copyright (c) 2026 Google LLC
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -240,36 +241,9 @@ BPredUnit::predict(const StaticInstPtr &inst, const InstSeqNum &seqNum,
      * Return: pop the the return address from the
      *    top of the RAS.
      */
-    if (ras && branch_detected) {
-        if (inst->isCall()) {
-            // In case of a call build the return address and
-            // push it to the RAS.
-            auto return_addr = inst->buildRetPC(pc, pc);
-            ras->push(tid, *return_addr, hist->rasHistory);
-
-            DPRINTF(Branch, "[tid:%i] [sn:%llu] Instr. %s was "
-                    "a call, push return address %s onto the RAS\n",
-                    tid, seqNum, pc, *return_addr);
-
-        }
-        else if (inst->isReturn()) {
-
-            // If it's a return from a function call, then look up the
-            // RETURN address in the RAS.
-            const PCStateBase *return_addr = ras->pop(tid, hist->rasHistory);
-            if (return_addr) {
-
-                // Set the target to the return address
-                set(hist->target, *return_addr);
-                hist->targetProvider = TargetProvider::RAS;
-
-                DPRINTF(Branch, "[tid:%i] [sn:%llu] Instr. %s is a "
-                        "return, RAS poped return addr: %s\n",
-                        tid, seqNum, pc, *hist->target);
-            }
-        }
+    if (ras && hist->predTaken && branch_detected) {
+        handleRAS(tid, pc, hist);
     }
-
 
     /* -----------------------------------------------
      *  Indirect Predictor
@@ -691,6 +665,89 @@ BPredUnit::branchPlaceholder(ThreadID tid, Addr pc, bool uncond,
     if (overridingCPred) {
         overridingCPred->branchPlaceholder(tid, pc, uncond,
                                            hist->overridingBpHistory);
+    }
+}
+
+void
+BPredUnit::handleRAS(ThreadID tid, const PCStateBase &pc,
+                     PredictorHistory *hist)
+{
+    // RISC-V alternate-link jalr/c.jalr sets both IsReturn and IsCall for
+    // coroutine swaps; pop before push to match ReturnAddrStack::squash().
+    if (hist->inst->isReturn()) {
+        // If it's a return from a function call, then look up the
+        // RETURN address in the RAS.
+        const PCStateBase *return_addr = ras->pop(tid, hist->rasHistory);
+        if (return_addr) {
+            // Set the target to the return address
+            set(hist->target, *return_addr);
+            hist->targetProvider = TargetProvider::RAS;
+            hist->predTaken = true;
+
+            DPRINTF(Branch,
+                    "[tid:%i] [sn:%llu] Instr. %s is a "
+                    "return, RAS poped return addr: %s\n",
+                    tid, hist->seqNum, pc, *hist->target);
+        }
+    }
+    if (hist->inst->isCall()) {
+        // In case of a call build the return address and
+        // push it to the RAS.
+        auto return_addr = hist->inst->buildRetPC(pc, pc);
+        ras->push(tid, *return_addr, hist->rasHistory);
+
+        DPRINTF(Branch,
+                "[tid:%i] [sn:%llu] Instr. %s was "
+                "a call, push return address %s onto the RAS\n",
+                tid, hist->seqNum, pc, *return_addr);
+    }
+}
+
+void
+BPredUnit::handleBTBMissUncond(ThreadID tid, const PCStateBase &pc,
+                               PredictorHistory *hist)
+{
+    assert(hist->uncond);
+
+    // Decoupled Decode only redirects direct branches, so BTB-miss returns
+    // must pop the RAS here instead of stalling until Execute, and BTB-miss
+    // calls that do not mispredict (e.g., iPred hits or pc + inst->size())
+    // must still push their return address onto the RAS.
+    if (ras && (hist->inst->isReturn() || hist->inst->isCall())) {
+        handleRAS(tid, pc, hist);
+    }
+
+    if (iPred && hist->inst->isIndirectCtrl() && !hist->inst->isReturn()) {
+        ++stats.indirectLookups;
+        const PCStateBase *itarget =
+            iPred->lookup(tid, hist->seqNum, hist->pc, hist->indirectHistory);
+        if (itarget) {
+            ++stats.indirectHits;
+            set(hist->target, *itarget);
+            hist->targetProvider = TargetProvider::Indirect;
+            hist->predTaken = true;
+        } else {
+            ++stats.indirectMisses;
+            iPred->squash(tid, hist->seqNum, hist->indirectHistory);
+            hist->indirectHistory = nullptr;
+        }
+    }
+
+    if (hist->predTaken) {
+        hist->actuallyTaken = true;
+        cPred->updateHistories(tid, hist->pc, hist->uncond, hist->predTaken,
+                               hist->target->instAddr(), hist->inst,
+                               hist->bpHistory);
+        if (overridingCPred) {
+            overridingCPred->updateHistories(
+                tid, hist->pc, hist->uncond, hist->predTaken,
+                hist->target->instAddr(), hist->inst,
+                hist->overridingBpHistory);
+        }
+        if (iPred) {
+            iPred->update(tid, hist->seqNum, hist->pc, false, hist->predTaken,
+                          *hist->target, hist->type, hist->indirectHistory);
+        }
     }
 }
 
