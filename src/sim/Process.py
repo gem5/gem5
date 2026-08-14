@@ -51,6 +51,11 @@ class Process(SimObject):
                             table in an architecture-specific format",
     )
     kvmInSE = Param.Bool("false", "initialize the process for KvmCPU in SE")
+    addrSpaceShift = Param.Int64(
+        0,
+        "x86-64 SE only (ignored by other ISAs): shift the stack and mmap "
+        "regions by this amount.",
+    )
     maxStackSize = Param.MemorySize("64MiB", "maximum size of the stack")
     zeroPages = Param.Bool(
         True,
