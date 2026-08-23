@@ -575,10 +575,9 @@ class CPU : public BaseCPU
     /** Build a contiguous request and push it to the LSQ. */
     Fault
     buildRequest(const DynInstPtr &inst, bool isLoad, uint8_t *data,
-                 unsigned int size, Addr addr, Request::Flags flags,
+                 unsigned int size, Addr addr, const Request::Flags &flags,
                  uint64_t *res, AtomicOpFunctorPtr amo_op = nullptr,
                  const std::vector<bool> &byte_enable = std::vector<bool>())
-
     {
         return iew.ldstQueue.buildRequest(inst, isLoad, data, size, addr,
                                           flags, res, std::move(amo_op),
@@ -589,8 +588,9 @@ class CPU : public BaseCPU
     Fault
     buildRequest(const DynInstPtr &inst, bool isLoad, uint8_t *data,
                  const std::vector<Addr> &addrs,
-                 const std::vector<unsigned int> &sizes, Request::Flags flags,
-                 uint64_t *res, const std::vector<bool> &byte_enable)
+                 const std::vector<unsigned int> &sizes,
+                 const Request::Flags &flags, uint64_t *res,
+                 const std::vector<bool> &byte_enable)
     {
         return iew.ldstQueue.buildRequest(inst, isLoad, data, addrs, sizes,
                                           flags, res, byte_enable);

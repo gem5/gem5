@@ -134,7 +134,8 @@ def template AmxLdExecute {{
             return fault;
         uint8_t buf[AmxTileConfigBytes];
         const std::vector<bool> byte_enable(AmxTileConfigBytes, true);
-        fault = xc->readMem(ea, buf, AmxTileConfigBytes, 0, byte_enable);
+        fault = xc->readMem(ea, buf, AmxTileConfigBytes,
+                            Request::Flags(), byte_enable);
         if (fault != NoFault)
             return fault;
         return amxApplyTileConfig(xc->tcBase(), buf);
@@ -157,7 +158,8 @@ def template AmxLdInitiateAcc {{
         fault = amxComputeEA(xc, this, machInst, ea);
         if (fault != NoFault)
             return fault;
-        return initiateMemRead(xc, traceData, ea, AmxTileConfigBytes, 0);
+        return initiateMemRead(xc, traceData, ea, AmxTileConfigBytes,
+                               Request::Flags());
     }
 }};
 
@@ -200,8 +202,8 @@ def template AmxStExecute {{
         uint8_t buf[AmxTileConfigBytes] = {};
         amxStoreTileConfig(xc->tcBase(), buf);
         const std::vector<bool> byte_enable(AmxTileConfigBytes, true);
-        return xc->writeMem(buf, AmxTileConfigBytes, ea, 0, nullptr,
-                            byte_enable);
+        return xc->writeMem(buf, AmxTileConfigBytes, ea, Request::Flags(),
+                            nullptr, byte_enable);
     }
 }};
 
@@ -224,8 +226,8 @@ def template AmxStInitiateAcc {{
         uint8_t buf[AmxTileConfigBytes] = {};
         amxStoreTileConfig(xc->tcBase(), buf);
         const std::vector<bool> byte_enable(AmxTileConfigBytes, true);
-        return xc->writeMem(buf, AmxTileConfigBytes, ea, 0, nullptr,
-                            byte_enable);
+        return xc->writeMem(buf, AmxTileConfigBytes, ea, Request::Flags(),
+                            nullptr, byte_enable);
     }
 }};
 
