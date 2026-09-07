@@ -52,7 +52,9 @@ namespace gem5
 {
 
 SetAssociative::SetAssociative(const Params &p)
-    : BaseIndexingPolicy(p, p.size / p.entry_size, floorLog2(p.entry_size))
+    : BaseIndexingPolicy(p, p.size / p.entry_size,
+                         p.index_start_bit >= 0 ? p.index_start_bit
+                                                : floorLog2(p.entry_size))
 {
 }
 
