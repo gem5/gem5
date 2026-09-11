@@ -668,6 +668,12 @@ BaseRemoteGDB::incomingConnection(int revent)
 void
 BaseRemoteGDB::incomingData(int revent)
 {
+    if (revent & (POLLHUP | POLLERR | POLLNVAL)) {
+        descheduleInstCommitEvent(&trapEvent);
+        scheduleInstCommitEvent(&disconnectEvent, 0);
+        return;
+    }
+
     if (trapEvent.scheduled()) {
         warn("GDB trap event has already been scheduled!");
         return;
@@ -675,9 +681,6 @@ BaseRemoteGDB::incomingData(int revent)
 
     if (revent & POLLIN) {
         scheduleTrapEvent(tc->contextId(),GDBSignal::ILL,0,"");
-    } else if (revent & POLLNVAL) {
-        descheduleInstCommitEvent(&trapEvent);
-        scheduleInstCommitEvent(&disconnectEvent, 0);
     }
 }
 
