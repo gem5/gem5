@@ -613,16 +613,23 @@ BaseRemoteGDB::trap(ContextID id, GDBSignal sig,const std::string& stopReason)
     DPRINTF(GDBMisc, "trap: PC=%s\n", tc->pcState());
 
     clearSingleStep();
-    if (stopReason=="monitor_return"){
-        //should wnot send any Tpacket here
-        send("OK");
-    }else if (threadSwitching) {
-        threadSwitching = false;
-        // Tell GDB the thread switch has completed.
-        send("OK");
-    } else {
-        // Tell remote host that an exception has occurred.
-        sendTPacket(sig,id,stopReason);
+    try {
+        if (stopReason=="monitor_return"){
+            //should wnot send any Tpacket here
+            send("OK");
+        }else if (threadSwitching) {
+            threadSwitching = false;
+            // Tell GDB the thread switch has completed.
+            send("OK");
+        } else {
+            // Tell remote host that an exception has occurred.
+            sendTPacket(sig,id,stopReason);
+        }
+    } catch (BadClient &e) {
+        if (e.warning)
+            warn(e.warning);
+        detach();
+        return;
     }
 
     processCommands(sig);
@@ -634,7 +641,14 @@ BaseRemoteGDB::sendMessage(std::string message)
     if (!attached)
         return false;
     DPRINTF(GDBMisc, "passing message %s\n", message);
-    sendOPacket(message);
+    try {
+        sendOPacket(message);
+    } catch (BadClient &e) {
+        if (e.warning)
+            warn(e.warning);
+        detach();
+        return false;
+    }
     return true;
 }
 
