@@ -697,23 +697,24 @@ BaseRemoteGDB::try_getbyte(uint8_t* c,int timeout_ms)
     int res,retval;
     //Allow read to fail if it was interrupted by a signal (EINTR).
     errno = 0;
-    //preparing fd_sets
-    fd_set rfds;
-    FD_ZERO(&rfds);
-    FD_SET(fd, &rfds);
 
-    //setting up a timeout if timeout_ms is positive
-    struct timeval tv;struct timeval* tv_ptr;
-    if (timeout_ms >= 0){
-        tv.tv_sec = timeout_ms/1000;
-        tv.tv_usec = timeout_ms%1000;
-        tv_ptr = &tv;
-    }else{
-        tv_ptr = NULL;
-    }
     //Using select to check if the FD is ready to be read.
     while(true){
+        fd_set rfds;
+        struct timeval tv;
+        struct timeval* tv_ptr;
+
         do {
+            FD_ZERO(&rfds);
+            FD_SET(fd, &rfds);
+            if (timeout_ms >= 0){
+                tv.tv_sec = timeout_ms/1000;
+                tv.tv_usec = (timeout_ms%1000) * 1000;
+                tv_ptr = &tv;
+            }else{
+                tv_ptr = NULL;
+            }
+
             errno = 0;
             retval = ::select(fd + 1, &rfds, NULL, NULL, tv_ptr);
             if (retval < 0 && errno != EINTR){//error
@@ -730,7 +731,11 @@ BaseRemoteGDB::try_getbyte(uint8_t* c,int timeout_ms)
         res = ::read(fd, c, sizeof(*c));
         if (res == sizeof(*c))
             return true;//read successfully
-        //read failed (?) retrying select
+        if (res == 0)
+            throw BadClient("Client disconnected.");
+        if (res < 0 && errno != EINTR)
+            throw BadClient("Couldn't read data from debugger.");
+        //read failed with EINTR, retrying select
     }
 }
 void
