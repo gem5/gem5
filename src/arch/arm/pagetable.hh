@@ -218,7 +218,7 @@ class TLBSetAssociative : public TLBIndexingPolicy
     std::vector<ReplaceableEntry*>
     getPossibleEntries(const KeyType &key) const override
     {
-        Addr set_number = (key.va >> key.pageSize) & setMask;
+        Addr set_number = (key.va >> key.pageSize) % numSets;
         return sets[set_number];
     }
 };

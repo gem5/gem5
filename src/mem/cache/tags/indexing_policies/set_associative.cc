@@ -46,6 +46,7 @@
 
 #include "mem/cache/tags/indexing_policies/set_associative.hh"
 
+#include "base/intmath.hh"
 #include "mem/cache/replacement_policies/replaceable_entry.hh"
 
 namespace gem5
@@ -56,12 +57,6 @@ SetAssociative::SetAssociative(const Params &p)
                          p.index_start_bit >= 0 ? p.index_start_bit
                                                 : floorLog2(p.entry_size))
 {
-}
-
-uint32_t
-SetAssociative::extractSet(const Addr addr) const
-{
-    return (addr >> setShift) & setMask;
 }
 
 std::vector<ReplaceableEntry*>
