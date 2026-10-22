@@ -36,9 +36,6 @@
 # (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-import math
-from typing import List
-
 from m5.objects import (
     CBusy,
     CBusyTracker,
@@ -51,6 +48,10 @@ from m5.params import (
     AddrRange,
 )
 
+from ...address_hash import (
+    AddressHash,
+    ConsecutiveAddressHash,
+)
 from .abstract_node import CacheController
 
 
@@ -74,22 +75,14 @@ class BaseDirectory(CacheController):
         dir_idx: int,
         mem_ranges: list[AddrRange],
         cache_line_size,
+        hashing_class: type[AddressHash] = ConsecutiveAddressHash,
     ) -> list[AddrRange]:
-        block_size_bits = int(math.log(cache_line_size, 2))
-        llc_bits = int(math.log(num_directories, 2))
-        numa_bit = block_size_bits + llc_bits - 1
-
-        ranges = []
-        for r in mem_ranges:
-            addr_range = AddrRange(
-                r.start,
-                size=r.size(),
-                intlvHighBit=numa_bit,
-                intlvBits=llc_bits,
-                intlvMatch=dir_idx,
-            )
-            ranges.append(addr_range)
-        return ranges
+        mapping = hashing_class().map(
+            ranges=mem_ranges,
+            num_destinations=num_directories,
+            interleave_size=cache_line_size,
+        )
+        return mapping[dir_idx]
 
 
 class SimpleDirectory(BaseDirectory):
