@@ -85,6 +85,10 @@ class BaseCPUCore(AbstractCore):
         return self.core
 
     @overrides(AbstractCore)
+    def set_numa_node_id(self, numa_node_id: int) -> None:
+        self.core.numa_node_id = numa_node_id
+
+    @overrides(AbstractCore)
     def requires_send_evicts(self) -> bool:
         if self.get_isa() in (ISA.ARM, ISA.X86):
             # * The x86 `mwait`` instruction is built on top of coherence,

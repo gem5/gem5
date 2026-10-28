@@ -114,6 +114,14 @@ class AbstractCore(SubSystem):
     def set_switched_out(self, value: bool) -> None:
         raise NotImplementedError
 
+    def set_numa_node_id(self, numa_node_id: int) -> None:
+        """Set the NUMA node this core belongs to.
+
+        The NUMA node is exposed to the guest (e.g., in the device tree). Cores
+        that do not run a guest, such as traffic generators, ignore it.
+        """
+        pass
+
     @abstractmethod
     def connect_interrupt(
         self,

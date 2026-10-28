@@ -208,6 +208,16 @@ class ArmBoard(ArmSystem, AbstractBoard, KernelDiskWorkload):
         else:
             raise ValueError("Memory size too big for platform capabilities")
 
+        # A memory split in NUMA nodes shares the platform ranges out between
+        # its nodes. The device tree must describe the memory of every NUMA
+        # node, with its node id.
+        numa_node_ranges = memory.get_numa_node_ranges()
+        if numa_node_ranges is not None:
+            self.mem_ranges = [r for rs in numa_node_ranges for r in rs]
+            self.numa_memory_node_ids = [
+                node for node, rs in enumerate(numa_node_ranges) for _ in rs
+            ]
+
         # The PCI Devices. PCI devices can be added via the `_add_pci_device`
         # function.
         self._pci_devices = []
