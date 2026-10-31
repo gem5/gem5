@@ -420,8 +420,13 @@ BPredUnit::commitBranch(ThreadID tid, PredictorHistory* &hist)
     }
 
     // Correct BTB (at commit) -------------------------------------
-    // Update the BTB for all committed taken branches.
-    if (hist->actuallyTaken && !updateBTBAtSquash) { updateBTB(tid, hist); }
+    // Update the BTB at commit when !updateBTBAtSquash, or when a taken branch
+    // missed in the BTB and resolved without a squash (e.g., a return or
+    // indirect branch whose target was predicted accurately during predecode).
+    if (hist->actuallyTaken &&
+        (!updateBTBAtSquash || (!hist->btbHit && !hist->mispredict))) {
+        updateBTB(tid, hist);
+    }
 }
 
 
@@ -644,7 +649,7 @@ BPredUnit::updateBTB(ThreadID tid, PredictorHistory *&hist)
     DPRINTF(Branch, "[tid:%i] BTB Update for [sn:%llu] PC %#x -> T:%#x\n", tid,
             hist->seqNum, hist->pc, hist->target->instAddr());
 
-    if (!hist->btbHit) {
+    if (!hist->btbHit && hist->mispredict) {
         ++stats.BTBMispredicted;
         if (hist->condPred) ++stats.predTakenBTBMiss;
     }
@@ -652,7 +657,9 @@ BPredUnit::updateBTB(ThreadID tid, PredictorHistory *&hist)
     stats.uniqueBranches.insert(hist->pc);
     stats.BTBUpdates++;
     btb->update(tid, hist->pc, *hist->target, hist->type, hist->inst);
-    btb->incorrectTarget(hist->pc, hist->type);
+    if (hist->mispredict) {
+        btb->incorrectTarget(hist->pc, hist->type);
+    }
 }
 
 void
