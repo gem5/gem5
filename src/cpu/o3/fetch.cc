@@ -2,6 +2,7 @@
  * Copyright (c) 2010-2014, 2025 Arm Limited
  * Copyright (c) 2012-2013 AMD
  * Copyright (c) 2022-2023 The University of Edinburgh
+ * Copyright (c) 2026 Google LLC
  * All rights reserved.
  *
  * The license below extends only to copyright in the software and shall
@@ -43,6 +44,7 @@
 #include "cpu/o3/fetch.hh"
 
 #include <algorithm>
+#include <cstdint>
 #include <cstring>
 #include <list>
 #include <map>
@@ -117,6 +119,8 @@ Fetch::Fetch(CPU *_cpu, const BaseO3CPUParams &params)
       cpu(_cpu),
       bac(nullptr),
       ftq(nullptr),
+      instBuffer(_cpu->name() + ".fetch.instBuffer", params.numThreads,
+                 params.fetchBufferSize),
       decoupledFrontEnd(params.decoupledFrontEnd),
       decodeToFetchDelay(params.decodeToFetchDelay),
       renameToFetchDelay(params.renameToFetchDelay),
@@ -165,18 +169,12 @@ Fetch::Fetch(CPU *_cpu, const BaseO3CPUParams &params)
         delayedCommit[i] = false;
         memReq[i] = nullptr;
         stalls[i] = {false, false};
-        fetchBuffer[i] = NULL;
-        fetchBufferPC[i] = 0;
-        fetchBufferValid[i] = false;
         lastIcacheStall[i] = 0;
         issuePipelinedIfetch[i] = false;
     }
 
     for (ThreadID tid = 0; tid < numThreads; tid++) {
         decoder[tid] = params.decoder[tid];
-        // Create space to buffer the cache line data,
-        // which may not hold the entire cache line.
-        fetchBuffer[tid] = new uint8_t[fetchBufferSize];
     }
 
     // Get the size of an instruction.
@@ -303,8 +301,7 @@ Fetch::clearStates(ThreadID tid)
     memReq[tid] = NULL;
     stalls[tid].decode = false;
     stalls[tid].drain = false;
-    fetchBufferPC[tid] = 0;
-    fetchBufferValid[tid] = false;
+    instBuffer.invalidateAll(tid);
     fetchQueue[tid].clear();
 
     // TODO not sure what to do with priorityList for now
@@ -340,8 +337,7 @@ Fetch::resetStage()
         stalls[tid].decode = false;
         stalls[tid].drain = false;
 
-        fetchBufferPC[tid] = 0;
-        fetchBufferValid[tid] = false;
+        instBuffer.invalidateAll(tid);
 
         fetchQueue[tid].clear();
 
@@ -369,8 +365,8 @@ Fetch::processCacheCompletion(PacketPtr pkt)
         return;
     }
 
-    memcpy(fetchBuffer[tid], pkt->getConstPtr<uint8_t>(), fetchBufferSize);
-    fetchBufferValid[tid] = true;
+    instBuffer.insert(tid, pkt->req->getVaddr() & ~fetchBufferMask,
+                      pkt->getConstPtr<uint8_t>());
 
     // Wake up the CPU (if it went to sleep and was waiting on
     // this completion event).
@@ -398,6 +394,7 @@ Fetch::processCacheCompletion(PacketPtr pkt)
 void
 Fetch::drainResume()
 {
+    instBuffer.flushAll();
     for (ThreadID i = 0; i < numThreads; ++i) {
         stalls[i].decode = false;
         stalls[i].drain = false;
@@ -578,7 +575,6 @@ void
 Fetch::finishTranslation(const Fault &fault, const RequestPtr &mem_req)
 {
     ThreadID tid = cpu->contextToThread(mem_req->contextId());
-    Addr fetchBufferBlockPC = mem_req->getVaddr();
 
     assert(!cpu->switchedOut());
 
@@ -611,8 +607,8 @@ Fetch::finishTranslation(const Fault &fault, const RequestPtr &mem_req)
         PacketPtr data_pkt = new Packet(mem_req, MemCmd::ReadReq);
         data_pkt->dataDynamic(new uint8_t[fetchBufferSize]);
 
-        fetchBufferPC[tid] = fetchBufferBlockPC;
-        fetchBufferValid[tid] = false;
+        instBuffer.invalidateAll(tid);
+
         DPRINTF(Fetch, "Fetch: Doing instruction read.\n");
 
         fetchStats.cacheLines++;
@@ -696,11 +692,12 @@ Fetch::squashFromDecode(const PCStateBase &new_pc, const DynInstPtr squashInst,
 
 void
 Fetch::squashFromCommit(const PCStateBase &new_pc, const InstSeqNum seq_num,
-                        DynInstPtr squashInst, ThreadID tid)
+                        DynInstPtr squashInst, ThreadID tid,
+                        bool clear_fetch_buffer)
 {
     DPRINTF(Fetch, "[tid:%i] Squash from commit.\n", tid);
 
-    doSquash(new_pc, squashInst, tid);
+    doSquash(new_pc, squashInst, tid, clear_fetch_buffer);
 
     // Tell the CPU to remove any instructions that are not in the ROB.
     cpu->removeInstsNotInROB(tid);
@@ -708,7 +705,7 @@ Fetch::squashFromCommit(const PCStateBase &new_pc, const InstSeqNum seq_num,
 
 void
 Fetch::doSquash(const PCStateBase &new_pc, const DynInstPtr squashInst,
-        ThreadID tid)
+                ThreadID tid, bool clear_fetch_buffer)
 {
     DPRINTF(Fetch, "[tid:%i] Squashing, setting PC to: %s.\n",
             tid, new_pc);
@@ -744,6 +741,12 @@ Fetch::doSquash(const PCStateBase &new_pc, const DynInstPtr squashInst,
     }
 
     fetchStatus[tid] = Squashing;
+
+    // Commit::squashAll (trap, squash-after, and TC-write squashes) sets
+    // clearFetchBuffer; ordinary branch squashes retain the active block.
+    if (clear_fetch_buffer) {
+        instBuffer.invalidateAll(tid);
+    }
 
     // Empty fetch queue
     fetchQueue[tid].clear();
@@ -936,7 +939,8 @@ Fetch::checkSignalsAndUpdate(ThreadID tid)
 
         squashFromCommit(*fromCommit->commitInfo[tid].pc,
                          fromCommit->commitInfo[tid].doneSeqNum,
-                         fromCommit->commitInfo[tid].squashInst, tid);
+                         fromCommit->commitInfo[tid].squashInst, tid,
+                         fromCommit->commitInfo[tid].clearFetchBuffer);
 
         return true;
     }
@@ -1108,6 +1112,8 @@ Fetch::fetch(bool &status_change)
         }
     }
 
+    InstructionBuffer::Entry *entry = nullptr;
+
     // If returning from the delay of a cache miss, then update the status
     // to running, otherwise do the cache access.  Possibly move this up
     // to tick() function.
@@ -1120,12 +1126,11 @@ Fetch::fetch(bool &status_change)
         // Align the fetch PC so its at the start of a fetch buffer segment.
         Addr fetchBufferBlockPC = fetchBufferAlignPC(fetchAddr);
 
-        // If buffer is no longer valid or fetchAddr has moved to point
-        // to the next cache block, AND we have no remaining ucode
-        // from a macro-op, then start fetch from icache.
-        if (!(fetchBufferValid[tid] && ftqReady(tid, status_change) &&
-              fetchBufferBlockPC == fetchBufferPC[tid]) &&
-            !inRom && !macroop[tid]) {
+        entry = instBuffer.lookup(tid, fetchBufferBlockPC);
+
+        // If buffer missed and we have no remaining ucode from a macro-op,
+        // then start fetch from icache.
+        if (!entry && !inRom && !macroop[tid]) {
             DPRINTF(Fetch, "[tid:%i] Attempting to translate and read "
                     "instruction, starting at PC %s.\n", tid, this_pc);
 
@@ -1185,7 +1190,7 @@ Fetch::fetch(bool &status_change)
     bool quiesce = false;
 
     const unsigned numInsts = fetchBufferSize / instSize;
-    unsigned blkOffset = (fetchAddr - fetchBufferPC[tid]) / instSize;
+    unsigned blkOffset = entry ? ((fetchAddr - entry->pc) / instSize) : 0;
 
     auto *dec_ptr = decoder[tid];
     const Addr pc_mask = dec_ptr->pcMask();
@@ -1215,11 +1220,20 @@ Fetch::fetch(bool &status_change)
         Addr fetchBufferBlockPC = fetchBufferAlignPC(fetchAddr);
 
         if (needMem) {
-            // If buffer is no longer valid or fetchAddr has moved to point
-            // to the next cache block then start fetch from icache.
-            if (!fetchBufferValid[tid] ||
-                fetchBufferBlockPC != fetchBufferPC[tid])
+            if (!entry) {
+                entry = instBuffer.lookup(tid, fetchBufferBlockPC);
+                if (!entry) {
+                    break;
+                }
+                blkOffset = (fetchAddr - entry->pc) / instSize;
+            }
+
+            if (fetchBufferBlockPC != entry->pc) {
+                DPRINTF(Fetch, "[tid:%i] Done with buffer block PC %#x.\n",
+                        tid, entry->pc);
+                entry = nullptr;
                 break;
+            }
 
             if (blkOffset >= numInsts) {
                 // We need to process more memory, but we've run out of the
@@ -1228,7 +1242,7 @@ Fetch::fetch(bool &status_change)
             }
 
             memcpy(dec_ptr->moreBytesPtr(),
-                    fetchBuffer[tid] + blkOffset * instSize, instSize);
+                   entry->data.data() + blkOffset * instSize, instSize);
             decoder[tid]->moreBytes(this_pc, fetchAddr);
 
             if (dec_ptr->needMoreBytes()) {
@@ -1307,7 +1321,7 @@ Fetch::fetch(bool &status_change)
 
             if (newMacro) {
                 fetchAddr = this_pc.instAddr() & pc_mask;
-                blkOffset = (fetchAddr - fetchBufferPC[tid]) / instSize;
+                blkOffset = entry ? ((fetchAddr - entry->pc) / instSize) : 0;
                 pcOffset = 0;
                 curMacroop = NULL;
             }
@@ -1392,7 +1406,7 @@ Fetch::fetch(bool &status_change)
     fetchAddr = (this_pc.instAddr() + pcOffset) & pc_mask;
     Addr fetchBufferBlockPC = fetchBufferAlignPC(fetchAddr);
     issuePipelinedIfetch[tid] =
-        fetchBufferBlockPC != fetchBufferPC[tid] &&
+        !instBuffer.contains(tid, fetchBufferBlockPC) &&
         fetchStatus[tid] != IcacheWaitResponse &&
         fetchStatus[tid] != ItlbWait && fetchStatus[tid] != FtqWait &&
         fetchStatus[tid] != IcacheWaitRetry &&
@@ -1591,7 +1605,7 @@ Fetch::pipelineIcacheAccesses(ThreadID tid)
     Addr fetchBufferBlockPC = fetchBufferAlignPC(fetchAddr);
 
     // Unless buffer already got the block, fetch it from icache.
-    if (!(fetchBufferValid[tid] && fetchBufferBlockPC == fetchBufferPC[tid])) {
+    if (!instBuffer.contains(tid, fetchBufferBlockPC)) {
         DPRINTF(Fetch, "[tid:%i] Issuing a pipelined I-cache access, "
                 "starting at PC %s.\n", tid, this_pc);
 

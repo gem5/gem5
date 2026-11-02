@@ -1,6 +1,7 @@
 /*
  * Copyright (c) 2010-2012, 2014 ARM Limited
  * Copyright (c) 2022-2023 The University of Edinburgh
+ * Copyright (c) 2026 Google LLC
  * All rights reserved
  *
  * The license below extends only to copyright in the software and shall
@@ -50,6 +51,7 @@
 #include "cpu/o3/comm.hh"
 #include "cpu/o3/dyn_inst_ptr.hh"
 #include "cpu/o3/ftq.hh"
+#include "cpu/o3/inst_buffer.hh"
 #include "cpu/o3/limits.hh"
 #include "cpu/pc_event.hh"
 #include "cpu/pred/bpred_unit.hh"
@@ -99,10 +101,10 @@ class Fetch
 
         /** Timing version of receive.  Handles setting fetch to the
          * proper status to start fetching. */
-        virtual bool recvTimingResp(PacketPtr pkt);
+        bool recvTimingResp(PacketPtr pkt) override;
 
         /** Handles doing a retry of a failed fetch. */
-        virtual void recvReqRetry();
+        void recvReqRetry() override;
     };
 
     class FetchTranslation : public BaseMMU::Translation
@@ -306,7 +308,7 @@ class Fetch
 
     /** Squashes a specific thread and resets the PC. */
     void doSquash(const PCStateBase &new_pc, const DynInstPtr squashInst,
-            ThreadID tid);
+                  ThreadID tid, bool clear_fetch_buffer = false);
 
     /** Squashes a specific thread and resets the PC. Also tells the CPU to
      * remove any instructions between fetch and decode
@@ -335,7 +337,8 @@ class Fetch
      * squash should be the commit stage.
      */
     void squashFromCommit(const PCStateBase &new_pc, const InstSeqNum seq_num,
-                          DynInstPtr squashInst, ThreadID tid);
+                          DynInstPtr squashInst, ThreadID tid,
+                          bool clear_fetch_buffer = false);
 
     /** Ticks the fetch stage, processing all inputs signals and fetching
      * as many instructions as possible.
@@ -433,6 +436,9 @@ class Fetch
     /** Can the fetch stage redirect from an interrupt on this instruction? */
     bool delayedCommit[MaxThreads];
 
+    /** Per-thread post-I-cache instruction buffer. */
+    InstructionBuffer instBuffer;
+
     /** Memory request used to access cache. */
     RequestPtr memReq[MaxThreads];
 
@@ -495,20 +501,11 @@ class Fetch
     /** Mask to align a fetch address to a fetch buffer boundary. */
     Addr fetchBufferMask;
 
-    /** The fetch data that is being fetched and buffered. */
-    uint8_t *fetchBuffer[MaxThreads];
-
-    /** The PC of the first instruction loaded into the fetch buffer. */
-    Addr fetchBufferPC[MaxThreads];
-
     /** The size of the fetch queue in micro-ops */
     unsigned fetchQueueSize;
 
     /** Queue of fetched instructions. Per-thread to prevent HoL blocking. */
     std::deque<DynInstPtr> fetchQueue[MaxThreads];
-
-    /** Whether or not the fetch buffer data is valid. */
-    bool fetchBufferValid[MaxThreads];
 
     /** Size of instructions. */
     int instSize;
