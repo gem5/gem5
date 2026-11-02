@@ -43,10 +43,15 @@
 #ifndef __CPU_O3_FETCH_HH__
 #define __CPU_O3_FETCH_HH__
 
+#include <cstdint>
+#include <deque>
+#include <vector>
+
 #include "arch/generic/decoder.hh"
 #include "arch/generic/mmu.hh"
 #include "base/random.hh"
 #include "base/statistics.hh"
+#include "base/types.hh"
 #include "cpu/o3/bac.hh"
 #include "cpu/o3/comm.hh"
 #include "cpu/o3/dyn_inst_ptr.hh"
@@ -296,9 +301,12 @@ class Fetch
      * the icache access.
      * @param tid Thread id.
      * @param pc The actual PC of the current instruction.
+     * @param is_demand True if fetch stalls on this block; false for a
+     * lookahead request that leaves fetchStatus untouched.
      * @return Any fault that occured.
      */
-    bool fetchCacheLine(Addr vaddr, ThreadID tid, Addr pc);
+    bool fetchCacheLine(Addr vaddr, ThreadID tid, Addr pc,
+                        bool is_demand = true);
     void finishTranslation(const Fault &fault, const RequestPtr &mem_req);
 
 
@@ -392,6 +400,64 @@ class Fetch
     /** Pipeline the next I-cache access to the current one. */
     void pipelineIcacheAccesses(ThreadID tid);
 
+    /** Lifecycle states of an in-flight fetch line buffer entry. */
+    enum class LineEntryState : uint8_t
+    {
+        Translating,
+        WaitRetry,
+        InFlight,
+        Ready,
+        /** Lookahead translation faulted; replayed when demanded. */
+        Faulted
+    };
+
+    /**
+     * Per-block state tracked in the FIFO in-flight fetch line buffer.
+     *
+     * Every outstanding ITLB/I-cache block request lives here. The head may
+     * be the demand request fetch is stalled on (`isDemand`); its response
+     * goes straight into `instBuffer`. The other entries are speculative
+     * lookahead requests along upcoming FTQ targets issued by
+     * `pipelineLineBuffer()`; they stay `Ready` until
+     * `consumeReadyLineBuffer()` moves the head into `instBuffer`.
+     * `clearLineBuffer()` drops all entries on every squash or `bacResteer`
+     * without evicting the active block already in `instBuffer`.
+     */
+    struct LineBufferEntry
+    {
+        Addr blockPC = 0;
+        RequestPtr req = nullptr;
+        std::vector<uint8_t> data;
+        LineEntryState state = LineEntryState::Translating;
+        bool isDemand = false;
+    };
+
+    /** Clear all line buffer entries and any owned retry packet for tid. */
+    void clearLineBuffer(ThreadID tid);
+
+    /** Discard retryPkt if it belongs to entry on tid. */
+    void cancelRetryIfOwned(ThreadID tid, const LineBufferEntry &entry);
+
+    /** Erase line buffer entries from first to end, canceling retry state. */
+    void truncateLineBufferFrom(ThreadID tid,
+                                std::deque<LineBufferEntry>::iterator first);
+
+    /** Return true if tid has an ITLB or I-cache request outstanding. */
+    bool hasPendingLineBuffer(ThreadID tid) const;
+
+    /** Move a Ready head line buffer entry for block_pc into instBuffer. */
+    InstructionBuffer::Entry *consumeReadyLineBuffer(ThreadID tid,
+                                                     Addr block_pc);
+
+    /** Consume, promote to demand, or issue a demand fetch. */
+    InstructionBuffer::Entry *lookupOrRequestLineBuffer(ThreadID tid,
+                                                        Addr fetch_addr,
+                                                        Addr pc_addr,
+                                                        bool &status_change);
+
+    /** Issue up to one FTQ-guided lookahead line buffer fetch per cycle. */
+    void pipelineLineBuffer(ThreadID tid);
+
     /** Profile the reasons of fetch stall. */
     void profileStall(ThreadID tid);
 
@@ -438,9 +504,6 @@ class Fetch
 
     /** Per-thread post-I-cache instruction buffer. */
     InstructionBuffer instBuffer;
-
-    /** Memory request used to access cache. */
-    RequestPtr memReq[MaxThreads];
 
     /** Variable that tracks if fetch has written to the time buffer this
      * cycle. Used to tell CPU if there is activity this cycle.
@@ -542,6 +605,20 @@ class Fetch
     /*Max number of FT added to the FTQ per Cycle*/
     const unsigned maxFTPerCycle;
     const unsigned maxTakenPredPerCycle;
+
+    /**
+     * Per-thread in-flight fetch line buffer for L1I hit pipelining.
+     *
+     * Holds up to `fetchLineBufferEntries` entries. Each entry tracks one
+     * ITLB/I-cache request for one fetch buffer block (`fetchBufferSize`
+     * bytes): the demand request fetch is stalled on and, with a
+     * decoupled front-end, speculative lookahead blocks ahead of
+     * `instBuffer` (whereas `instBuffer` holds only the active post-I$
+     * block consumed by `Fetch::fetch()`). The unit is entries, not
+     * bytes; 1 keeps the legacy single-request path.
+     */
+    const unsigned fetchLineBufferEntries;
+    std::deque<LineBufferEntry> lineBuffer[MaxThreads];
 
   protected:
     struct FetchStatGroup : public statistics::Group

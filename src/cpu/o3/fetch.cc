@@ -46,11 +46,15 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include <deque>
+#include <iterator>
 #include <list>
 #include <map>
 #include <queue>
+#include <utility>
 
 #include "arch/generic/tlb.hh"
+#include "base/logging.hh"
 #include "base/types.hh"
 #include "cpu/base.hh"
 #include "cpu/exetrace.hh"
@@ -66,6 +70,7 @@
 #include "params/BaseO3CPU.hh"
 #include "sim/byteswap.hh"
 #include "sim/core.hh"
+#include "sim/cur_tick.hh"
 #include "sim/eventq.hh"
 #include "sim/full_system.hh"
 #include "sim/system.hh"
@@ -140,8 +145,15 @@ Fetch::Fetch(CPU *_cpu, const BaseO3CPUParams &params)
       finishTranslationEvent(this),
       maxFTPerCycle(params.maxFTPerCycle),
       maxTakenPredPerCycle(params.maxTakenPredPerCycle),
+      fetchLineBufferEntries(params.fetchLineBufferEntries),
       fetchStats(_cpu, this)
 {
+    fatal_if(fetchLineBufferEntries == 0,
+             "fetchLineBufferEntries must be >= 1\n");
+    warn_if(!decoupledFrontEnd && fetchLineBufferEntries > 1,
+            "fetchLineBufferEntries (%u) > 1 is ignored without "
+            "decoupledFrontEnd\n",
+            fetchLineBufferEntries);
     if (numThreads > MaxThreads)
         fatal("numThreads (%d) is larger than compiled limit (%d),\n"
               "\tincrease MaxThreads in src/cpu/o3/limits.hh\n",
@@ -167,7 +179,6 @@ Fetch::Fetch(CPU *_cpu, const BaseO3CPUParams &params)
         fetchOffset[i] = 0;
         macroop[i] = nullptr;
         delayedCommit[i] = false;
-        memReq[i] = nullptr;
         stalls[i] = {false, false};
         lastIcacheStall[i] = 0;
         issuePipelinedIfetch[i] = false;
@@ -291,6 +302,48 @@ Fetch::startupStage()
 }
 
 void
+Fetch::clearLineBuffer(ThreadID tid)
+{
+    truncateLineBufferFrom(tid, lineBuffer[tid].begin());
+    // A retry packet is always owned by a WaitRetry entry of its thread.
+    assert(retryTid != tid);
+}
+
+void
+Fetch::cancelRetryIfOwned(ThreadID tid, const LineBufferEntry &entry)
+{
+    if (entry.state == LineEntryState::WaitRetry && retryTid == tid &&
+        retryPkt && retryPkt->req == entry.req) {
+        delete retryPkt;
+        retryPkt = nullptr;
+        retryTid = InvalidThreadID;
+    }
+}
+
+void
+Fetch::truncateLineBufferFrom(ThreadID tid,
+                              std::deque<LineBufferEntry>::iterator first)
+{
+    for (auto entry_it = first; entry_it != lineBuffer[tid].end();
+         ++entry_it) {
+        cancelRetryIfOwned(tid, *entry_it);
+    }
+    lineBuffer[tid].erase(first, lineBuffer[tid].end());
+}
+
+bool
+Fetch::hasPendingLineBuffer(ThreadID tid) const
+{
+    for (const auto &entry : lineBuffer[tid]) {
+        if (entry.state != LineEntryState::Ready &&
+            entry.state != LineEntryState::Faulted) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void
 Fetch::clearStates(ThreadID tid)
 {
     fetchStatus[tid] = Running;
@@ -298,7 +351,7 @@ Fetch::clearStates(ThreadID tid)
     fetchOffset[tid] = 0;
     macroop[tid] = NULL;
     delayedCommit[tid] = false;
-    memReq[tid] = NULL;
+    clearLineBuffer(tid);
     stalls[tid].decode = false;
     stalls[tid].drain = false;
     instBuffer.invalidateAll(tid);
@@ -320,6 +373,11 @@ Fetch::resetStage()
 {
     numInst = 0;
     interruptPending = false;
+    if (retryPkt) {
+        delete retryPkt;
+        retryPkt = nullptr;
+    }
+    retryTid = InvalidThreadID;
     cacheBlocked = false;
 
     priorityList.clear();
@@ -332,7 +390,7 @@ Fetch::resetStage()
         macroop[tid] = NULL;
 
         delayedCommit[tid] = false;
-        memReq[tid] = NULL;
+        lineBuffer[tid].clear();
 
         stalls[tid].decode = false;
         stalls[tid].drain = false;
@@ -356,17 +414,40 @@ Fetch::processCacheCompletion(PacketPtr pkt)
     DPRINTF(Fetch, "[tid:%i] Waking up from cache miss.\n", tid);
     assert(!cpu->switchedOut());
 
-    // Only change the status if it's still waiting on the icache access
-    // to return.
-    if (fetchStatus[tid] != IcacheWaitResponse ||
-        pkt->req != memReq[tid]) {
+    auto &lb = lineBuffer[tid];
+    auto it =
+        std::find_if(lb.begin(), lb.end(), [pkt](const LineBufferEntry &e) {
+            return e.req == pkt->req;
+        });
+
+    // Drop the response if its request was squashed, a trap is pending, or
+    // fetch is no longer waiting on this demand access.
+    if (it == lb.end() || fetchStatus[tid] == TrapPending ||
+        (it->isDemand && fetchStatus[tid] != IcacheWaitResponse)) {
+        if (it != lb.end()) {
+            truncateLineBufferFrom(tid, it);
+        }
         ++fetchStats.icacheSquashes;
         delete pkt;
         return;
     }
+    assert(it->state == LineEntryState::InFlight);
 
-    instBuffer.insert(tid, pkt->req->getVaddr() & ~fetchBufferMask,
-                      pkt->getConstPtr<uint8_t>());
+    if (!it->isDemand) {
+        // Keep the lookahead block until fetch demands it.
+        const uint8_t *data = pkt->getConstPtr<uint8_t>();
+        it->data.assign(data, data + fetchBufferSize);
+        it->state = LineEntryState::Ready;
+        pkt->req->setAccessLatency();
+        cpu->ppInstAccessComplete->notify(pkt);
+        delete pkt;
+        return;
+    }
+
+    // Fetch is stalled on this block, which is always the head entry.
+    assert(it == lb.begin());
+    instBuffer.insert(tid, it->blockPC, pkt->getConstPtr<uint8_t>());
+    lb.pop_front();
 
     // Wake up the CPU (if it went to sleep and was waiting on
     // this completion event).
@@ -386,9 +467,7 @@ Fetch::processCacheCompletion(PacketPtr pkt)
 
     pkt->req->setAccessLatency();
     cpu->ppInstAccessComplete->notify(pkt);
-    // Reset the mem req to NULL.
     delete pkt;
-    memReq[tid] = NULL;
 }
 
 void
@@ -396,6 +475,7 @@ Fetch::drainResume()
 {
     instBuffer.flushAll();
     for (ThreadID i = 0; i < numThreads; ++i) {
+        lineBuffer[i].clear();
         stalls[i].decode = false;
         stalls[i].drain = false;
     }
@@ -411,7 +491,7 @@ Fetch::drainSanityCheck() const
     assert(!interruptPending);
 
     for (ThreadID i = 0; i < numThreads; ++i) {
-        assert(!memReq[i]);
+        assert(!hasPendingLineBuffer(i));
         assert(fetchStatus[i] == Idle || stalls[i].drain);
     }
 }
@@ -426,9 +506,10 @@ Fetch::isDrained() const
      * drain other components).
      */
     for (ThreadID i = 0; i < numThreads; ++i) {
-        // Verify fetch queues are drained
-        if (!fetchQueue[i].empty())
+        // Verify fetch queues and in-flight line buffer entries are drained
+        if (!fetchQueue[i].empty() || hasPendingLineBuffer(i)) {
             return false;
+        }
 
         // Return false if not idle or drain stalled
         if (fetchStatus[i] != Idle) {
@@ -523,7 +604,7 @@ Fetch::ftqReady(ThreadID tid, bool &status_change)
 }
 
 bool
-Fetch::fetchCacheLine(Addr vaddr, ThreadID tid, Addr pc)
+Fetch::fetchCacheLine(Addr vaddr, ThreadID tid, Addr pc, bool is_demand)
 {
     Fault fault = NoFault;
 
@@ -548,10 +629,10 @@ Fetch::fetchCacheLine(Addr vaddr, ThreadID tid, Addr pc)
     // Align the fetch address to the start of a fetch buffer segment.
     Addr fetchBufferBlockPC = fetchBufferAlignPC(vaddr);
 
-    DPRINTF(Fetch, "[tid:%i] Fetching cache line %#x for addr %#x\n",
-            tid, fetchBufferBlockPC, vaddr);
+    DPRINTF(Fetch, "[tid:%i] Fetching cache line %#x for addr %#x%s\n", tid,
+            fetchBufferBlockPC, vaddr, is_demand ? "" : " (lookahead)");
 
-    // Setup the memReq to do a read of the first instruction's address.
+    // Setup the request to do a read of the first instruction's address.
     // Set the appropriate read size and flags as well.
     // Build request here.
     RequestPtr mem_req = std::make_shared<Request>(
@@ -561,14 +642,91 @@ Fetch::fetchCacheLine(Addr vaddr, ThreadID tid, Addr pc)
 
     mem_req->taskId(cpu->taskId());
 
-    memReq[tid] = mem_req;
+    LineBufferEntry entry;
+    entry.blockPC = fetchBufferBlockPC;
+    entry.req = mem_req;
+    entry.isDemand = is_demand;
+    lineBuffer[tid].push_back(std::move(entry));
 
-    // Initiate translation of the icache block
-    fetchStatus[tid] = ItlbWait;
+    // Initiate translation of the icache block. The translation may finish
+    // (and drop the new entry) before translateTiming() returns.
+    if (is_demand) {
+        fetchStatus[tid] = ItlbWait;
+    }
     FetchTranslation *trans = new FetchTranslation(this);
     cpu->mmu->translateTiming(mem_req, cpu->thread[tid]->getTC(),
                               trans, BaseMMU::Execute);
     return true;
+}
+
+InstructionBuffer::Entry *
+Fetch::consumeReadyLineBuffer(ThreadID tid, Addr block_pc)
+{
+    if (!lineBuffer[tid].empty() &&
+        lineBuffer[tid].front().blockPC == block_pc &&
+        lineBuffer[tid].front().state == LineEntryState::Ready) {
+        LineBufferEntry &head = lineBuffer[tid].front();
+        InstructionBuffer::Entry *inserted =
+            instBuffer.insert(tid, head.blockPC, head.data.data());
+        lineBuffer[tid].pop_front();
+        return inserted;
+    }
+    return nullptr;
+}
+
+InstructionBuffer::Entry *
+Fetch::lookupOrRequestLineBuffer(ThreadID tid, Addr fetch_addr, Addr pc_addr,
+                                 bool &status_change)
+{
+    auto &lb = lineBuffer[tid];
+    const Addr block_pc = fetchBufferAlignPC(fetch_addr);
+
+    // Lookahead entries ahead of the demanded block are off-path.
+    while (!lb.empty() && lb.front().blockPC != block_pc) {
+        cancelRetryIfOwned(tid, lb.front());
+        lb.pop_front();
+    }
+    // Refetch a faulted lookahead block on demand to raise its fault.
+    if (!lb.empty() && lb.front().state == LineEntryState::Faulted) {
+        lb.pop_front();
+        assert(lb.empty());
+    }
+
+    if (!lb.empty()) {
+        LineBufferEntry &head = lb.front();
+        if (head.state == LineEntryState::Ready) {
+            return consumeReadyLineBuffer(tid, block_pc);
+        }
+        // Promote the outstanding lookahead request to the demand request.
+        // Retarget its PC from the block address to the demand PC so that a
+        // translation fault reports the precise address.
+        head.isDemand = true;
+        head.req->setPC(pc_addr);
+        if (head.state == LineEntryState::Translating) {
+            fetchStatus[tid] = ItlbWait;
+        } else {
+            // Invalidate the previous block when promoting an already-sent
+            // lookahead request so N>1 matches N=1 demand invalidation.
+            instBuffer.invalidateAll(tid);
+            if (head.state == LineEntryState::WaitRetry) {
+                fetchStatus[tid] = IcacheWaitRetry;
+            } else {
+                fetchStatus[tid] = IcacheWaitResponse;
+            }
+        }
+        status_change = true;
+        return nullptr;
+    }
+
+    DPRINTF(Fetch,
+            "[tid:%i] Attempting to translate and read "
+            "instruction, starting at PC %#x.\n",
+            tid, pc_addr);
+
+    // Timing responses never arrive inside sendTimingReq(), so the new
+    // demand block cannot be ready yet.
+    fetchCacheLine(fetch_addr, tid, pc_addr);
+    return nullptr;
 }
 
 void
@@ -581,14 +739,33 @@ Fetch::finishTranslation(const Fault &fault, const RequestPtr &mem_req)
     // Wake up CPU if it was idle
     cpu->wakeCPU();
 
-    if (fetchStatus[tid] != ItlbWait || mem_req != memReq[tid] ||
-        mem_req->getVaddr() != memReq[tid]->getVaddr()) {
+    auto &lb = lineBuffer[tid];
+    auto it = std::find_if(
+        lb.begin(), lb.end(), [&mem_req](const LineBufferEntry &e) {
+            return e.req == mem_req && e.state == LineEntryState::Translating;
+        });
+
+    if (it == lb.end() || fetchStatus[tid] == TrapPending ||
+        (it->isDemand && fetchStatus[tid] != ItlbWait)) {
         DPRINTF(Fetch, "[tid:%i] Ignoring itlb completed after squash\n",
                 tid);
+        if (it != lb.end()) {
+            truncateLineBufferFrom(tid, it);
+        }
         ++fetchStats.tlbSquashes;
         return;
     }
 
+    // A lookahead block that faults or leaves physical memory becomes a
+    // Faulted tombstone: lookahead stops there, and the demand fetch of the
+    // block raises the fault (or NoGoodAddr) precisely.
+    if (!it->isDemand &&
+        (fault != NoFault || !cpu->system->isMemAddr(mem_req->getPaddr()))) {
+        it->state = LineEntryState::Faulted;
+        it->req = nullptr;
+        truncateLineBufferFrom(tid, std::next(it));
+        return;
+    }
 
     // If translation was successful, attempt to read the icache block.
     if (fault == NoFault) {
@@ -599,7 +776,23 @@ Fetch::finishTranslation(const Fault &fault, const RequestPtr &mem_req)
             warn("Address %#x is outside of physical memory, stopping fetch\n",
                     mem_req->getPaddr());
             fetchStatus[tid] = NoGoodAddr;
-            memReq[tid] = NULL;
+            clearLineBuffer(tid);
+            return;
+        }
+
+        // Another request holds the I-cache retry slot. Drop this one; a
+        // demand block is requested again by fetch().
+        if (cacheBlocked) {
+            DPRINTF(Fetch,
+                    "[tid:%i] Cache blocked, dropping translated "
+                    "request\n",
+                    tid);
+            const bool was_demand = it->isDemand;
+            truncateLineBufferFrom(tid, it);
+            if (was_demand) {
+                fetchStatus[tid] = Running;
+                _status = updateFetchStatus();
+            }
             return;
         }
 
@@ -607,7 +800,9 @@ Fetch::finishTranslation(const Fault &fault, const RequestPtr &mem_req)
         PacketPtr data_pkt = new Packet(mem_req, MemCmd::ReadReq);
         data_pkt->dataDynamic(new uint8_t[fetchBufferSize]);
 
-        instBuffer.invalidateAll(tid);
+        if (it->isDemand) {
+            instBuffer.invalidateAll(tid);
+        }
 
         DPRINTF(Fetch, "Fetch: Doing instruction read.\n");
 
@@ -619,16 +814,24 @@ Fetch::finishTranslation(const Fault &fault, const RequestPtr &mem_req)
             assert(retryTid == InvalidThreadID);
             DPRINTF(Fetch, "[tid:%i] Out of MSHRs!\n", tid);
 
-            fetchStatus[tid] = IcacheWaitRetry;
+            it->state = LineEntryState::WaitRetry;
+            if (it->isDemand) {
+                fetchStatus[tid] = IcacheWaitRetry;
+            }
             retryPkt = data_pkt;
             retryTid = tid;
             cacheBlocked = true;
         } else {
             DPRINTF(Fetch, "[tid:%i] Doing Icache access.\n", tid);
-            DPRINTF(Activity, "[tid:%i] Activity: Waiting on I-cache "
-                    "response.\n", tid);
-            lastIcacheStall[tid] = curTick();
-            fetchStatus[tid] = IcacheWaitResponse;
+            it->state = LineEntryState::InFlight;
+            if (it->isDemand) {
+                DPRINTF(Activity,
+                        "[tid:%i] Activity: Waiting on I-cache "
+                        "response.\n",
+                        tid);
+                lastIcacheStall[tid] = curTick();
+                fetchStatus[tid] = IcacheWaitResponse;
+            }
             // Notify Fetch Request probe when a packet containing a fetch
             // request is successfully sent
             ppFetchRequestSent->notify(mem_req);
@@ -644,11 +847,10 @@ Fetch::finishTranslation(const Fault &fault, const RequestPtr &mem_req)
                           cpu->clockEdge(Cycles(1)));
             return;
         }
-        DPRINTF(Fetch,
-                "[tid:%i] Got back req with addr %#x but expected %#x\n",
-                tid, mem_req->getVaddr(), memReq[tid]->getVaddr());
+        DPRINTF(Fetch, "[tid:%i] Got back req with addr %#x\n", tid,
+                mem_req->getVaddr());
         // Translation faulted, icache request won't be sent.
-        memReq[tid] = NULL;
+        clearLineBuffer(tid);
 
         // Send the fault to commit.  This thread will not do anything
         // until commit handles the fault.  The only other way it can
@@ -721,24 +923,11 @@ Fetch::doSquash(const PCStateBase &new_pc, const DynInstPtr squashInst,
 
     // Clear the icache miss if it's outstanding.
     if (fetchStatus[tid] == IcacheWaitResponse) {
-        DPRINTF(Fetch, "[tid:%i] Squashing outstanding Icache miss.\n",
-                tid);
-        memReq[tid] = NULL;
+        DPRINTF(Fetch, "[tid:%i] Squashing outstanding Icache miss.\n", tid);
     } else if (fetchStatus[tid] == ItlbWait) {
-        DPRINTF(Fetch, "[tid:%i] Squashing outstanding ITLB miss.\n",
-                tid);
-        memReq[tid] = NULL;
+        DPRINTF(Fetch, "[tid:%i] Squashing outstanding ITLB miss.\n", tid);
     }
-
-    // Get rid of the retrying packet if it was from this thread.
-    if (retryTid == tid) {
-        assert(cacheBlocked);
-        if (retryPkt) {
-            delete retryPkt;
-        }
-        retryPkt = NULL;
-        retryTid = InvalidThreadID;
-    }
+    clearLineBuffer(tid);
 
     fetchStatus[tid] = Squashing;
 
@@ -770,6 +959,9 @@ Fetch::bacResteer(const PCStateBase &new_pc, ThreadID tid)
     set(toBAC->fetchInfo[tid].nextPC, new_pc);
     // Also invalidate FTQ. Shall be fixed from BAC.
     ftq->invalidate(tid);
+    // Drop outstanding and ready lookahead line-buffer entries (and any
+    // retryPkt they own); they follow the invalidated FTQ path.
+    clearLineBuffer(tid);
 }
 
 bool
@@ -866,7 +1058,9 @@ Fetch::tick()
 
     // Issue the next I-cache request if possible.
     for (ThreadID i = 0; i < numThreads; ++i) {
-        if (issuePipelinedIfetch[i]) {
+        if (decoupledFrontEnd && fetchLineBufferEntries > 1) {
+            pipelineLineBuffer(i);
+        } else if (issuePipelinedIfetch[i]) {
             pipelineIcacheAccesses(i);
         }
     }
@@ -1129,13 +1323,13 @@ Fetch::fetch(bool &status_change)
         entry = instBuffer.lookup(tid, fetchBufferBlockPC);
 
         // If buffer missed and we have no remaining ucode from a macro-op,
-        // then start fetch from icache.
+        // then take the block from the line buffer or fetch it from icache.
         if (!entry && !inRom && !macroop[tid]) {
-            DPRINTF(Fetch, "[tid:%i] Attempting to translate and read "
-                    "instruction, starting at PC %s.\n", tid, this_pc);
+            entry = lookupOrRequestLineBuffer(
+                tid, fetchAddr, this_pc.instAddr(), status_change);
+        }
 
-            fetchCacheLine(fetchAddr, tid, this_pc.instAddr());
-
+        if (!entry && !inRom && !macroop[tid]) {
             if (fetchStatus[tid] == IcacheWaitResponse) {
                 cpu->fetchStats[tid]->icacheStallCycles++;
                 fetchStats.status[IcacheWaitResponse]++;
@@ -1223,6 +1417,9 @@ Fetch::fetch(bool &status_change)
             if (!entry) {
                 entry = instBuffer.lookup(tid, fetchBufferBlockPC);
                 if (!entry) {
+                    entry = consumeReadyLineBuffer(tid, fetchBufferBlockPC);
+                }
+                if (!entry) {
                     break;
                 }
                 blkOffset = (fetchAddr - entry->pc) / instSize;
@@ -1231,8 +1428,17 @@ Fetch::fetch(bool &status_change)
             if (fetchBufferBlockPC != entry->pc) {
                 DPRINTF(Fetch, "[tid:%i] Done with buffer block PC %#x.\n",
                         tid, entry->pc);
-                entry = nullptr;
-                break;
+
+                entry = consumeReadyLineBuffer(tid, fetchBufferBlockPC);
+                if (!entry) {
+                    break;
+                }
+
+                DPRINTF(Fetch,
+                        "[tid:%i] Crossed boundary to ready block PC %#x in "
+                        "buffer. Continuing fetch.\n",
+                        tid, entry->pc);
+                blkOffset = (fetchAddr - entry->pc) / instSize;
             }
 
             if (blkOffset >= numInsts) {
@@ -1416,20 +1622,34 @@ Fetch::fetch(bool &status_change)
 void
 Fetch::recvReqRetry()
 {
+    // Find the line buffer entry that owns retryPkt.
+    auto retry_entry = [this]() {
+        auto &lb = lineBuffer[retryTid];
+        auto it = std::find_if(
+            lb.begin(), lb.end(), [this](const LineBufferEntry &e) {
+                return e.state == LineEntryState::WaitRetry &&
+                       e.req == retryPkt->req;
+            });
+        assert(it != lb.end());
+        return it;
+    };
+
     // If a trap is pending to execute, discard the retry
     if (retryPkt != NULL && fetchStatus[retryTid] == TrapPending) {
-        delete retryPkt;
-        retryPkt = NULL;
-        retryTid = InvalidThreadID;
+        truncateLineBufferFrom(retryTid, retry_entry());
     }
 
     if (retryPkt != NULL) {
         assert(cacheBlocked);
         assert(retryTid != InvalidThreadID);
-        assert(fetchStatus[retryTid] == IcacheWaitRetry);
+        auto it = retry_entry();
+        assert(!it->isDemand || fetchStatus[retryTid] == IcacheWaitRetry);
 
         if (icachePort.sendTimingReq(retryPkt)) {
-            fetchStatus[retryTid] = IcacheWaitResponse;
+            it->state = LineEntryState::InFlight;
+            if (it->isDemand) {
+                fetchStatus[retryTid] = IcacheWaitResponse;
+            }
             // Notify Fetch Request probe when a retryPkt is successfully sent.
             // Note that notify must be called before retryPkt is set to NULL.
             ppFetchRequestSent->notify(retryPkt->req);
@@ -1604,12 +1824,87 @@ Fetch::pipelineIcacheAccesses(ThreadID tid)
     // Align the fetch PC so its at the start of a fetch buffer segment.
     Addr fetchBufferBlockPC = fetchBufferAlignPC(fetchAddr);
 
-    // Unless buffer already got the block, fetch it from icache.
-    if (!instBuffer.contains(tid, fetchBufferBlockPC)) {
+    // Unless buffer already got the block or a request is already
+    // outstanding, fetch it from icache.
+    if (!instBuffer.contains(tid, fetchBufferBlockPC) &&
+        lineBuffer[tid].empty()) {
         DPRINTF(Fetch, "[tid:%i] Issuing a pipelined I-cache access, "
                 "starting at PC %s.\n", tid, this_pc);
 
         fetchCacheLine(fetchAddr, tid, this_pc.instAddr());
+    }
+}
+
+void
+Fetch::pipelineLineBuffer(ThreadID tid)
+{
+    if (cacheBlocked || stalls[tid].drain || cpu->isDraining() ||
+        macroop[tid]) {
+        return;
+    }
+    if (fetchStatus[tid] != Running &&
+        fetchStatus[tid] != IcacheAccessComplete &&
+        fetchStatus[tid] != IcacheWaitResponse &&
+        fetchStatus[tid] != ItlbWait && fetchStatus[tid] != Blocked) {
+        return;
+    }
+    if (lineBuffer[tid].size() >= fetchLineBufferEntries ||
+        !ftq->isHeadReady(tid)) {
+        return;
+    }
+
+    const PCStateBase &this_pc = *pc[tid];
+    if (isRomMicroPC(this_pc.microPC())) {
+        return;
+    }
+
+    // Walk ready FTQ targets in fetch order, skipping the active block in
+    // instBuffer, and issue the first block past the queued prefix.
+    const Addr pc_mask = decoder[tid]->pcMask();
+    const Addr cur_block_pc =
+        fetchBufferAlignPC((this_pc.instAddr() + fetchOffset[tid]) & pc_mask);
+    bool has_prev = instBuffer.contains(tid, cur_block_pc);
+    Addr prev_blk = cur_block_pc;
+    bool first_ft = true;
+    size_t slot = 0;
+
+    for (const FetchTargetPtr &ft : ftq->entries(tid)) {
+        if (first_ft && !ft->inRange(this_pc.instAddr())) {
+            return;
+        }
+        const Addr start_blk =
+            first_ft ? cur_block_pc
+                     : fetchBufferAlignPC(ft->startAddress() & pc_mask);
+        Addr end_blk = fetchBufferAlignPC(ft->endAddress() & pc_mask);
+        if (first_ft) {
+            end_blk = std::max(end_blk, start_blk);
+            first_ft = false;
+        }
+        if (end_blk < start_blk) {
+            return;
+        }
+
+        const uint64_t num_blocks =
+            (end_blk - start_blk) / fetchBufferSize + 1;
+        for (uint64_t b = 0; b < num_blocks; ++b) {
+            const Addr blk = start_blk + b * fetchBufferSize;
+            if (has_prev && blk == prev_blk) {
+                continue;
+            }
+            has_prev = true;
+            prev_blk = blk;
+
+            if (slot < lineBuffer[tid].size()) {
+                const LineBufferEntry &entry = lineBuffer[tid][slot++];
+                if (entry.blockPC != blk ||
+                    entry.state == LineEntryState::Faulted) {
+                    return;
+                }
+                continue;
+            }
+            fetchCacheLine(blk, tid, blk, /*is_demand=*/false);
+            return;
+        }
     }
 }
 
