@@ -49,7 +49,6 @@
 #include "arch/generic/mmu.hh"
 #include "cpu/base.hh"
 #include "cpu/o3/ftq.hh"
-#include "mem/cache/base.hh"
 #include "mem/cache/prefetch/base.hh"
 
 namespace gem5
@@ -69,11 +68,6 @@ class FetchDirectedPrefetcher : public Base
 
     /** Base class overrides */
     void regProbeListeners() override;
-    void
-    setCache(BaseCache *_cache)
-    {
-        cache = _cache;
-    }
 
     /** Gets a packet from the prefetch queue to be prefetched. */
     PacketPtr getPacket() override;
@@ -94,9 +88,6 @@ class FetchDirectedPrefetcher : public Base
 
     /** Pointer to the CPU object that contains the FTQ */
     BaseCPU *cpu;
-
-    /** Pointer to the cache it is attached to */
-    BaseCache *cache;
 
     /** Mark memory requests as prefetches. */
     const bool markReqAsPrefetch;

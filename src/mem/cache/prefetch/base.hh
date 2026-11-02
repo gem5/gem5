@@ -12,6 +12,7 @@
  * modified or unmodified, in source code or in binary form.
  *
  * Copyright (c) 2005 The Regents of The University of Michigan
+ * Copyright (c) 2026 Google LLC
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -384,12 +385,32 @@ class Base : public ClockedObject
     /** Registered mmu for address translations */
     BaseMMU * mmu;
 
+    /** Accessor for cache/miss-queue snooping and ready notifications. */
+    CacheAccessor *cacheAccessor = nullptr;
+
+    /** Notify the attached cache that a prefetch candidate is queued. */
+    void
+    notifyPrefetchReady()
+    {
+        if (cacheAccessor) {
+            cacheAccessor->notifyPrefetchReady();
+        }
+    }
+
   public:
     Base(const BasePrefetcherParams &p);
     virtual ~Base() = default;
 
     virtual void
     setParentInfo(System *sys, ProbeManager *pm, unsigned blk_size);
+
+    /** Register the owning cache's CacheAccessor. */
+    virtual void
+    setCacheAccessor(CacheAccessor *accessor)
+    {
+        gem5_assert(!cacheAccessor || cacheAccessor == accessor);
+        cacheAccessor = accessor;
+    }
 
     /**
      * Notify prefetcher of cache access (may be any access or just
