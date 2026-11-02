@@ -1,6 +1,7 @@
 /*
  * Copyright (c) 2022-2023 The University of Edinburgh
  * Copyright (c) 2025 Arm Limited
+ * Copyright (c) 2026 Google LLC
  * All rights reserved
  *
  * The license below extends only to copyright in the software and shall
@@ -143,7 +144,7 @@ class FetchDirectedPrefetcher : public Base
         bool canceled;
 
         bool
-        operator==(const int &a) const
+        operator==(const Addr &a) const
         {
             return this->addr == a;
         }

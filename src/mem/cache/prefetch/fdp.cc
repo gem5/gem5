@@ -1,6 +1,7 @@
 /*
  * Copyright (c) 2022-2023 The University of Edinburgh
  * Copyright (c) 2025 Arm Limited
+ * Copyright (c) 2026 Google LLC
  * All rights reserved
  *
  * The license below extends only to copyright in the software and shall
@@ -77,6 +78,8 @@ FetchDirectedPrefetcher::notifyFTQInsert(const o3::FetchTargetPtr &ft)
                 start_blk_addr, end_blk_addr);
         return;
     }
+
+    stats.fdipInsertions++;
 
     // Advancing an Addr past the final block near MaxAddr wraps it to zero.
     // Bound iteration by a non-address counter so the loop still terminates.
