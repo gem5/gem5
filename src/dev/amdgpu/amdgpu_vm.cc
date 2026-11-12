@@ -663,8 +663,8 @@ AMDGPUVM::UserTranslationGen::translate(Range &range) const
     bool system_bit;
     unsigned logBytes;
     Addr paddr = range.vaddr;
-    Fault fault = walker->startFunctional(base, paddr, logBytes,
-                                          BaseMMU::Mode::Read, system_bit);
+    Fault fault = walker->startFunctional(
+        base, paddr, logBytes, BaseMMU::Mode::Read, system_bit, vmid);
     if (fault != NoFault) {
         fatal("User translation fault");
     }

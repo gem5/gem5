@@ -90,6 +90,7 @@ SDMAEngine::setGPUDevice(AMDGPUDevice *gpu_device)
 {
     gpuDevice = gpu_device;
     walker->setDevRequestor(gpuDevice->vramRequestorId());
+    walker->setGPUDevice(gpu_device);
 }
 
 int
