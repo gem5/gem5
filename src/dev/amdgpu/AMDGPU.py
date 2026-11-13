@@ -153,7 +153,7 @@ class AMDGPUMemoryManager(ClockedObject):
     system = Param.System(Parent.any, "System the dGPU belongs to")
 
 
-class AMDGPUInterruptHandler(DmaDevice):
+class AMDGPUInterruptHandler(DmaVirtDevice):
     type = "AMDGPUInterruptHandler"
     cxx_header = "dev/amdgpu/interrupt_handler.hh"
     cxx_class = "gem5::AMDGPUInterruptHandler"
