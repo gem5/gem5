@@ -256,6 +256,10 @@ AMDGPUDevice::AMDGPUDevice(const AMDGPUDeviceParams &p)
         setRegVal(MI300X_FB_LOCATION_BASE, mmhubBase >> 24);
         setRegVal(MI300X_FB_LOCATION_TOP, mmhubTop >> 24);
         setRegVal(MI300X_MEM_SIZE_REG, mmio_mem_size);
+    } else if (p.device_name == "MI455X") {
+        setRegVal(MI455X_VM_FB_LOCATION_BASE, mmhubBase >> 24);
+        setRegVal(MI455X_VM_FB_LOCATION_TOP, mmhubTop >> 24);
+        setRegVal(MI455X_RCC_CONFIG_MEMSIZE, mmio_mem_size);
     } else {
         panic("Unknown GPU device %s\n", p.device_name);
     }
@@ -577,8 +581,9 @@ AMDGPUDevice::readMMIO(PacketPtr pkt, Addr offset)
 void
 AMDGPUDevice::writeFrame(PacketPtr pkt, Addr offset)
 {
-    DPRINTF(AMDGPUDevice, "Wrote framebuffer address %#lx (size %d)\n", offset,
-            pkt->getSize());
+    DPRINTF(AMDGPUDevice,
+            "Wrote framebuffer address %#lx (size %d). GART is %#lx\n", offset,
+            pkt->getSize(), gpuvm.gartBase());
 
     for (auto &cu : CP()->shader()->cuList) {
         Addr aligned_addr = offset & ~(gpuMemMgr->getCacheLineSize() - 1);
@@ -739,6 +744,9 @@ AMDGPUDevice::writeMMIO(PacketPtr pkt, Addr offset)
     } else if (aperture == gpuvm.getMMIORange(GFX_MMIO_RANGE)) {
         DPRINTF(AMDGPUDevice, "GFX base\n");
         gfx.writeMMIO(pkt, aperture_offset);
+    } else if (aperture == gpuvm.getMMIORange(MMHUB_MMIO_RANGE)) {
+        DPRINTF(AMDGPUDevice, "MMHUB base\n");
+        gpuvm.writeMMIO(pkt, aperture_offset >> MMHUB_OFFSET_SHIFT);
     } else if (aperture == gpuvm.getMMIORange(SMU_MMIO_RANGE)) {
         DPRINTF(AMDGPUDevice, "SMU base\n");
         smu.writeMMIO(pkt, aperture_offset >> SMU_OFFSET_SHIFT);

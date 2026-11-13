@@ -86,7 +86,10 @@ AMDGPUVM::getMMIOAperture(Addr offset)
 Addr
 AMDGPUVM::gartBase()
 {
-    return vmContext0.ptBase;
+    // Mask off the low 12 bits, which are status bits and not part of the
+    // base address. Different devices use a different number of status bits,
+    // so we conservatively mask off the low 12 bits.
+    return vmContext0.ptBase & ~0xFFFULL;
 }
 
 Addr
@@ -96,7 +99,7 @@ AMDGPUVM::gartSize()
 }
 
 void
-AMDGPUVM::readMMIO(PacketPtr pkt, Addr offset)
+AMDGPUVM::readMMIOGfx9(PacketPtr pkt, Addr offset)
 {
     uint32_t value = pkt->getLE<uint32_t>();
 
@@ -130,6 +133,56 @@ AMDGPUVM::readMMIO(PacketPtr pkt, Addr offset)
         default:
             DPRINTF(AMDGPUDevice, "GPUVM read of unknown MMIO %#x\n", offset);
             break;
+    }
+}
+
+void
+AMDGPUVM::readMMIOGfx12(PacketPtr pkt, Addr offset)
+{
+    // Return the stored GCVM_CONTEXTx_CNTL value so the driver's
+    // read-modify-write sequences preserve PAGE_TABLE_DEPTH/BLOCK_SIZE and the
+    // previously-programmed fault-enable bits.
+    if (offset >= MI455X_GCVM_CONTEXT0_CNTL &&
+        offset < MI455X_GCVM_CONTEXT0_CNTL + AMDGPU_VM_COUNT) {
+        uint16_t ctx = offset - MI455X_GCVM_CONTEXT0_CNTL;
+        pkt->setLE<uint32_t>(getContextCntl(ctx));
+        DPRINTF(AMDGPUDevice, "GFX12 read GCVM_CONTEXT%d_CNTL = %#x\n", ctx,
+                getContextCntl(ctx));
+        return;
+    }
+
+    switch (offset) {
+        case MI455X_MMVM_INVALIDATE_ENG17_SEM:
+        case MI455X_MMVM_INVALIDATE_ENG17_ACK:
+        case MI455X_GCVM_INVALIDATE_ENG17_ACK:
+            DPRINTF(AMDGPUDevice, "GFX12: invalidation ENG17 complete\n");
+            pkt->setLE<uint32_t>(1);
+            break;
+        case MI455X_MMVM_L2_BANK_SELECT_RESERVED_CID2:
+            DPRINTF(AMDGPUDevice, "GPUVM ignoring MMIO %#x\n", offset);
+            break;
+        case MI455X_CP_STAT:
+            DPRINTF(AMDGPUDevice, "GFX12: claiming CP not busy\n");
+            pkt->setLE<uint32_t>(0);
+            break;
+        case MI455X_GB_ADDR_CONFIG:
+        case MI455X_GB_ADDR_CONFIG_READ:
+            pkt->setLE<uint32_t>(0x08200545);
+            break;
+        default:
+            DPRINTF(AMDGPUDevice, "GPUVM GFX12 read unknown MMIO %#x\n",
+                    offset);
+            break;
+    }
+}
+
+void
+AMDGPUVM::readMMIO(PacketPtr pkt, Addr offset)
+{
+    if (gpuDevice->getGfxVersion() == GfxVersion::gfx1250) {
+        readMMIOGfx12(pkt, offset);
+    } else {
+        readMMIOGfx9(pkt, offset);
     }
 }
 
@@ -258,14 +311,151 @@ AMDGPUVM::writeMMIOGfx940(PacketPtr pkt, Addr offset)
 }
 
 void
+AMDGPUVM::writeMMIOGfx1250(PacketPtr pkt, Addr offset)
+{
+    // GCVM per-context control registers occupy a contiguous block starting
+    // at GCVM_CONTEXT0_CNTL (ctx_distance == 1 in gem5). The driver programs
+    // PAGE_TABLE_DEPTH / PAGE_TABLE_BLOCK_SIZE here via read-modify-write, so
+    // the raw value must be stored (and returned on read) rather than ignored.
+    if (offset >= MI455X_GCVM_CONTEXT0_CNTL &&
+        offset < MI455X_GCVM_CONTEXT0_CNTL + AMDGPU_VM_COUNT) {
+        uint16_t ctx = offset - MI455X_GCVM_CONTEXT0_CNTL;
+        uint32_t val = pkt->getLE<uint32_t>();
+        setContextCntl(ctx, val);
+        DPRINTF(AMDGPUDevice,
+                "GFX12 GCVM_CONTEXT%d_CNTL = %#x (enable %d, depth %d, "
+                "block_size field %d)\n",
+                ctx, val, bits(val, 0, 0), bits(val, 3, 1), bits(val, 7, 4));
+        return;
+    }
+
+    switch (offset) {
+        // Page table base/start/end. Both the MMHUB (MMVM) and GC/gfxhub
+        // (GCVM) program vmid 0 with the same GART/system page table, so route
+        // both to vmContext0.
+        case MI455X_MMVM_CONTEXT0_PAGE_TABLE_BASE_ADDR_LO32:
+        case MI455X_GCVM_CONTEXT0_PAGE_TABLE_BASE_ADDR_LO32:
+            vmContext0.ptBaseL = pkt->getLE<uint32_t>();
+            vmContext0.ptBaseL = insertBits(vmContext0.ptBaseL, 0, 0, 0);
+            break;
+        case MI455X_MMVM_CONTEXT0_PAGE_TABLE_BASE_ADDR_HI32:
+        case MI455X_GCVM_CONTEXT0_PAGE_TABLE_BASE_ADDR_HI32:
+            vmContext0.ptBaseH = pkt->getLE<uint32_t>();
+            break;
+        case MI455X_MMVM_CONTEXT0_PAGE_TABLE_START_ADDR_LO32:
+        case MI455X_GCVM_CONTEXT0_PAGE_TABLE_START_ADDR_LO32:
+            vmContext0.ptStartL = pkt->getLE<uint32_t>();
+            break;
+        case MI455X_MMVM_CONTEXT0_PAGE_TABLE_START_ADDR_HI32:
+        case MI455X_GCVM_CONTEXT0_PAGE_TABLE_START_ADDR_HI32:
+            vmContext0.ptStartH = pkt->getLE<uint32_t>();
+            break;
+        case MI455X_MMVM_CONTEXT0_PAGE_TABLE_END_ADDR_LO32:
+        case MI455X_GCVM_CONTEXT0_PAGE_TABLE_END_ADDR_LO32:
+            vmContext0.ptEndL = pkt->getLE<uint32_t>();
+            break;
+        case MI455X_MMVM_CONTEXT0_PAGE_TABLE_END_ADDR_HI32:
+        case MI455X_GCVM_CONTEXT0_PAGE_TABLE_END_ADDR_HI32:
+            vmContext0.ptEndH = pkt->getLE<uint32_t>();
+            break;
+        // gfxhub_v12_1 (gc_12_1_0) programs FB_LOCATION / AGP /
+        // SYSTEM_APERTURE as _LO32/_HI32 pairs holding (addr >> 24) (FB/AGP)
+        // or (addr >> 18) (system aperture).
+        case MI455X_GCMC_VM_FB_LOCATION_TOP_LO32: {
+            uint32_t val = pkt->getLE<uint32_t>();
+            vmContext0.fbTop = (((Addr)bits(val, 23, 0)) << 24) | 0xffffff;
+        } break;
+        case MI455X_GCMC_VM_FB_LOCATION_BASE_LO32: {
+            uint32_t val = pkt->getLE<uint32_t>();
+            vmContext0.fbBase = ((Addr)bits(val, 23, 0)) << 24;
+        } break;
+        case MI455X_GCMC_VM_AGP_TOP_LO32: {
+            uint32_t val = pkt->getLE<uint32_t>();
+            vmContext0.agpTop = (((Addr)bits(val, 23, 0)) << 24) | 0xffffff;
+        } break;
+        case MI455X_GCMC_VM_AGP_BOT_LO32: {
+            uint32_t val = pkt->getLE<uint32_t>();
+            vmContext0.agpBot = ((Addr)bits(val, 23, 0)) << 24;
+        } break;
+        case MI455X_GCMC_VM_AGP_BASE_LO32: {
+            uint32_t val = pkt->getLE<uint32_t>();
+            vmContext0.agpBase = ((Addr)bits(val, 23, 0)) << 24;
+        } break;
+        case MI455X_GCMC_VM_SYSTEM_APERTURE_LOW_ADDR_LO32: {
+            uint32_t val = pkt->getLE<uint32_t>();
+            vmContext0.sysAddrL = ((Addr)bits(val, 29, 0)) << 18;
+        } break;
+        case MI455X_GCMC_VM_SYSTEM_APERTURE_HIGH_ADDR_LO32: {
+            uint32_t val = pkt->getLE<uint32_t>();
+            vmContext0.sysAddrH = ((Addr)bits(val, 29, 0)) << 18;
+        } break;
+        case MI455X_MMVM_INVALIDATE_ENG17_REQ:
+            DPRINTF(AMDGPUDevice, "GPUVM TLB invalidate requested\n");
+            break;
+        case MI455X_MMVM_INVALIDATE_ENG17_SEM:
+            DPRINTF(AMDGPUDevice, "GPUVM invalidate ENG17 sem\n");
+            break;
+        // Registers acknowledged but not functionally modeled.
+        case MI455X_GCMC_VM_FB_LOCATION_BASE_HI32:
+        case MI455X_GCMC_VM_FB_LOCATION_TOP_HI32:
+        case MI455X_GCMC_VM_AGP_TOP_HI32:
+        case MI455X_GCMC_VM_AGP_BOT_HI32:
+        case MI455X_GCMC_VM_AGP_BASE_HI32:
+        case MI455X_GCMC_VM_SYSTEM_APERTURE_LOW_ADDR_HI32:
+        case MI455X_GCMC_VM_SYSTEM_APERTURE_HIGH_ADDR_HI32:
+        case MI455X_GCVM_INVALIDATE_ENG17_REQ:
+        case MI455X_GCVM_INVALIDATE_ENG17_SEM:
+        case MI455X_GCVM_VM_L2_PROTECTION_FAULT_CNTL2:
+        case MI455X_GCVM_VM_L2_PROTECTION_FAULT_DEFAULT_ADDR_LO32:
+        case MI455X_GCVM_VM_L2_PROTECTION_FAULT_DEFAULT_ADDR_HI32:
+        case MI455X_MMMC_VM_FB_OFFSET:
+        case MI455X_GCMC_VM_SYSTEM_APERTURE_DEFAULT_ADDR_LSB:
+        case MI455X_GCMC_VM_SYSTEM_APERTURE_DEFAULT_ADDR_MSB:
+        case MI455X_GCMC_VM_MX_L1_TLB_CNTL:
+        case MI455X_GCVM_L2_CNTL:
+        case MI455X_GCVM_L2_CNTL2:
+        case MI455X_GCVM_L2_CNTL3:
+        case MI455X_GCVM_L2_CNTL5:
+        case MI455X_MMVM_L2_BANK_SELECT_RESERVED_CID2:
+        case MI455X_MMMC_VM_MX_L1_TLB_CNTL:
+        case MI455X_MMMC_VM_FB_LOCATION_BASE:
+        case MI455X_MMMC_VM_FB_LOCATION_TOP:
+        case MI455X_MMVM_L2_CNTL:
+        case MI455X_MMVM_L2_CNTL2:
+        case MI455X_MMVM_L2_CNTL3:
+        case MI455X_MMVM_L2_CNTL4:
+        case MI455X_MMVM_L2_CNTL5:
+        case MI455X_MMVM_CONTEXT0_CNTL:
+        case MI455X_MMVM_L2_PROTECTION_FAULT_CNTL2:
+        case MI455X_MMVM_L2_PROTECTION_FAULT_DEFAULT_ADDR_LO32:
+        case MI455X_MMVM_L2_PROTECTION_FAULT_DEFAULT_ADDR_HI32:
+        case MI455X_MMMC_VM_AGP_TOP:
+        case MI455X_MMMC_VM_AGP_BOT:
+        case MI455X_MMMC_VM_AGP_BASE:
+        case MI455X_MMMC_VM_SYSTEM_APERTURE_LOW_ADDR:
+        case MI455X_MMMC_VM_SYSTEM_APERTURE_HIGH_ADDR:
+        case MI455X_MMMC_VM_SYSTEM_APERTURE_DEFAULT_ADDR_LSB:
+        case MI455X_MMMC_VM_SYSTEM_APERTURE_DEFAULT_ADDR_MSB:
+            DPRINTF(AMDGPUDevice, "GPUVM GFX12 ignoring MMIO %#x\n", offset);
+            break;
+        default:
+            DPRINTF(AMDGPUDevice, "GPUVM GFX12 write unknown MMIO %#x\n",
+                    offset);
+            break;
+    }
+}
+
+void
 AMDGPUVM::writeMMIO(PacketPtr pkt, Addr offset)
 {
     // There are multiple functions due to MMIO addresses being aliased to
     // something different from a previous GFX version. So far this has not
     // been the case for supported MMIO reads but requires special handling
     // for newer gfx942 and gfx950 devices.
-    if (gpuDevice->getGfxVersion() == GfxVersion::gfx942 ||
-        gpuDevice->getGfxVersion() == GfxVersion::gfx950) {
+    if (gpuDevice->getGfxVersion() == GfxVersion::gfx1250) {
+        writeMMIOGfx1250(pkt, offset);
+    } else if (gpuDevice->getGfxVersion() == GfxVersion::gfx942 ||
+               gpuDevice->getGfxVersion() == GfxVersion::gfx950) {
         writeMMIOGfx940(pkt, offset);
     } else {
         writeMMIOGfx900(pkt, offset);
