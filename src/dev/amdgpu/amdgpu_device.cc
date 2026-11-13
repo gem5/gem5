@@ -558,6 +558,14 @@ AMDGPUDevice::readMMIO(PacketPtr pkt, Addr offset)
     DPRINTF(AMDGPUDevice, "Read MMIO %#lx\n", offset);
     mmioReader.readFromTrace(pkt, MMIO_BAR, offset);
 
+    // SMU registers arrive here as bytes addresses via indirect PCI accesses
+    // (PCIE_INDEX/PCIE_DATA registers). They are not in any MMIO aperture.
+    if (isMp1PublicReg(offset)) {
+        DPRINTF(AMDGPUDevice, "MP1 read %#lx\n", offset);
+        smu.readMMIO(pkt, offset);
+        return;
+    }
+
     if (aperture == gpuvm.getMMIORange(NBIO_MMIO_RANGE)) {
         DPRINTF(AMDGPUDevice, "NBIO base\n");
         nbio.readMMIO(pkt, aperture_offset);
@@ -702,6 +710,14 @@ AMDGPUDevice::writeMMIO(PacketPtr pkt, Addr offset)
     Addr aperture_offset = offset - aperture.start();
 
     DPRINTF(AMDGPUDevice, "Wrote MMIO %#lx\n", offset);
+
+    // SMU registers arrive here as bytes addresses via indirect PCI accesses
+    // (PCIE_INDEX/PCIE_DATA registers). They are not in any MMIO aperture.
+    if (isMp1PublicReg(offset)) {
+        DPRINTF(AMDGPUDevice, "MP1 write %#lx\n", offset);
+        smu.writeMMIO(pkt, offset);
+        return;
+    }
 
     // Check SDMA functions first, then fallback to MMIO ranges.
     for (int idx = 0; idx < sdmaIds.size(); ++idx) {
