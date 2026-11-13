@@ -102,7 +102,7 @@ class AMDGPUDevice(PciEndpoint):
     # The config script should not create a new cp here but rather assign the
     # same cp that is assigned to the Shader SimObject.
     cp = Param.GPUCommandProcessor(NULL, "Command Processor")
-    pm4_pkt_procs = VectorParam.PM4PacketProcessor("PM4 Packet Processor")
+    mes_pkt_procs = VectorParam.MESPacketProcessor("MES Packet Processors")
     memory_manager = Param.AMDGPUMemoryManager("GPU Memory Manager")
     memories = VectorParam.AbstractMemory([], "All memories in the device")
     device_ih = Param.AMDGPUInterruptHandler("GPU Interrupt handler")
@@ -120,14 +120,26 @@ class SDMAEngine(DmaVirtDevice):
     walker = Param.VegaPagetableWalker("Page table walker")
 
 
-class PM4PacketProcessor(DmaVirtDevice):
+class MESPacketProcessor(DmaVirtDevice):
+    type = "MESPacketProcessor"
+    abstract = True
+    cxx_header = "dev/amdgpu/mes/mes_packet_processor.hh"
+    cxx_class = "gem5::MESPacketProcessor"
+
+    ip_id = Param.Int(0, "Instance ID of this packet processor")
+    mmio_range = Param.AddrRange("Range of MMIO addresses")
+
+
+class PM4PacketProcessor(MESPacketProcessor):
     type = "PM4PacketProcessor"
-    cxx_header = "dev/amdgpu/pm4_packet_processor.hh"
+    cxx_header = "dev/amdgpu/mes/pm4_packet_processor.hh"
     cxx_class = "gem5::PM4PacketProcessor"
 
-    # Default to 0 as the common case is one PM4 packet processor
-    ip_id = Param.Int(0, "Instance ID of this PM4 processor")
-    mmio_range = Param.AddrRange("Range of MMIO addresses")
+
+class V12PacketProcessor(MESPacketProcessor):
+    type = "V12PacketProcessor"
+    cxx_header = "dev/amdgpu/mes/v12_packet_processor.hh"
+    cxx_class = "gem5::V12PacketProcessor"
 
 
 class AMDGPUMemoryManager(ClockedObject):
