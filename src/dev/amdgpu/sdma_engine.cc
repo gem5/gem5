@@ -155,6 +155,15 @@ SDMAEngine::getDeviceAddress(Addr raw_addr)
         } else {
             device_addr = tmp_addr - gpuDevice->getVM().getMMHUBBase();
         }
+    } else if (cur_vmid == 0 && raw_addr < gpuDevice->getVRAMSize() &&
+               !gpuDevice->getVM().gartMapped(getGARTAddr(raw_addr))) {
+        // GFX12 (SDMA v7) addresses device memory as a raw framebuffer
+        // physical address rather than through the MMHUB aperture. Such an
+        // address is local VRAM and is not mapped by the GART, so it is
+        // distinguished from a GART virtual address (which resolves to system
+        // memory) by checking the GART table. The raw address is already the
+        // device memory offset.
+        device_addr = raw_addr;
     }
 
     return device_addr;
@@ -234,6 +243,118 @@ SDMAEngine::registerRLCQueue(Addr doorbell, Addr mqdAddr, SDMAQueueDesc *mqd,
     } else {
         panic("No free RLCs. Check they are properly unmapped.");
     }
+}
+
+void
+SDMAEngine::registerV12Queue(Addr doorbell, Addr mqdAddr, v12_sdma_mqd *mqd)
+{
+    uint32_t rlc_size = 4UL << bits(mqd->sdmax_rlcx_rb_cntl, 5, 1);
+    bool priv = bits(mqd->sdmax_rlcx_rb_cntl, 23, 23);
+    int vmid = 1;
+    bool isStatic = false;
+
+    int queue_id = mqd->sdma_queue_id;
+    DPRINTF(SDMAEngine,
+            "Registering V12 SDMA queue %d doorbell %#lx "
+            "base %#lx size %d\n",
+            queue_id, doorbell, mqd->rb_base << 8, rlc_size);
+
+    SDMAQueue *q = nullptr;
+    if (queue_id == 0) {
+        panic_if(rlc0.valid(), "V12 queue id 0 already in use\n");
+        rlcInfo[0] = doorbell;
+        q = &rlc0;
+    } else {
+        panic_if(rlc1.valid(), "V12 queue id 1 already in use\n");
+        rlcInfo[1] = doorbell;
+        q = &rlc1;
+    }
+
+    q->valid(true);
+    q->base(mqd->rb_base << 8);
+    q->size(rlc_size);
+    q->rptr(0);
+    q->incRptr(mqd->rptr);
+    q->setWptr(mqd->wptr);
+    q->rptrWbAddr(mqd->rptr_wb_addr);
+    q->processing(false);
+    q->setV12MQD(mqd);
+    q->setMQDAddr(mqdAddr);
+    q->setPriv(priv);
+    q->setStatic(isStatic);
+    q->vmid(vmid);
+
+    doorbellToQueue[doorbell] = queue_id;
+}
+
+void
+SDMAEngine::gcrRequest(SDMAQueue *q, sdmaGcrRequest *pkt, bool user)
+{
+    q->incRptr(sizeof(sdmaGcrRequest));
+
+    uint64_t baseVA = 0, limitVA = 0;
+    replaceBits(baseVA, 31, 7, pkt->baseVaLo);
+    replaceBits(baseVA, 56, 32, pkt->baseVaHi);
+    replaceBits(limitVA, 15, 7, pkt->limitVaLo);
+    replaceBits(limitVA, 56, 48, pkt->limitVaHi);
+
+    uint32_t gcrControl = 0;
+    replaceBits(gcrControl, 15, 0, pkt->gcrControlLo);
+    replaceBits(gcrControl, 18, 16, pkt->gcrControlHi);
+
+    DPRINTF(SDMAEngine,
+            "GCR request baseVA: %#lx limitVA: %#lx "
+            "control: %d vmid: %d\n",
+            baseVA, limitVA, gcrControl, pkt->vmid);
+
+    delete pkt;
+    decodeNext(q);
+}
+
+void
+SDMAEngine::unregisterQueue(Addr doorbell, bool unmap_static)
+{
+    bool isGfx12 = gpuDevice->getGfxVersion() == GfxVersion::gfx1250;
+
+    if (!isGfx12) {
+        unregisterRLCQueue(doorbell, unmap_static);
+        return;
+    }
+
+    DPRINTF(SDMAEngine, "Unregistering V12 SDMA queue at %#lx\n", doorbell);
+
+    SDMAQueue *q = nullptr;
+    if (rlcInfo[0] == doorbell) {
+        if (!unmap_static && rlc0.isStatic()) {
+            DPRINTF(SDMAEngine, "V12 queue 0 is static, skipping\n");
+            return;
+        }
+        q = &rlc0;
+        rlcInfo[0] = 0;
+    } else if (rlcInfo[1] == doorbell) {
+        if (!unmap_static && rlc1.isStatic()) {
+            DPRINTF(SDMAEngine, "V12 queue 1 is static, skipping\n");
+            return;
+        }
+        q = &rlc1;
+        rlcInfo[1] = 0;
+    } else {
+        panic("Cannot unregister: no V12 SDMA queue at %#lx\n", doorbell);
+    }
+
+    v12_sdma_mqd *mqd = q->getV12MQD();
+    if (mqd) {
+        mqd->rptr = q->globalRptr();
+        mqd->wptr = q->getWptr();
+        auto cb = new DmaVirtCallback<uint32_t>([](const uint32_t &) {});
+        dmaWriteVirt(q->getMQDAddr(), sizeof(v12_sdma_mqd), cb, mqd);
+    } else {
+        warn("V12 SDMA queue MQD address invalid at %#lx\n", doorbell);
+    }
+
+    q->valid(false);
+    gpuDevice->unsetDoorbell(doorbell);
+    doorbellToQueue.erase(doorbell);
 }
 
 void
@@ -660,6 +781,16 @@ SDMAEngine::decodeHeader(SDMAQueue *q, uint32_t header)
             warn("SDMA_OP_DUMMY_TRAP not implemented");
             decodeNext(q);
         } break;
+        case SDMA_OP_GCR: {
+            dmaBuffer = new uint8_t[sizeof(sdmaGcrRequest)];
+            auto cb = new DmaVirtCallback<uint64_t>(
+                [this, q, dmaBuffer](const uint64_t &) {
+                    sdmaGcrRequest *pkt = new sdmaGcrRequest();
+                    memcpy(pkt, dmaBuffer, sizeof(sdmaGcrRequest));
+                    gcrRequest(q, pkt, pkt->vmid != 0);
+                });
+            dmaReadVirt(q->rptr(), sizeof(sdmaGcrRequest), cb, dmaBuffer);
+        } break;
         default: {
             panic("Invalid SDMA packet.\n");
         } break;
@@ -695,16 +826,19 @@ SDMAEngine::writeReadData(SDMAQueue *q, sdmaWrite *pkt, uint32_t *dmaBuffer)
         DPRINTF(SDMAEngine, "%08x\n", dmaBuffer[i]);
     }
 
-    // lastly we write read data to the destination address
-    if (gpuDevice->getVM().inMMHUB(pkt->dest)) {
-        Addr mmhub_addr = pkt->dest - gpuDevice->getVM().getMMHUBBase();
-
-        fatal_if(gpuDevice->getVM().inGARTRange(mmhub_addr),
+    // lastly we write read data to the destination address. The destination
+    // may be device (VRAM) memory - via the MMHUB aperture (gfx9) or a raw
+    // framebuffer physical address (gfx12) - or system memory via a GART
+    // virtual address. getDeviceAddress() resolves which and returns the
+    // device memory offset for device memory, or 0 for system memory.
+    Addr device_addr = getDeviceAddress(pkt->dest);
+    if (device_addr) {
+        fatal_if(gpuDevice->getVM().inGARTRange(device_addr),
                  "SDMA write to GART not implemented");
 
         auto cb = new EventFunctionWrapper(
             [=, this] { writeDone(q, pkt, dmaBuffer); }, name());
-        gpuDevice->getMemMgr()->writeRequest(mmhub_addr, (uint8_t *)dmaBuffer,
+        gpuDevice->getMemMgr()->writeRequest(device_addr, (uint8_t *)dmaBuffer,
                                              bufferSize, 0, cb);
     } else {
         if (q->priv() && cur_vmid == 0) {
@@ -944,6 +1078,8 @@ SDMAEngine::trap(SDMAQueue *q, sdmaTrap *pkt)
 
     int node_id = 0;
     int local_id = getId();
+    uint32_t client_id = getIHClientId(local_id);
+    uint32_t source_id = TRAP_ID;
 
     if (gpuDevice->getGfxVersion() == GfxVersion::gfx942 ||
         gpuDevice->getGfxVersion() == GfxVersion::gfx950) {
@@ -961,10 +1097,20 @@ SDMAEngine::trap(SDMAQueue *q, sdmaTrap *pkt)
         }
 
         local_id = getId() % 4;
+        client_id = getIHClientId(local_id);
+    } else if (gpuDevice->getGfxVersion() == GfxVersion::gfx1250) {
+        // GFX12 (SDMA v7) delivers SDMA traps through the GFX interrupt
+        // client (not a per-SDMA client) with source id SDMA_TRAP. The driver
+        // decodes the SDMA instance from ring_id bits [7:4] and the queue from
+        // bits [3:0]; the kernel ring uses queue 0. See
+        // sdma_v7_0_process_trap_irq() in the amdgpu driver.
+        client_id = SOC21_IH_CLIENTID_GFX;
+        source_id = GFX_11_0_0__SRCID__SDMA_TRAP;
+        ring_id = getId() << 4;
+        node_id = 0;
     }
-    gpuDevice->getIH()->prepareInterruptCookie(pkt->intrContext, ring_id,
-                                               getIHClientId(local_id),
-                                               TRAP_ID, 2 * node_id);
+    gpuDevice->getIH()->prepareInterruptCookie(
+        pkt->intrContext, ring_id, client_id, source_id, 2 * node_id);
     gpuDevice->getIH()->submitInterruptCookie();
 
     delete pkt;
@@ -1137,16 +1283,19 @@ SDMAEngine::ptePde(SDMAQueue *q, sdmaPtePde *pkt)
         dmaBuffer[i] = (pkt->mask | (pkt->initValue + (i * pkt->increment)));
     }
 
-    // Writing generated data to the destination address.
-    if (gpuDevice->getVM().inMMHUB(pkt->dest)) {
-        Addr mmhub_addr = pkt->dest - gpuDevice->getVM().getMMHUBBase();
-
-        fatal_if(gpuDevice->getVM().inGARTRange(mmhub_addr),
+    // Writing generated data to the destination address. Page tables may
+    // reside in device (VRAM) memory - via the MMHUB aperture (gfx9) or a raw
+    // framebuffer physical address (gfx12) - or in system memory via a GART
+    // virtual address. getDeviceAddress() returns the device memory offset for
+    // device memory, or 0 for system memory.
+    Addr device_addr = getDeviceAddress(pkt->dest);
+    if (device_addr) {
+        fatal_if(gpuDevice->getVM().inGARTRange(device_addr),
                  "SDMA write to GART not implemented");
 
         auto cb = new EventFunctionWrapper(
             [=, this] { ptePdeDone(q, pkt, dmaBuffer); }, name());
-        gpuDevice->getMemMgr()->writeRequest(mmhub_addr, (uint8_t *)dmaBuffer,
+        gpuDevice->getMemMgr()->writeRequest(device_addr, (uint8_t *)dmaBuffer,
                                              sizeof(uint64_t) * pkt->count, 0,
                                              cb);
     } else {
