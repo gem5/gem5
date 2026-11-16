@@ -56,6 +56,9 @@ class GDDR5_4000_2x32(DRAMInterface):
     1 Gbit part (SK Hynix H5GQ1H24AFR) in a 2x32 configuration.
     """
 
+    read_buffer_size = 64
+    write_buffer_size = 64
+
     # size of device
     device_size = "128MiB"
 
@@ -65,8 +68,9 @@ class GDDR5_4000_2x32(DRAMInterface):
     # GDDR5 is a BL8 device
     burst_length = 8
 
-    # Each device has a page (row buffer) size of 2Kibibits (256Bytes)
-    device_rowbuffer_size = "256B"
+    # Each device has a page (row buffer) size of 2KiB: 1 Gbit over
+    # 16 banks x 4096 rows (A0-A11)
+    device_rowbuffer_size = "2KiB"
 
     # 2x32 configuration, so 2 devices
     devices_per_rank = 2
@@ -97,10 +101,15 @@ class GDDR5_4000_2x32(DRAMInterface):
     # for CAS-to-CAS delay for bursts to different bank groups
     tCCD_L = "3ns"
 
+    # tRCDRD is 12 ns, tRCDWR is 10 ns
     tRCD = "12ns"
+    tRCD_WR = "10ns"
 
     # tCL is not directly found in datasheet and assumed equal tRCD
     tCL = "12ns"
+
+    # Write latency can be set from 3 to 7 CK; use 7 CK
+    tCWL = "7ns"
 
     tRP = "12ns"
     tRAS = "28ns"
@@ -130,5 +139,13 @@ class GDDR5_4000_2x32(DRAMInterface):
     # Read-to-Precharge 2 CK
     tRTP = "2ns"
 
-    # Assume 2 cycles
-    tRTW = "2ns"
+    # READ to WRITE command delay is (CL + BL/4 + 2 - WL) CK
+    # BL/4 is already accounted for with tBURST
+    # Result is CL - WL + 2 CK = 7 CK @ 1000 MHz
+    tRTW = "7ns"
+
+    # Default different rank bus delay to 2 CK, @1000 MHz = 2 ns
+    tCS = "2ns"
+
+    # 8k rows in 32 ms
+    tREFI = "3.9us"
