@@ -108,6 +108,64 @@ struct _hsa_generic_vendor_pkt
 // All HSA AQL packets are 64 bytes. Confirm that here.
 static_assert(sizeof(_hsa_generic_vendor_pkt) == 64);
 
+// AMD vendor-specific AQL packets. The sub-type is given by the amd_format
+// field of the vendor header. Only hsa_amd_ext_kernel_dispatch launches a
+// kernel; the others are ignored (ESCAPE_TO_IB is an ACQUIRE_MEM that gem5
+// always performs before a dispatch anyway, BARRIER_VALUE is unimplemented).
+enum hsa_amd_format
+{
+    hsa_amd_reserved = 0,
+    hsa_amd_escape_to_ib = 1,
+    hsa_amd_barrier_value = 2,
+    hsa_amd_ext_kernel_dispatch = 3
+};
+
+struct hsa_amd_vendor_header_t
+{
+    uint32_t format : 8;
+    uint32_t barrier : 1;
+    uint32_t acquire_fence_scope : 2;
+    uint32_t release_fence_scope : 2;
+    uint32_t reserved1 : 3;
+    uint32_t amd_format : 8;
+    uint32_t reserved2 : 8;
+};
+static_assert(sizeof(hsa_amd_vendor_header_t) == 4);
+
+struct hsa_amd_vendor_packet_t
+{
+    struct hsa_amd_vendor_header_t header;
+    uint32_t packet_specific[13];
+    Addr completion_signal;
+};
+static_assert(sizeof(hsa_amd_vendor_packet_t) == 64);
+
+// MI455X (gfx1250) cluster-aware kernel dispatch packet. The grid is
+// expressed as cluster_count * cluster_size * workgroup_size per dimension.
+struct hsa_amd_ext_kernel_dispatch_t
+{
+    struct hsa_amd_vendor_header_t header;
+    uint16_t workgroup_size_x;
+    uint16_t workgroup_size_y;
+    uint16_t workgroup_size_z;
+    uint16_t reserved1;
+    uint32_t cluster_count_x;
+    uint16_t cluster_count_y;
+    uint16_t cluster_count_z;
+    uint8_t cluster_size_x;
+    uint8_t cluster_size_y;
+    uint8_t cluster_size_z;
+    uint8_t perf_hint_group_mem_carveout : 7;
+    uint8_t ignored : 1;
+    uint32_t private_segment_size;
+    uint32_t group_segment_size;
+    Addr kernel_object;
+    Addr kernarg_address;
+    Addr dep_signal;
+    Addr completion_signal;
+};
+static_assert(sizeof(hsa_amd_ext_kernel_dispatch_t) == 64);
+
 } // namespace gem5
 
 #endif // __DEV_HSA_HSA_PACKET_HH__
