@@ -42,7 +42,6 @@
 #include "arch/amdgpu/vega/insts/sop1.hh"
 #include "arch/amdgpu/vega/insts/vinterp.hh"
 #include "arch/amdgpu/vega/insts/vop1.hh"
-#include "arch/amdgpu/vega/insts/vop2.hh"
 #include "arch/amdgpu/vega/insts/vop3.hh"
 #include "arch/amdgpu/vega/insts/vop3_cvt.hh"
 #include "arch/amdgpu/vega/insts/vop3p.hh"

@@ -29,25 +29,20 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
-#ifndef __ARCH_AMDGPU_VEGA_INSTS_VOP2_HH__
-#define __ARCH_AMDGPU_VEGA_INSTS_VOP2_HH__
+#ifndef __ARCH_AMDGPU_COMMON_INSTS_VOP2_HH__
+#define __ARCH_AMDGPU_COMMON_INSTS_VOP2_HH__
 
 #include <cstddef>
 #include <type_traits>
 
-#include "arch/amdgpu/common/dtype/mxfp_types.hh"
-#include "arch/amdgpu/vega/gpu_decoder.hh"
-#include "arch/amdgpu/vega/insts/gpu_static_inst.hh"
-#include "arch/amdgpu/vega/insts/op_encodings.hh"
+#include "arch/amdgpu/common/insts/aliases.hh"
+#include "arch/amdgpu/operand.hh"
 #include "debug/VEGA.hh"
 
 namespace gem5
 {
 
 namespace AMDGPU
-{
-
-namespace VegaISA
 {
 
 class Inst_VOP2__V_CNDMASK_B32 : public Inst_VOP2
@@ -2552,8 +2547,7 @@ class Inst_VOP2__V_XNOR_B32 : public Inst_VOP2
     void execute(GPUDynInstPtr) override;
 }; // Inst_VOP2__V_XNOR_B32
 
-} // namespace VegaISA
 } // namespace AMDGPU
 } // namespace gem5
 
-#endif // __ARCH_AMDGPU_VEGA_INSTS_VOP2_HH__
+#endif // __ARCH_AMDGPU_COMMON_INSTS_VOP2_HH__
