@@ -43,6 +43,8 @@
 #include "arch/amdgpu/common/insts/sopc.hh"
 #include "arch/amdgpu/common/insts/sopk.hh"
 #include "arch/amdgpu/common/insts/sopp.hh"
+#include "arch/amdgpu/common/insts/vop1.hh"
+#include "arch/amdgpu/common/insts/vop3.hh"
 #include "arch/amdgpu/common/insts/vop3_cmp.hh"
 #include "arch/amdgpu/common/insts/vopc.hh"
 

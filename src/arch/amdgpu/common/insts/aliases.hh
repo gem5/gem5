@@ -50,9 +50,11 @@ using Inst_SOP2 = TheGpuISA::Inst_SOP2;
 using Inst_SOPC = TheGpuISA::Inst_SOPC;
 using Inst_SOPK = TheGpuISA::Inst_SOPK;
 using Inst_SOPP = TheGpuISA::Inst_SOPP;
+using Inst_VOP1 = TheGpuISA::Inst_VOP1;
 using Inst_SMEM = TheGpuISA::Inst_SMEM;
 using Inst_VOPC = TheGpuISA::Inst_VOPC;
 using Inst_VOP3A = TheGpuISA::Inst_VOP3A;
+using Inst_VOP3B = TheGpuISA::Inst_VOP3B;
 using Inst_DS = TheGpuISA::Inst_DS;
 using Inst_MUBUF = TheGpuISA::Inst_MUBUF;
 using Inst_FLAT = TheGpuISA::Inst_FLAT;
@@ -62,9 +64,11 @@ using InFmt_SOP2 = TheGpuISA::InFmt_SOP2;
 using InFmt_SOPC = TheGpuISA::InFmt_SOPC;
 using InFmt_SOPK = TheGpuISA::InFmt_SOPK;
 using InFmt_SOPP = TheGpuISA::InFmt_SOPP;
+using InFmt_VOP1 = TheGpuISA::InFmt_VOP1;
 using InFmt_SMEM = TheGpuISA::InFmt_SMEM;
 using InFmt_VOPC = TheGpuISA::InFmt_VOPC;
 using InFmt_VOP3A = TheGpuISA::InFmt_VOP3A;
+using InFmt_VOP3B = TheGpuISA::InFmt_VOP3B;
 using InFmt_DS = TheGpuISA::InFmt_DS;
 using InFmt_MUBUF = TheGpuISA::InFmt_MUBUF;
 using InFmt_FLAT = TheGpuISA::InFmt_FLAT;
@@ -72,6 +76,7 @@ using InFmt_FLAT = TheGpuISA::InFmt_FLAT;
 // To recycle the instructions in common/insts, an ISA must define these
 // special registers.
 [[maybe_unused]] static int REG_M0 = TheGpuISA::REG_M0;
+[[maybe_unused]] static int REG_2PI_RECIP = TheGpuISA::REG_2PI_RECIP;
 [[maybe_unused]] static int REG_SCC = TheGpuISA::REG_SCC;
 [[maybe_unused]] static int REG_VCC_LO = TheGpuISA::REG_VCC_LO;
 
