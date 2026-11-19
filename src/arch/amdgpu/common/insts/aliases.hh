@@ -45,6 +45,7 @@ namespace AMDGPU
 // To recycle the instructions in common/insts, an ISA must define the
 // following static instruction types and input-format structs in its
 // op_encodings/decoder headers.
+using Inst_SOP1 = TheGpuISA::Inst_SOP1;
 using Inst_SOPK = TheGpuISA::Inst_SOPK;
 using Inst_SMEM = TheGpuISA::Inst_SMEM;
 using Inst_VOPC = TheGpuISA::Inst_VOPC;
@@ -53,6 +54,7 @@ using Inst_DS = TheGpuISA::Inst_DS;
 using Inst_MUBUF = TheGpuISA::Inst_MUBUF;
 using Inst_FLAT = TheGpuISA::Inst_FLAT;
 
+using InFmt_SOP1 = TheGpuISA::InFmt_SOP1;
 using InFmt_SOPK = TheGpuISA::InFmt_SOPK;
 using InFmt_SMEM = TheGpuISA::InFmt_SMEM;
 using InFmt_VOPC = TheGpuISA::InFmt_VOPC;
@@ -63,6 +65,7 @@ using InFmt_FLAT = TheGpuISA::InFmt_FLAT;
 
 // To recycle the instructions in common/insts, an ISA must define these
 // special registers.
+[[maybe_unused]] static int REG_M0 = TheGpuISA::REG_M0;
 [[maybe_unused]] static int REG_SCC = TheGpuISA::REG_SCC;
 [[maybe_unused]] static int REG_VCC_LO = TheGpuISA::REG_VCC_LO;
 

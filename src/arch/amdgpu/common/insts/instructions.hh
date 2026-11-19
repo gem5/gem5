@@ -38,6 +38,7 @@
 #include "arch/amdgpu/common/insts/flat.hh"
 #include "arch/amdgpu/common/insts/mubuf.hh"
 #include "arch/amdgpu/common/insts/smem.hh"
+#include "arch/amdgpu/common/insts/sop1.hh"
 #include "arch/amdgpu/common/insts/sopk.hh"
 #include "arch/amdgpu/common/insts/vop3_cmp.hh"
 #include "arch/amdgpu/common/insts/vopc.hh"
