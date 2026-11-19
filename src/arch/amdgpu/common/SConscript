@@ -48,4 +48,13 @@ Source('pagetable_walker.cc')
 Source('x86_gpu_tlb.cc')
 Source('x86_gpu_tlb_coalescer.cc')
 
+# Instructions common to multiple AMDGPU ISAs (Vega, GFX12, ...).
+Source('insts/sopk.cc')
+Source('insts/smem.cc')
+Source('insts/vopc.cc')
+Source('insts/vop3_cmp.cc')
+Source('insts/ds.cc')
+Source('insts/mubuf.cc')
+Source('insts/flat.cc')
+
 DebugFlag('GPUPTWalker', 'Debug flag for GPU page table walker')
