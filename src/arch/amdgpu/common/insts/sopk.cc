@@ -29,7 +29,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
-#include "arch/amdgpu/vega/insts/instructions.hh"
+#include "arch/amdgpu/common/insts/instructions.hh"
 #include "dev/amdgpu/hwreg_defines.hh"
 #include "gpu-compute/shader.hh"
 
@@ -39,8 +39,6 @@ namespace gem5
 namespace AMDGPU
 {
 
-namespace VegaISA
-{
 // --- Inst_SOPK__S_MOVK_I32 class methods ---
 
 Inst_SOPK__S_MOVK_I32::Inst_SOPK__S_MOVK_I32(InFmt_SOPK *iFmt)
@@ -625,6 +623,5 @@ Inst_SOPK__S_SETREG_IMM32_B32::execute(GPUDynInstPtr gpuDynInst)
     // panic if not changing modes of single-precision FPs
     panicUnimplemented();
 } // execute
-} // namespace VegaISA
 } // namespace AMDGPU
 } // namespace gem5
