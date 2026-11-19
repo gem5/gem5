@@ -29,25 +29,20 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
-#ifndef __ARCH_AMDGPU_VEGA_INSTS_SOPC_HH__
-#define __ARCH_AMDGPU_VEGA_INSTS_SOPC_HH__
+#ifndef __ARCH_AMDGPU_COMMON_INSTS_SOPC_HH__
+#define __ARCH_AMDGPU_COMMON_INSTS_SOPC_HH__
 
 #include <cstddef>
 #include <type_traits>
 
-#include "arch/amdgpu/common/dtype/mxfp_types.hh"
-#include "arch/amdgpu/vega/gpu_decoder.hh"
-#include "arch/amdgpu/vega/insts/gpu_static_inst.hh"
-#include "arch/amdgpu/vega/insts/op_encodings.hh"
+#include "arch/amdgpu/common/insts/aliases.hh"
+#include "arch/amdgpu/operand.hh"
 #include "debug/VEGA.hh"
 
 namespace gem5
 {
 
 namespace AMDGPU
-{
-
-namespace VegaISA
 {
 
 class Inst_SOPC__S_CMP_EQ_I32 : public Inst_SOPC
@@ -850,8 +845,7 @@ class Inst_SOPC__S_CMP_LG_U64 : public Inst_SOPC
     void execute(GPUDynInstPtr) override;
 }; // Inst_SOPC__S_CMP_LG_U64
 
-} // namespace VegaISA
 } // namespace AMDGPU
 } // namespace gem5
 
-#endif // __ARCH_AMDGPU_VEGA_INSTS_SOPC_HH__
+#endif // __ARCH_AMDGPU_COMMON_INSTS_SOPC_HH__

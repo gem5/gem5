@@ -46,7 +46,10 @@ namespace AMDGPU
 // following static instruction types and input-format structs in its
 // op_encodings/decoder headers.
 using Inst_SOP1 = TheGpuISA::Inst_SOP1;
+using Inst_SOP2 = TheGpuISA::Inst_SOP2;
+using Inst_SOPC = TheGpuISA::Inst_SOPC;
 using Inst_SOPK = TheGpuISA::Inst_SOPK;
+using Inst_SOPP = TheGpuISA::Inst_SOPP;
 using Inst_SMEM = TheGpuISA::Inst_SMEM;
 using Inst_VOPC = TheGpuISA::Inst_VOPC;
 using Inst_VOP3A = TheGpuISA::Inst_VOP3A;
@@ -55,7 +58,10 @@ using Inst_MUBUF = TheGpuISA::Inst_MUBUF;
 using Inst_FLAT = TheGpuISA::Inst_FLAT;
 
 using InFmt_SOP1 = TheGpuISA::InFmt_SOP1;
+using InFmt_SOP2 = TheGpuISA::InFmt_SOP2;
+using InFmt_SOPC = TheGpuISA::InFmt_SOPC;
 using InFmt_SOPK = TheGpuISA::InFmt_SOPK;
+using InFmt_SOPP = TheGpuISA::InFmt_SOPP;
 using InFmt_SMEM = TheGpuISA::InFmt_SMEM;
 using InFmt_VOPC = TheGpuISA::InFmt_VOPC;
 using InFmt_VOP3A = TheGpuISA::InFmt_VOP3A;

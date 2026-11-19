@@ -42,11 +42,7 @@ if env['CONF']['TARGET_GPU_ISA'] == 'vega':
     Source('insts/op_encodings.cc')
     Source('gpu_isa.cc')
     Source('gpu_registers.cc')
-
-    Source('insts/sop2.cc')
     Source('insts/sop1.cc')
-    Source('insts/sopc.cc')
-    Source('insts/sopp.cc')
     Source('insts/vop2.cc')
     Source('insts/vop1.cc')
     Source('insts/vinterp.cc')

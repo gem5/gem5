@@ -39,7 +39,10 @@
 #include "arch/amdgpu/common/insts/mubuf.hh"
 #include "arch/amdgpu/common/insts/smem.hh"
 #include "arch/amdgpu/common/insts/sop1.hh"
+#include "arch/amdgpu/common/insts/sop2.hh"
+#include "arch/amdgpu/common/insts/sopc.hh"
 #include "arch/amdgpu/common/insts/sopk.hh"
+#include "arch/amdgpu/common/insts/sopp.hh"
 #include "arch/amdgpu/common/insts/vop3_cmp.hh"
 #include "arch/amdgpu/common/insts/vopc.hh"
 
