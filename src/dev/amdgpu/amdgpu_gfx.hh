@@ -54,6 +54,12 @@
 
 // Scratch registers used for GPU post
 #define AMDGPU_MM_SCRATCH_REG0 0x08100
+#define AMDGPU_MM_SCRATCH_REG0_XCD1 0x48100
+
+// gfx1250 register for RLC status.
+#define MI455X_RLC_RLCS_BOOTLOAD_STATUS (0x4e80 << 2)
+// gfx1250 register for MES API version.
+#define MI455X_CP_MES_GP3_LO 0x0a124
 
 namespace gem5
 {
