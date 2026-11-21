@@ -99,6 +99,8 @@ AMDGPUDevice::AMDGPUDevice(const AMDGPUDeviceParams &p)
         gfx_version = GfxVersion::gfx942;
     } else if (p.device_name == "MI355X") {
         gfx_version = GfxVersion::gfx950;
+    } else if (p.device_name == "MI455X") {
+        gfx_version = GfxVersion::gfx1250;
     } else {
         panic("Unknown GPU device %s\n", p.device_name);
     }
@@ -270,7 +272,8 @@ AMDGPUDevice::AMDGPUDevice(const AMDGPUDeviceParams &p)
     bool use_ip_discovery = false;
 
     if (getGfxVersion() == GfxVersion::gfx942 ||
-        getGfxVersion() == GfxVersion::gfx950) {
+        getGfxVersion() == GfxVersion::gfx950 ||
+        getGfxVersion() == GfxVersion::gfx1250) {
         use_ip_discovery = true;
 
         if (p.ipt_binary == "") {

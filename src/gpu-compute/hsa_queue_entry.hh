@@ -95,10 +95,15 @@ class HSAQueueEntry
           _globalWgId(0),
           dispatchComplete(false)
     {
-        // Set if wave32 and check the ISA is valid.
-        // This will be updated for future gfx12 support
+        // Check the wavefront size matches the ISA. The gfx1250 ISA is always
+        // wave32; the gfx9 family is wave64.
         _isWave32 = akc->enable_wavefront_size32;
-        panic_if(_isWave32, "Wave32 not supported in gfx9");
+        if (gfx_version == GfxVersion::gfx1250) {
+            panic_if(!_isWave32, "gfx1250 kernels must be wave32");
+        } else {
+            panic_if(_isWave32, "Wave32 not supported on gfx version %d",
+                     (int)gfx_version);
+        }
 
         // Use the resource descriptors to determine number of GPRs. This will
         // round up in some cases, however the exact number field in the AMD
@@ -114,6 +119,8 @@ class HSAQueueEntry
             gfx_version == GfxVersion::gfx942 ||
             gfx_version == GfxVersion::gfx950) {
             numVgprs = (akc->granulated_workitem_vgpr_count + 1) * 8;
+        } else if (gfx_version == GfxVersion::gfx1250) {
+            numVgprs = (akc->granulated_workitem_vgpr_count + 1) * 16;
         } else {
             numVgprs = (akc->granulated_workitem_vgpr_count + 1) * 4;
         }
@@ -127,6 +134,9 @@ class HSAQueueEntry
             gfx_version == GfxVersion::gfx942 ||
             gfx_version == GfxVersion::gfx950) {
             numSgprs = ((akc->granulated_wavefront_sgpr_count + 1) * 16) / 2;
+        } else if (gfx_version == GfxVersion::gfx1250) {
+            // GFX12 allocates a fixed 128 SGPRs per wavefront.
+            numSgprs = 128;
         } else {
             panic("Saw unknown gfx version setting up GPR counts\n");
         }

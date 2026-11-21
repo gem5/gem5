@@ -982,11 +982,6 @@ GPUCommandProcessor::sanityCheckAKC(AMDKernelCode *akc)
     DPRINTF(GPUInitAbi, "kernarg_preload_spec_offset: %d\n",
             akc->kernarg_preload_spec_offset);
 
-    // Check for features not implemented in gem5
-    fatal_if(akc->wgp_mode, "WGP mode not supported\n");
-    fatal_if(akc->mem_ordered, "Memory ordering control not supported\n");
-    fatal_if(akc->fwd_progress, "Fwd_progress mode not supported\n");
-
     // Warn on features that gem5 will ignore
     warn_if(akc->fp16_ovfl, "FP16 clamp control bit ignored\n");
     warn_if(akc->bulky, "Bulky code object bit ignored\n");
