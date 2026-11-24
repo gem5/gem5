@@ -42,6 +42,7 @@
 #include <ARM/TLM/arm_chi_phase.h>
 
 #include <list>
+#include <optional>
 #include <queue>
 #include <unordered_map>
 
@@ -269,12 +270,22 @@ class TlmGenerator : public ClockedObject
         Tick
         start() const
         {
-            return _start;
+            // return 0 if the value is not set
+            return _start.value_or(0);
         }
         void
         setStart(Tick when)
         {
-            _start = when;
+            /**
+             * We record the first time the transaction is scheduled, so we
+             * are able to include retries. The retries re-schedule the
+             * transaction so we need to guard it.
+             */
+            if (!_start) {
+                _start = when;
+            } else {
+                _retried = when;
+            }
         }
 
       protected:
@@ -288,7 +299,8 @@ class TlmGenerator : public ClockedObject
         TlmGenerator *parent;
         ARM::CHI::Payload *_payload;
         ARM::CHI::Phase _phase;
-        Tick _start;
+        std::optional<Tick> _start = std::nullopt;
+        std::optional<Tick> _retried = std::nullopt;
     };
 
     void tick();
