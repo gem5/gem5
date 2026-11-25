@@ -69,6 +69,7 @@ from gem5.simulate.simulator import Simulator
 
 class LegacyCacheHierarchy(PrivateL1SharedL2CacheHierarchy):
     def incorporate_cache(self, board):
+        """Attach caches with the legacy SALAM latencies and CPU clock."""
         super().incorporate_cache(board)
         cpu_clock = board.get_processor().get_clock_domain()
         for cache in self.l1icaches + self.l1dcaches:

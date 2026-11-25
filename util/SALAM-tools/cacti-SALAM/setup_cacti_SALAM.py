@@ -43,6 +43,11 @@ CACTI_INFILE = "cache.cfg"
 
 
 def run_command(command_list, working_dir):
+    """Run an argument list in ``working_dir`` and return its captured result.
+
+    Print the command before execution. The caller checks the returned
+    CompletedProcess for the exit status, standard output, and errors.
+    """
     command_str = " ".join(command_list)
     print(f"Running: '{command_str}' in '{working_dir}'")
     result = subprocess.run(
@@ -52,6 +57,7 @@ def run_command(command_list, working_dir):
 
 
 def main():
+    """Build and run in-tree CACTI using the configured environment paths."""
     m5_path = os.environ.get(M5_PATH_ENV_VAR)
     acc_bench_path = os.environ.get(ACC_BENCH_PATH_ENV_VAR)
     if not m5_path or not acc_bench_path:

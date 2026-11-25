@@ -508,6 +508,13 @@ def _find_llvm_config(env):
 
 
 def configure_llvm_for_salam(env):
+    """Set LLVM compiler and linker flags for an optional SALAM build.
+
+    Locate llvm-config through LLVM_CONFIG or executable discovery, append
+    its flags and runtime library path to env, and remove redundant C99
+    compatibility macros. Report a build error if llvm-config cannot be
+    found or queried.
+    """
     llvm_config = _find_llvm_config(env)
 
     if not llvm_config:

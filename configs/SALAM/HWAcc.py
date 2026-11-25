@@ -35,6 +35,13 @@ from gem5.salam.cluster import build_clusters
 
 
 def makeHWAcc(options, system):
+    """Attach clusters using the legacy SALAM command-line options.
+
+    ``options`` supplies the workload directory (``accpath``), YAML file
+    (``acccfg``, defaulting to ``config.yml``), and cache options
+    (``acc_cache`` and ``l2cache``). The clusters are attached to ``system``
+    by the shared builder; no value is returned.
+    """
     build_clusters(
         system,
         options.accpath,

@@ -40,12 +40,18 @@ from SALAMGeneratedSources import (
 
 
 def repo_root():
+    """Return the repository root containing this generator script."""
     return os.path.abspath(
         os.path.join(os.path.dirname(__file__), "..", "..", "..")
     )
 
 
 def export_hw_sources(config_path, output_dir):
+    """Write validated hardware-profile data into ``output_dir``.
+
+    Load the complete profile at ``config_path`` and update changed output
+    files. Reject destinations under the repository's ``src`` directory.
+    """
     destination = os.path.abspath(output_dir)
     source_root = os.path.join(repo_root(), "src")
     if os.path.commonpath([source_root, destination]) == source_root:
@@ -59,6 +65,7 @@ def export_hw_sources(config_path, output_dir):
 
 
 def main():
+    """Export the hardware profile selected by the command-line arguments."""
     parser = argparse.ArgumentParser(
         description=(
             "Export generated SALAM profile data to an output directory"

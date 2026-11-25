@@ -309,6 +309,14 @@ def _constraints(record, key):
 
 
 def normalize(document, origin="<characterization>"):
+    """Validate characterization records and return SALAMPowerModel fields.
+
+    Convert declared units to square micrometers, watts, and joules, and
+    retain per-record status, implementation bindings, and provenance in
+    parallel lists. Memory records also include validated geometry and
+    timing fields. Invalid records raise ``CharacterizationError``;
+    ``origin`` labels document-level diagnostics.
+    """
     _keys(document, {"version", "records", "geometry"}, origin)
     if type(document.get("version")) is not int or document["version"] != 1:
         raise CharacterizationError(f"{origin}: version must be 1")
@@ -551,6 +559,12 @@ def _json_mapping(pairs):
 
 
 def load(path):
+    """Read YAML or JSON characterization and return normalized model fields.
+
+    The file extension selects JSON parsing; other files use the YAML
+    loader. Duplicate keys and invalid records raise
+    ``CharacterizationError``.
+    """
     with open(path, encoding="utf-8") as stream:
         try:
             if os.path.splitext(os.fspath(path))[1].lower() == ".json":
@@ -564,6 +578,11 @@ def load(path):
 
 
 def merge(models):
+    """Combine normalized FU and register models into one parameter mapping.
+
+    Preserve record order and reject duplicate bindings or memory-geometry
+    fields with ``CharacterizationError``.
+    """
     merged = normalize({"version": 1, "records": []})
     for model in models:
         if set(model) != set(merged):

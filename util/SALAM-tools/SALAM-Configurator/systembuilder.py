@@ -37,6 +37,7 @@ import config_parser
 
 
 def parse_cur_args():
+    """Parse command-line paths and options for MMIO header generation."""
     argparser = argparse.ArgumentParser(description="SALAM System Builder")
     argparser.add_argument(
         "--bench-path",
@@ -71,6 +72,7 @@ def parse_cur_args():
 
 
 def is_generated_begin(line):
+    """Recognize either supported spelling of a generated-region opening."""
     return line.strip() in (
         "//BEGIN GENERATED CODE",
         "// BEGIN GENERATED CODE",
@@ -78,6 +80,7 @@ def is_generated_begin(line):
 
 
 def is_generated_end(line):
+    """Recognize either supported spelling of a generated-region closing."""
     return line.strip() in ("//END GENERATED CODE", "// END GENERATED CODE")
 
 
@@ -137,8 +140,12 @@ def _generate_accelerator(acc):
     return lines
 
 
-# Generate the header region for one cluster.
 def generate_header_region(cluster):
+    """Return marked header lines for a cluster's MMIO addresses and offsets.
+
+    Reject duplicate macro names with ``ValueError`` before any header is
+    written.
+    """
     lines = [
         "// BEGIN GENERATED CODE\n",
         "// Cluster: " + cluster.name.upper() + "\n",
@@ -161,11 +168,17 @@ def generate_header_region(cluster):
 
 
 def write_generated_header(path, lines):
+    """Replace ``path`` with the supplied sequence of header text lines."""
     with open(path, "w") as header_file:
         header_file.write("".join(lines))
 
 
 def load_og_header(clusters, working_dir: str):
+    """Read each cluster's existing header under ``working_dir``.
+
+    Return a list of line lists in cluster order, using an empty list for
+    each header that does not exist.
+    """
     header_list = []
     for cluster in clusters:
         try:
@@ -178,6 +191,14 @@ def load_og_header(clusters, working_dir: str):
 
 
 def gen_header(header_list, clusters, working_dir: str):
+    """Update cluster headers while preserving text outside generated regions.
+
+    ``header_list`` contains the original line lists in ``clusters`` order.
+    Validate all marker pairs and generated macros before writing any
+    ``<cluster>_hw_defines.h`` file under ``working_dir``. A header without
+    markers receives a new region at its end; malformed markers raise
+    ``ValueError``.
+    """
     if len(header_list) != len(clusters):
         raise ValueError(
             "Header and cluster counts must match when generating headers."
@@ -208,7 +229,7 @@ def gen_header(header_list, clusters, working_dir: str):
 
 
 def main():
-
+    """Generate workload MMIO headers from the command-line configuration."""
     args = parse_cur_args()
     # This requires M5_PATH to point to your gem5-SALAM directory
     M5_Path = os.getenv("M5_PATH")

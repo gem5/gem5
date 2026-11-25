@@ -77,6 +77,7 @@ class SalamTestError(Exception):
 
 
 def sha256_file(path):
+    """Return the hexadecimal SHA-256 digest of a file's bytes."""
     digest = hashlib.sha256()
     with open(path, "rb") as f:
         for block in iter(lambda: f.read(1 << 20), b""):
@@ -121,8 +122,11 @@ def _run_logged(step, argv, env, log_path):
 
 
 class Toolchain:
-    # Absolute tool paths resolved from the calling environment before
-    # any environment is sanitized.
+    """Resolve build tools for isolated subprocess environments.
+
+    Clang must match the selected LLVM major version. Construction raises
+    SalamTestError if a required tool or ARM runtime library is missing.
+    """
 
     def __init__(self):
         llvm_config = os.environ.get("LLVM_CONFIG")
@@ -173,6 +177,11 @@ class Toolchain:
         )
 
     def env(self, extra=None, path_prefix=()):
+        """Return a minimal build environment using the resolved tool paths.
+
+        Prepend path_prefix to PATH and apply extra environment overrides
+        after setting the compiler, LLVM, locale, and temporary paths.
+        """
         dirs = list(path_prefix)
         tools = [
             self.llvm_config,
@@ -207,6 +216,7 @@ class Toolchain:
         return env
 
     def describe(self):
+        """Return JSON-serializable tool paths and versions for provenance."""
         versions = {}
         for name, argv in (
             ("llvm-config", [self.llvm_config, "--version"]),
@@ -234,6 +244,7 @@ _toolchain_lock = threading.Lock()
 
 
 def toolchain():
+    """Return the process-wide Toolchain, constructing it once under a lock."""
     global _toolchain
     with _toolchain_lock:
         if _toolchain is None:
@@ -278,8 +289,12 @@ def _built_generated(build_dir):
 
 
 class SalamGem5Fixture(UniqueFixture):
-    # Builds build/ARM/gem5.opt with --with-salam for one hardware
-    # profile and verifies which profile the binary was built from.
+    """Build and verify the ARM SALAM binary for a selected hardware profile.
+
+    Fixtures with the same absolute profile path share setup. Without a
+    profile argument, use DEFAULT_PROFILE. With --skip-build, require
+    matching recorded build provenance instead of invoking SCons.
+    """
 
     def __new__(cls, profile=None):
         profile = os.path.abspath(
@@ -302,6 +317,7 @@ class SalamGem5Fixture(UniqueFixture):
         self.error = None
 
     def setup(self, testitem):
+        """Set up the shared build once and propagate failures to its users."""
         # A failed build must fail every suite that uses it.
         with self.lock:
             if not hasattr(self, "_setup_done"):
@@ -315,6 +331,7 @@ class SalamGem5Fixture(UniqueFixture):
                 raise SalamTestError(f"SALAM build failed: {self.error}")
 
     def scons_args(self):
+        """Return the absolute build target and SALAM profile options."""
         # gem5 resolves relative targets against the launch directory.
         args = [self.path, "--with-salam"]
         if not self.default_profile:
@@ -418,14 +435,18 @@ class SalamGem5Fixture(UniqueFixture):
 
 
 def joinpath_key(profile):
+    """Return the fixture identity for the ARM binary and profile path."""
     return os.path.join(config.build_dir, "ARM", "gem5.opt") + "::" + profile
 
 
 class SalamWorkloadFixture(Fixture):
-    # Builds a workload from a fresh copy of the tracked sources.
-    #
-    # sources: tracked directories (relative to BENCH_DIR) to copy.
-    # edits: functions applied to the copy before it is built.
+    """Build a workload from tracked source directories in a temporary copy.
+
+    sources names directories relative to BENCH_DIR. Each callback in
+    edits receives the copied source root before header validation and
+    compilation. The resulting ELF, accelerator path, and provenance are
+    available to the suite through this fixture.
+    """
 
     def __init__(self, name, gem5, tempdir, bench, sources, edits=()):
         super().__init__(name=name)
@@ -438,6 +459,7 @@ class SalamWorkloadFixture(Fixture):
         self.manifest = {}
 
     def setup(self, testitem):
+        """Copy and edit sources, validate their address header, and build."""
         tools = self.gem5.tools
         self.root = os.path.join(self.tempdir.path, "workload")
         src = os.path.join(self.root, "src")
@@ -530,6 +552,7 @@ class SalamWorkloadFixture(Fixture):
 
 
 def replace_once(path, old, new):
+    """Replace one occurrence of old in a text file, rejecting other counts."""
     with open(path) as f:
         text = f.read()
     count = text.count(old)
@@ -540,6 +563,8 @@ def replace_once(path, old, new):
 
 
 def enable_check(bench):
+    """Return a source edit that enables the benchmark's CHECK macro."""
+
     def edit(src):
         replace_once(
             os.path.join(src, bench, "defines.h"),
@@ -600,11 +625,14 @@ def run_fs(
     wrapper=None,
     subdir=None,
 ):
-    # Runs configs/SALAM/fs.py on a built workload; fs_args are extra
-    # fs.py options, such as --param overrides, gem5_args are gem5
-    # options, such as --debug-flags, and wrapper is a config script that
-    # runs fs.py. subdir, if given, is the output directory within the
-    # test's temporary directory.
+    """Return a test callback that runs a workload with configs/SALAM/fs.py.
+
+    workload names its fixture. wall is the timeout in seconds and ticks
+    is the simulation tick limit. fs_args extends configuration arguments
+    and gem5_args extends simulator arguments. wrapper optionally runs
+    fs.py through another configuration script. subdir selects an output
+    directory within the test's temporary directory.
+    """
 
     def test(params):
         command, env, _outdir = _fs_command(
@@ -635,8 +663,14 @@ def run_stdlib(
     config_args=(),
     config_script=STDLIB_EXAMPLE,
 ):
-    # Runs the standard library SALAM example on a built workload, with
-    # the source tree's configs/ and util/ off the module path.
+    """Return a callback that runs a built workload through the stdlib config.
+
+    wall is the timeout in seconds and ticks is the simulation tick limit.
+    config_script is relative to the repository root. config_args and
+    gem5_args extend configuration and simulator arguments. subdir selects
+    an output directory below the test's temporary directory. Source-tree
+    configs/ and util/ imports are excluded and checked by the wrapper.
+    """
 
     def test(params):
         gem5 = params.fixtures["salam-gem5"]
@@ -678,9 +712,13 @@ def run_stdlib(
 def run_fs_rejected(
     workload, wall, ticks, regex, fs_args=(), config_regex=None
 ):
-    # Runs fs.py and requires gem5 to stop with an error matching regex,
-    # not by a timeout. config_regex, if given, must match config.ini
-    # first: the configuration really holds what is being rejected.
+    """Return a callback checking that fs.py rejects the workload.
+
+    Failure output must match regex; a successful exit or timeout fails
+    the check. If given, config_regex must first match config.ini to
+    establish the rejected configuration. wall is the timeout in seconds
+    and ticks is the simulation tick limit.
+    """
 
     def test(params):
         command, env, outdir = _fs_command(
@@ -711,7 +749,7 @@ def run_fs_rejected(
 
 
 def read_stats(outdir):
-    # Every statistics dump in stats.txt, as a list of {name: value}.
+    """Return stats.txt dumps in order, mapping names to float values."""
     dumps = []
     with open(os.path.join(outdir, "stats.txt")) as f:
         for line in f:
@@ -727,15 +765,17 @@ def read_stats(outdir):
 
 
 def read_simout(params):
+    """Return the test's temporary output directory and its simout.txt text."""
     outdir = params.fixtures[constants.tempdir_fixture_name].path
     with open(os.path.join(outdir, "simout.txt")) as f:
         return outdir, f.read()
 
 
 class NoMatchFileRegex(MatchFileRegex):
-    # Fails if the pattern is found in any of the files.
+    """Reject a regex match in any of the configured output files."""
 
     def test(self, params):
+        """Check files below the test's temporary output directory."""
         tempdir = params.fixtures[constants.tempdir_fixture_name].path
         for fname in self.filenames:
             if self.parse_file(os.path.join(tempdir, fname)):
@@ -765,9 +805,11 @@ def _copy_tracked(tools, paths, dest_for):
 
 
 class SalamProfileFixture(Fixture):
-    # Writes a copy of the default hardware profile, changed by
-    # edit(profile_dir), so that config_path is its salam-hw-config.yml.
-    # A SalamGem5Fixture for config_path then builds it.
+    """Prepare an edited default profile for a SalamGem5Fixture.
+
+    config_path names the copied salam-hw-config.yml. The edit callback
+    receives its containing directory after the default profile is copied.
+    """
 
     def __init__(self, config_path, edit):
         super().__init__(name="salam-profile")
@@ -775,6 +817,7 @@ class SalamProfileFixture(Fixture):
         self.edit = edit
 
     def setup(self, testitem):
+        """Replace the destination profile directory and apply its edit."""
         root = os.path.dirname(self.config_path)
         if os.path.basename(self.config_path) != "salam-hw-config.yml":
             raise SalamTestError(f"unexpected profile path {self.config_path}")
@@ -787,17 +830,16 @@ class SalamProfileFixture(Fixture):
 
 
 class SalamHarnessFixture(Fixture):
-    # Builds the single-accelerator kernel harness around one kernel.
-    #
-    # kernel: a .c file, or a .ll.in template, in harness/kernels.
-    # inputs: int32 values written to IN, or C expressions over the
-    # generated defines (such as "IN + 8"); n_out: OUT words printed.
-    # hw_config: optional cycle overrides for the "kernel" profile.
-    # cache_size: if set, the accelerator gets a Cache var of that size.
-    # clocks: if set, the cluster's Clocks item.
-    # host_options: macros for the host program, such as
-    #   {"STATS_RESET_AFTER_START": 1, "STATS_DUMPS_AT_END": 2}.
-    # ir_patterns: regexes the generated kernel.ll must contain.
+    """Build the single-accelerator workload around a selected kernel.
+
+    kernel names a C source or LLVM IR template under harness/kernels.
+    inputs supplies int32 values or C expressions using generated address
+    defines, and n_out selects the number of OUT words the host prints.
+    runs controls launches; hw_config overrides the kernel profile's
+    instruction cycles. cache_size and clocks customize the workload YAML.
+    host_options supplies host-program macros. ir_patterns must match the
+    generated kernel.ll before the workload can run.
+    """
 
     def __init__(
         self,
@@ -829,6 +871,7 @@ class SalamHarnessFixture(Fixture):
         self.bench = "harness"
 
     def setup(self, testitem):
+        """Prepare the kernel workload, build it, and record its provenance."""
         tools = self.gem5.tools
         self.root = os.path.join(self.tempdir.path, "workload")
         src = os.path.join(self.root, "src")

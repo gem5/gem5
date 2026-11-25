@@ -77,6 +77,11 @@ from ruby import Ruby
 
 # Add hardware accelerator options for gem5-SALAM
 def addHWAccOptions(parser):
+    """Register accelerator workload and cache options on an argument parser.
+
+    ``accpath`` is the workload directory and ``acccfg`` selects its YAML
+    configuration. ``accbench`` is retained for legacy command lines.
+    """
     parser.add_argument("--acc_cache", action="store_true")
     parser.add_argument(
         "--accpath",
@@ -102,6 +107,12 @@ def addHWAccOptions(parser):
 
 
 def cmd_line_template():
+    """Return the guest command line selected by the global arguments.
+
+    Read ``command_line_file`` when supplied, otherwise use
+    ``command_line`` or return ``None``. Exit with an error if both command
+    line sources are specified.
+    """
     if args.command_line and args.command_line_file:
         print(
             "Error: --command-line and --command-line-file are "
@@ -116,6 +127,12 @@ def cmd_line_template():
 
 
 def build_test_system(np):
+    """Return the system under test using the global simulation options.
+
+    ``np`` is the requested CPU count. Configure its processors, memory,
+    caches, and SALAM clusters from ``args`` and the first benchmark in
+    ``bm`` before the caller creates the simulation root.
+    """
     cmdline = cmd_line_template()
     if buildEnv["USE_MIPS_ISA"]:
         test_sys = makeLinuxMipsSystem(test_mem_mode, bm[0], cmdline=cmdline)
@@ -292,6 +309,12 @@ def build_test_system(np):
 
 
 def build_drive_system(np):
+    """Return an atomic driver system for a dual-system simulation.
+
+    Use the second benchmark in ``bm`` and the global ``args`` for its
+    workload, clocks, and memory. ``np`` is passed to the X86 system builder;
+    the driver itself uses one AtomicSimpleCPU and SimpleMemory controllers.
+    """
     # driver system CPU is always simple, so is the memory
     # Note this is an assignment of a class, not an instance.
     DriveCPUClass = AtomicSimpleCPU

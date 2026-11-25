@@ -60,10 +60,28 @@ def build_clusters(
     l2cache=False,
     membus=None,
 ):
-    # Add the accelerator clusters a workload configuration describes to
-    # an ARM system with an iobus, a membus and a realview GIC. acc_cache
-    # and l2cache choose where a cluster's coherency bus connects; membus
-    # is the system's unless given.
+    """Attach the accelerator clusters described by a workload YAML file.
+
+    The system must provide an ``iobus`` and a ``realview.gic``, plus a
+    ``membus`` unless one is passed explicitly. Each cluster is attached to
+    the system under its lower-case name, with the memories, DMA engines,
+    and accelerators declared in the configuration.
+
+    :param system: ARM system to receive the accelerator clusters.
+    :param working_dir: Workload directory used to resolve configuration
+        and LLVM IR paths.
+    :param config_name: YAML filename, relative to ``working_dir`` unless
+        absolute.
+    :param acc_cache: Insert a shared cache between each cluster's
+        coherency bus and the host memory bus.
+    :param l2cache: Host L2-cache option forwarded to the cluster connector.
+        Clusters currently connect to the memory bus with
+        ``l2coherent=False``.
+    :param membus: Host memory bus override; defaults to ``system.membus``.
+    :returns: Parsed cluster specifications for the attached clusters.
+    :raises workload_config.WorkloadConfigError: If the workload layout is
+        invalid or a cluster or child name conflicts with an attribute.
+    """
     options = SimpleNamespace(acc_cache=acc_cache, l2cache=l2cache)
     clusters = config_parser.load_clusters(working_dir, config_name)
     for spec in clusters:
@@ -322,6 +340,17 @@ def _attach_variable(clstr, var):
 
 
 def configure_accelerator(acc, bench_file, cycle_counts):
+    """Attach LLVM execution and hardware models to a CommInterface.
+
+    Create independent functional units and instruction mappings from the
+    embedded hardware profile, together with the profile's power model.
+    The interfaces are assigned to ``acc``; no value is returned.
+
+    :param acc: CommInterface to configure before instantiation.
+    :param bench_file: Path to the accelerator's LLVM IR file.
+    :param cycle_counts: Mapping of instruction names to cycle-count
+        overrides, or ``None`` to retain the CycleCounts defaults.
+    """
     acc.llvm_interface = LLVMInterface()
 
     acc.llvm_interface.in_file = bench_file

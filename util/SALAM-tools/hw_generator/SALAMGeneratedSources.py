@@ -117,10 +117,12 @@ class GeneratedSources:
 
     @property
     def fu_aliases(self):
+        """Return functional-unit aliases in the selected profile order."""
         return tuple(unit.alias for unit in self.functional_units)
 
     @property
     def fu_input_paths(self):
+        """Return unit and characterization paths for build dependencies."""
         return tuple(
             path
             for unit in self.functional_units
@@ -130,21 +132,30 @@ class GeneratedSources:
 
     @property
     def fu_class_names(self):
+        """Return the common SimObject class names for functional units."""
         return ("FunctionalUnit", "FunctionalUnits")
 
     @property
     def instruction_names(self):
+        """Return instruction aliases in their profile declaration order."""
         return tuple(inst.name for inst in self.instructions)
 
     @property
     def instruction_class_names(self):
+        """Return the common SimObject class names for instruction mappings."""
         return ("InstructionConfig", "InstConfig")
 
     def generated_paths(self):
+        """Return generated file names relative to the profile output root."""
         return ("_salam_profile.py",)
 
 
 def load_source_config(path):
+    """Load a complete hardware-profile YAML and return its SourceInputs.
+
+    Resolve functional-unit and instruction paths relative to this file.
+    Invalid fields, aliases, or ordering raise SourceConfigError.
+    """
     if not path or not os.path.isfile(path):
         raise SourceConfigError("missing SALAM hardware config: " + str(path))
     abs_path = os.path.abspath(path)
@@ -201,6 +212,12 @@ def load_source_config(path):
 
 
 def load_generated_sources(spec):
+    """Return validated unit and instruction records for SourceInputs.
+
+    Read the selected YAML files and characterization data, validate unit
+    ownership and opcode mappings, and preserve the declared unit order.
+    Invalid profiles raise SourceConfigError.
+    """
     fu_dir = spec.functional_units
     if not os.path.isdir(fu_dir):
         raise SourceConfigError("missing FU directory: " + fu_dir)
@@ -373,11 +390,21 @@ def generate_sources(generated):
 
 
 def write_content_files(root, outputs):
+    """Write relative-path/text entries beneath ``root`` only when changed.
+
+    Reject absolute paths and paths that escape the output directory.
+    """
     for rel, text in outputs.items():
         _write_if_changed(_output_path(root, rel), text)
 
 
 def generate_sources_action(target, source, env):
+    """Generate the selected profile data for a SCons action's targets.
+
+    Read ``SALAM_HW_CONFIG`` from ``env`` and require the declared targets
+    under ``generated/salam`` to match the generated output names. Write
+    changed files; ``source`` is supplied by the SCons action interface.
+    """
     spec = load_source_config(env["SALAM_HW_CONFIG"])
     model = load_generated_sources(spec)
     outputs = generate_sources(model)

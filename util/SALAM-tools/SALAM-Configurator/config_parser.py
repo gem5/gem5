@@ -39,6 +39,7 @@ except ImportError:
 
 
 def open_yaml(yml_path: str):
+    """Return the validated workload documents read from ``yml_path``."""
     return workload_config.load_documents(yml_path)
 
 
@@ -59,6 +60,16 @@ def parse_yaml(
     hw_config_source: str = None,
     _include_stack=(),
 ):
+    """Resolve workload documents into cluster records and MMIO addresses.
+
+    ``working_dir`` is the root for ``SysPath`` references. Relative
+    ``HWPath`` values resolve against the declaring YAML ``parent_path``.
+    The optional hardware-configuration arguments carry an inherited
+    instruction-timing selection through included documents.
+
+    Return the next cluster base address and a list of ``AccCluster``
+    records with their device addresses allocated.
+    """
     current = os.path.realpath(parent_path) if parent_path else None
     if current in _include_stack:
         raise workload_config.WorkloadConfigError(
@@ -190,6 +201,13 @@ def parse_yaml(
 def load_clusters(
     working_dir, config_name="config.yml", base_address=0x2F000000
 ):
+    """Load a workload and return its allocated cluster specifications.
+
+    Resolve ``config_name`` against ``working_dir`` and allocate devices
+    starting at the byte address ``base_address``. Validate cluster names
+    and interrupt assignments across all included clusters. Invalid
+    workload fields raise ``WorkloadConfigError``.
+    """
     working_dir = os.path.abspath(working_dir)
     main_yml_path = os.path.abspath(os.path.join(working_dir, config_name))
     if type(base_address) is not int or not 0 <= base_address < (1 << 64):
@@ -320,6 +338,12 @@ class AccCluster:
         self.process_config(working_dir=working_dir)
 
     def process_config(self, working_dir):
+        """Allocate device addresses and replace this cluster's YAML records.
+
+        Populate ``dmas`` and ``accs`` with typed records and update
+        ``top_address``. Accelerator records retain ``working_dir`` as
+        the root for their LLVM IR paths.
+        """
         dma_class = []
         acc_class = []
         top_address = self.base_address
@@ -739,6 +763,14 @@ class CycleCountError(Exception):
 def resolve_cycle_counts(
     hw_config_document, hw_config_path, profile_name, hw_config_source=None
 ):
+    """Return instruction-cycle overrides for the selected workload profile.
+
+    Use ``hw_config_document`` when supplied; otherwise read the external
+    YAML at ``hw_config_path``. A null profile entry returns ``None`` to retain
+    the default cycle counts. Missing or malformed selections raise
+    ``CycleCountError`` or ``WorkloadConfigError``; ``hw_config_source``
+    identifies the declaring YAML in external-file diagnostics.
+    """
     if hw_config_document is not None:
         hw_config = hw_config_document.get("hw_config")
     else:

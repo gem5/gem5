@@ -108,6 +108,7 @@ def check_connections(system):
 
 
 def main():
+    """Run the selected profile or device-construction check inside gem5."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--case",

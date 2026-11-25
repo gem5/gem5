@@ -35,6 +35,13 @@ import xml.etree.ElementTree as ET
 
 
 def main(listing_path, results_path, suite_dir=None):
+    """Check TestLib selection against results, returning zero on success.
+
+    listing_path contains SuiteUID lines and results_path names the XML
+    result file. If suite_dir is supplied, require every test_*.py module
+    there to contribute a selected suite. Missing suites or failed tests
+    produce diagnostics and a nonzero return value.
+    """
     errors = []
     listed = {}
     with open(listing_path) as f:

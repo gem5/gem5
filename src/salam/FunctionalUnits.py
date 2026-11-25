@@ -79,10 +79,16 @@ class FunctionalUnits(SimObject):
 
     @classmethod
     def from_profile(cls):
+        """Return a new collection of units from the embedded profile.
+
+        Each collection owns independent SimObject children, so units can
+        be configured separately for each accelerator.
+        """
         return cls()
 
     @classmethod
     def characterization(cls):
+        """Return an independent copy of the profile's power-model data."""
         return copy.deepcopy(_salam_profile.CHARACTERIZATION)
 
 

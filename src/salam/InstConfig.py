@@ -63,6 +63,11 @@ class InstConfig(SimObject):
 
     @classmethod
     def from_profile(cls):
+        """Return independent instruction mappings from the embedded profile.
+
+        The new collection owns its instruction SimObjects, so configuring
+        one accelerator does not change another accelerator's mappings.
+        """
         return cls()
 
 

@@ -62,6 +62,18 @@ class SALAMArmBoard(ArmBoard):
         platform: VExpress_GEM5_Base = VExpress_GEM5_V1(),
         release: ArmRelease = ArmDefaultRelease(),
     ) -> None:
+        """Create a bare-metal ARM board for SALAM accelerators.
+
+        :param clk_freq: Board clock frequency.
+        :param processor: ARM processor to run the host program.
+        :param memory: System memory implementation.
+        :param cache_hierarchy: Classic cache hierarchy exposing a
+            ``membus`` for accelerator connections.
+        :param platform: ARM platform providing the devices and GIC.
+        :param release: ARM architecture features exposed by the board.
+        :raises ValueError: If the cache hierarchy is not classic or does
+            not expose a memory bus.
+        """
         if not isinstance(
             cache_hierarchy, AbstractClassicCacheHierarchy
         ) or not hasattr(cache_hierarchy, "membus"):
@@ -97,6 +109,18 @@ class SALAMArmBoard(ArmBoard):
     def attach_accelerators(
         self, working_dir: str, config_name: str = "config.yml"
     ):
+        """Build and attach the clusters declared by a workload YAML file.
+
+        Call ``set_bare_metal_binary`` first. Cluster memory connections
+        use this board's classic cache hierarchy.
+
+        :param working_dir: Workload directory used to resolve YAML and
+            LLVM IR paths.
+        :param config_name: YAML filename, relative to ``working_dir``
+            unless absolute.
+        :returns: Parsed specifications for the attached clusters.
+        :raises RuntimeError: If the bare-metal workload is not set.
+        """
         if not self.is_workload_set():
             raise RuntimeError(
                 "set_bare_metal_binary must be called before "

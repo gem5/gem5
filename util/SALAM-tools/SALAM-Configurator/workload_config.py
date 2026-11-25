@@ -200,6 +200,7 @@ class WorkloadLoader(yaml.SafeLoader):
         self._checked_mappings = set()
 
     def flatten_mapping(self, node):
+        """Reject duplicate explicit keys, then apply YAML merge precedence."""
         # A merged mapping can be visited again through an alias. Check
         # only its original explicit keys, before flattening merges.
         if node not in self._checked_mappings:
@@ -273,6 +274,12 @@ def read_yaml(config_path):
 
 
 def load_documents(config_path):
+    """Read and validate the workload YAML documents at ``config_path``.
+
+    Return a list of mappings containing checked cluster and instruction
+    timing fields. Empty documents and invalid schema values raise
+    ``WorkloadConfigError`` with the source path and field context.
+    """
     loaded = read_yaml(config_path)
     if not loaded:
         raise WorkloadConfigError(
@@ -520,8 +527,12 @@ def _validate_cluster_list(cluster_items, config_path):
 
 
 def parse_clocks(clocks, config_path):
-    # The cluster's Compute and Fabric clocks, each a positive frequency
-    # ("100MHz") or period ("10ns"), with defaults for those omitted.
+    """Return Compute and Fabric clock strings, filling omitted defaults.
+
+    Each supplied value must be a positive frequency such as ``100MHz``
+    or period such as ``10ns``. Invalid values raise
+    ``WorkloadConfigError`` using ``config_path`` for diagnostics.
+    """
     if not isinstance(clocks, dict):
         raise WorkloadConfigError(
             config_path,
@@ -950,7 +961,12 @@ def _validate_connection_targets(cluster_items, config_path):
 
 
 def parse_connections(value, config_path, var_name):
-    # Parse "Name:N[,Name:N...]" into (name, ports) pairs.
+    """Parse ``Name:N[,Name:N...]`` into ordered ``(name, ports)`` pairs.
+
+    Require a positive integer port count for each entry. Report invalid
+    entries as ``WorkloadConfigError`` with ``config_path`` and
+    ``var_name`` identifying the declaring variable.
+    """
     scope = f"variable {var_name}"
     if not isinstance(value, str) or not value.strip():
         raise WorkloadConfigError(
@@ -984,7 +1000,12 @@ def parse_connections(value, config_path, var_name):
 
 
 def validate_hw_config(hw_config, config_path):
-    # Shared by inline hw_config and files selected with HWPath.
+    """Validate inline or external per-profile instruction-cycle overrides.
+
+    Profiles may be null or contain an ``instructions`` mapping. Reject
+    unknown fields, unsupported instruction names, and invalid cycle
+    counts with ``WorkloadConfigError`` using ``config_path`` for context.
+    """
     if not isinstance(hw_config, dict):
         raise WorkloadConfigError(
             config_path,

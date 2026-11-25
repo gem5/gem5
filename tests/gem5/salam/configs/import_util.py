@@ -33,6 +33,7 @@ import sys
 
 
 def main():
+    """Import workload_config from the supplied source-tree directory."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("configurator")
     args = parser.parse_args()

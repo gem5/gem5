@@ -32,6 +32,11 @@ from pathlib import Path
 
 
 def windows(path):
+    """Return ordered statistic mappings from complete gem5 dump blocks.
+
+    Parse numeric values as floats. An end marker without a begin marker,
+    a truncated final block, or no complete blocks raise ValueError.
+    """
     result = []
     current = None
     for line in Path(path).read_text().splitlines():
@@ -55,6 +60,11 @@ def windows(path):
 
 
 def models(config):
+    """Index SALAM power-model configurations by their SimObject paths.
+
+    Traverse decoded config.json data, retain each model's owning object's
+    type and path, and reject repeated model paths with ValueError.
+    """
     result = {}
 
     def visit(node, owner=None):
@@ -80,6 +90,16 @@ def models(config):
 
 
 def aggregate(stats, config, prefix=""):
+    """Summarize modeled area and energy for one statistics window.
+
+    ``stats`` is one mapping from windows(); ``config`` is decoded
+    config.json. An optional SimObject ``prefix`` selects its subtree.
+    Return component records and known subtotals in square micrometers,
+    joules, seconds, and watts, with explicit coverage and timing status.
+
+    Disabled or unavailable contributions remain identified. Invalid
+    quantities or inconsistent observation intervals raise ValueError.
+    """
     components = []
     disabled = []
     for path, model in sorted(models(config).items()):
@@ -281,6 +301,7 @@ def aggregate(stats, config, prefix=""):
 
 
 def main():
+    """Write a JSON PPA summary for the selected dump window and subtree."""
     parser = argparse.ArgumentParser(
         description="Report SALAM physical components over one statistics window"
     )

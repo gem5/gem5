@@ -35,6 +35,7 @@ import sys
 
 
 def main():
+    """Print generated-file hashes or normalized profile records as JSON."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("kind", choices=("generated", "profile"))
     parser.add_argument("generator_dir")

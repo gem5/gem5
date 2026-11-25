@@ -95,6 +95,8 @@ def collect_mem_objects(config_path, working_dir=None):
 
 
 def read_geometry(path):
+    """Load explicit memory geometry from JSON, rejecting duplicate keys."""
+
     def unique(pairs):
         result = {}
         for key, value in pairs:
@@ -344,6 +346,7 @@ def produce(
 
 
 def main():
+    """List resolved SPMs or write one memory's characterization evidence."""
     parser = argparse.ArgumentParser(
         description="Produce an exact CACTI characterization for one SALAM SPM.",
         epilog="The old --bench-list sweep did not establish physical "

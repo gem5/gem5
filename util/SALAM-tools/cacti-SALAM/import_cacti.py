@@ -120,10 +120,16 @@ _FIELDS = {
 
 
 def digest(path):
+    """Return the hexadecimal SHA-256 digest of the file at ``path``."""
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
 def finite(value, name, positive=False):
+    """Return a finite, nonnegative float or raise CharacterizationError.
+
+    ``name`` identifies the field in diagnostics. Booleans are rejected;
+    ``positive`` also rejects zero.
+    """
     try:
         result = float(value)
     except (TypeError, ValueError) as exc:
@@ -136,6 +142,10 @@ def finite(value, name, positive=False):
 
 
 def integer(value, name, positive=False):
+    """Parse a decimal nonnegative integer, requiring positivity if asked.
+
+    Raise CharacterizationError naming the field for invalid input.
+    """
     if not re.fullmatch(r"[0-9]+", str(value)):
         raise CharacterizationError(f"{name}: expected integer")
     result = int(value)
@@ -145,6 +155,12 @@ def integer(value, name, positive=False):
 
 
 def read_config(text):
+    """Parse CACTI input text into a validated SRAM configuration mapping.
+
+    Require the supported UCA SRAM organization, explicit geometry, and
+    matching block/access widths. Unsupported settings and missing or
+    repeated fields raise CharacterizationError.
+    """
     values = {}
     for line in text.splitlines():
         line = line.split("#", 1)[0].split("//", 1)[0].strip()
@@ -201,6 +217,11 @@ def read_config(text):
 
 
 def read_csv(text):
+    """Return the string-valued fields of one supported CACTI CSV result.
+
+    Require the audited column layout and reject extra results, search
+    energy, and tag-array characterization with CharacterizationError.
+    """
     rows = []
     for row in csv.reader(io.StringIO(text)):
         row = [item.strip() for item in row]
@@ -226,6 +247,12 @@ def read_csv(text):
 
 
 def effective_organization(row, config):
+    """Return subarray geometry and physical capacity for a CSV result.
+
+    ``row`` and ``config`` come from read_csv() and read_config(). Reject
+    unsupported organizations or physical padding that changes capacity;
+    returned capacity is in bits.
+    """
     # Both pinned versions use ceil() for 2D data-array rows and columns,
     # with NUMBER_STACKED_DIE_LAYERS=1. CSV Capacity merely echoes input.
     # Exact rational arithmetic detects padding without a fitted tolerance.
@@ -271,6 +298,18 @@ def import_record(
     binary,
     format_id,
 ):
+    """Validate CACTI evidence and return a memory characterization document.
+
+    ``expected`` supplies the exact capacity, word width, bank/port counts,
+    and partial-write model. ``format_id`` selects audited source hashes;
+    ``identity`` and the producer argument list ``command`` identify the
+    result. Read the CSV, input, source files, and binary to retain their
+    provenance without running CACTI or writing output.
+
+    Preserve CACTI's area/energy units, sum leakage over banks, and record
+    memory timing in seconds. Source identity or geometry mismatches and
+    invalid coefficients raise CharacterizationError.
+    """
     if format_id not in FORMATS:
         raise CharacterizationError("unsupported CACTI source version")
     selected = FORMATS[format_id]
@@ -403,6 +442,7 @@ def import_record(
 
 
 def main():
+    """Import command-line CACTI evidence into a new JSON output file."""
     parser = argparse.ArgumentParser(
         description="Import an offline CACTI SRAM result."
     )
