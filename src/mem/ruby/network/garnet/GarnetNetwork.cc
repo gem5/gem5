@@ -594,6 +594,11 @@ GarnetNetwork::resetStats()
     for (int i = 0; i < m_creditlinks.size(); i++) {
         m_creditlinks[i]->resetStats();
     }
+    // Bridges (clock-domain crossings, SerDes, and subclasses) are not in
+    // the link lists above.
+    for (int i = 0; i < m_networkbridges.size(); i++) {
+        m_networkbridges[i]->resetStats();
+    }
 }
 
 void
