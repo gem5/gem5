@@ -237,11 +237,14 @@ Sequencer::wakeup()
 
             panic("Possible Deadlock detected. Aborting!\n version: %d "
                   "request.paddr: 0x%x m_readRequestTable: %d current time: "
-                  "%u issue_time: %d difference: %d\n", m_version,
-                  seq_req.pkt->getAddr(), table_entry.second.size(),
-                  current_time * clockPeriod(), seq_req.issue_time
-                  * clockPeriod(), (current_time * clockPeriod())
-                  - (seq_req.issue_time * clockPeriod()));
+                  "%u issue_time: %d difference: %d\n%s",
+                  m_version, seq_req.pkt->getAddr(), table_entry.second.size(),
+                  current_time * clockPeriod(),
+                  seq_req.issue_time * clockPeriod(),
+                  (current_time * clockPeriod()) -
+                      (seq_req.issue_time * clockPeriod()),
+                  m_ruby_system->lineTransitionHistory.describe(
+                      table_entry.first));
         }
         total_outstanding += table_entry.second.size();
     }
@@ -373,6 +376,7 @@ Sequencer::insertRequest(PacketPtr pkt, RubyRequestType primary_type,
     seq_req_list.emplace_back(pkt, primary_type,
         secondary_type, curCycle());
     m_outstanding_count++;
+    m_ruby_system->lineTransitionHistory.addRequest(line_addr);
 
     if (seq_req_list.size() > 1) {
         return RequestStatus_Aliased;
@@ -384,8 +388,9 @@ Sequencer::insertRequest(PacketPtr pkt, RubyRequestType primary_type,
 }
 
 void
-Sequencer::markRemoved()
+Sequencer::markRemoved(Addr line_addr)
 {
+    m_ruby_system->lineTransitionHistory.removeRequest(line_addr);
     m_outstanding_count--;
 }
 
@@ -545,7 +550,7 @@ Sequencer::writeCallbackCBusy(Addr address, DataBlock &data,
                                   firstResponseTime);
             }
 
-            markRemoved();
+            markRemoved(address);
             hitCallback(&seq_req, data, success, mach, externalHit, cBusy,
                         initialRequestTime, forwardRequestTime,
                         firstResponseTime, !ruby_request);
@@ -553,7 +558,7 @@ Sequencer::writeCallbackCBusy(Addr address, DataBlock &data,
         } else {
             // handle read request
             assert(!ruby_request);
-            markRemoved();
+            markRemoved(address);
             hitCallback(&seq_req, data, true, mach, externalHit, cBusy,
                         initialRequestTime, forwardRequestTime,
                         firstResponseTime, !ruby_request);
@@ -616,7 +621,7 @@ Sequencer::stashCallback(Addr address)
         }
 
         // Mark the request as removed
-        markRemoved();
+        markRemoved(address);
 
         // Create a dummy data block for hitCallback
         DataBlock dummy_data;
@@ -667,7 +672,7 @@ Sequencer::readCallbackCBusy(Addr address, DataBlock &data, bool externalHit,
                               initialRequestTime, forwardRequestTime,
                               firstResponseTime);
         }
-        markRemoved();
+        markRemoved(address);
         hitCallback(&seq_req, data, true, mach, externalHit, cBusy,
                     initialRequestTime, forwardRequestTime, firstResponseTime,
                     !ruby_request);
@@ -724,7 +729,7 @@ Sequencer::atomicCallbackCBusy(Addr address, DataBlock &data,
         // Atomics clean the monitor entry
         llscClearMonitor(address);
 
-        markRemoved();
+        markRemoved(address);
         ruby_request = false;
         hitCallback(&seq_req, data, true, mach, externalHit, cBusy,
                     initialRequestTime, forwardRequestTime, firstResponseTime,

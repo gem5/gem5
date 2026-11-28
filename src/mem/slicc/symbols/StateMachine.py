@@ -1561,6 +1561,7 @@ ${ident}_Controller::wakeup()
 
 #include <cassert>
 
+#include "base/cprintf.hh"
 #include "base/logging.hh"
 #include "base/trace.hh"
 #include "debug/ProtocolTrace.hh"
@@ -1640,6 +1641,19 @@ TransitionResult result =
         port_to_buf_map, in_msg_bufs, msg_bufs = self.getBufferMaps(ident)
 
         code("""
+
+auto &history = m_ruby_system->lineTransitionHistory;
+if (history.enabled()) {
+    // Only valid transitions commit the proposed next state.
+    const auto after = result == TransitionResult_Valid ? next_state : state;
+    history.record(addr, curTick(), [this, event, state, after, result] {
+        return csprintf("%s %s %s -> %s (%s)", name(),
+                        ${ident}_Event_to_string(event),
+                        ${ident}_State_to_string(state),
+                        ${ident}_State_to_string(after),
+                        TransitionResult_to_string(result));
+    });
+}
 
 if (result == TransitionResult_Valid) {
     DPRINTF(RubyGenerated, "next_state: %s\\n",
