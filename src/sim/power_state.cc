@@ -290,4 +290,15 @@ PowerState::PowerStateStats::preDumpStats()
     powerState.computeStats();
 }
 
+void
+PowerState::PowerStateStats::resetStats()
+{
+    statistics::Group::resetStats();
+
+    // The new stats window starts now. Without this, a reset that is not
+    // preceded by a dump would add the time since the last power state
+    // change or dump to the residency of the new window.
+    powerState.prvEvalTick = curTick();
+}
+
 } // namespace gem5
