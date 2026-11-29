@@ -455,6 +455,7 @@ for cpu_type in cpu_types:
             config.base_dir,
             "tests",
             "gem5",
+            "riscv-unittests",
             "asmtest",
             "configs",
             "vfredosum_rounding.py",
