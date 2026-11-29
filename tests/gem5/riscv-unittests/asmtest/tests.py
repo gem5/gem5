@@ -28,6 +28,7 @@ from testlib import (
     config,
     constants,
     gem5_verify_config,
+    verifier,
 )
 from testlib.helper import (
     absdirpath,
