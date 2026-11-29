@@ -137,7 +137,7 @@ class MLOP : public Queued
     std::vector<std::pair<LookaheadLevel, Offset>> selectBestOffsets();
 
     AMTEntry &findOrAllocAmtEntry(Addr block, bool is_secure);
-    /* Records the access, and scores offsets if it's an eligible trigger. */
+    /** Records the access, and scores offsets if it's an eligible trigger. */
     bool updateScoresWithAccess(Addr block, bool is_secure, bool is_trigger);
 };
 
