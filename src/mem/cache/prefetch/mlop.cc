@@ -67,8 +67,7 @@ MLOP::MLOP(const MLOPPrefetcherParams &p)
       regionMask(Addr(bitVectorSize - 1)),
       amt("AMT", p.amt_entries, p.amt_assoc, p.amt_replacement_policy,
           p.amt_indexing_policy,
-          AMTEntry(genTagExtractor(p.amt_indexing_policy))),
-      offsetTable(2 * maxOffset + 1, OffsetEntry(lookaheadLevels, 0))
+          AMTEntry(genTagExtractor(p.amt_indexing_policy)))
 {
     if (amtEntries == 0) {
         fatal("%s: number of Access Map Table entries must be > 0\n", name());
@@ -93,6 +92,7 @@ MLOP::MLOP(const MLOPPrefetcherParams &p)
               "must be less than the bit vector size\n",
               name());
     }
+    offsetTable.assign(2 * maxOffset + 1, OffsetEntry(lookaheadLevels, 0));
 }
 
 void
@@ -106,10 +106,10 @@ MLOP::resetScores()
 MLOP::AMTEntry &
 MLOP::findOrAllocAmtEntry(Addr block, bool is_secure)
 {
-    // amt_indexing_policy's entry_size == bit_vector_size, so the
-    // indexing policy itself extracts the region's set and tag from
-    // the raw block address; no manual region shift needed here.
-    const AMTEntry::KeyType key{block, is_secure};
+    // Key by region number rather than via amt_indexing_policy's
+    // entry_size, since that policy is user-configurable and defaults to
+    // entry_size == 1, which is one block per entry
+    const AMTEntry::KeyType key{block / bitVectorSize, is_secure};
 
     AMTEntry *entry = amt.findEntry(key);
     if (entry != nullptr) {
@@ -121,35 +121,43 @@ MLOP::findOrAllocAmtEntry(Addr block, bool is_secure)
     return *entry;
 }
 
-void
-MLOP::updateScoresWithAccess(Addr block, bool is_secure)
+bool
+MLOP::updateScoresWithAccess(Addr block, bool is_secure, bool is_trigger)
 {
     const unsigned idx = unsigned(block & regionMask);
 
     AMTEntry &entry = findOrAllocAmtEntry(block, is_secure);
 
+    // Match reference's access(), an untracked region or a repeat
+    // access to this block doesn't count as an eligible update.
+    const bool had_history = entry.bitVector != 0;
+    const bool already_set = (entry.bitVector & (1ULL << idx)) != 0;
+    const bool eligible = is_trigger && had_history && !already_set;
+
     // For each level L, credit every offset that would have predicted
     // this access after excluding the last (L-1) accesses.
-    uint64_t excludeMask = 0;
-    for (unsigned exclude = 0; exclude < lookaheadLevels; exclude++) {
-        uint64_t bits = entry.bitVector & ~excludeMask;
+    if (eligible) {
+        uint64_t excludeMask = 0;
+        for (unsigned exclude = 0; exclude < lookaheadLevels; exclude++) {
+            uint64_t bits = entry.bitVector & ~excludeMask;
 
-        while (bits) {
-            const unsigned j = findLsbSet(bits);
-            bits &= (bits - 1);
+            while (bits) {
+                const unsigned j = findLsbSet(bits);
+                bits &= (bits - 1);
 
-            const Offset k = int(idx) - int(j);
+                const Offset k = int(idx) - int(j);
 
-            // k can exceed +-maxOffset when maxOffset < bitVectorSize - 1;
-            // bound it so the offsetTable index stays in range.
-            if (k == 0 || k < -maxOffset || k > maxOffset) {
-                continue;
+                // k can exceed +-maxOffset when maxOffset < bitVectorSize - 1
+                // bound it so the offsetTable index stays in range.
+                if (k == 0 || k < -maxOffset || k > maxOffset) {
+                    continue;
+                }
+                offsetTable[k + maxOffset][exclude]++;
             }
-            offsetTable[k + maxOffset][exclude]++;
-        }
 
-        if (exclude < entry.recent.size()) {
-            excludeMask |= (1ULL << entry.recent[exclude]);
+            if (exclude < entry.recent.size()) {
+                excludeMask |= (1ULL << entry.recent[exclude]);
+            }
         }
     }
 
@@ -161,6 +169,8 @@ MLOP::updateScoresWithAccess(Addr block, bool is_secure)
     }
 
     entry.bitVector |= (1ULL << idx);
+
+    return eligible;
 }
 
 std::vector<std::pair<MLOP::LookaheadLevel, MLOP::Offset>>
@@ -219,8 +229,12 @@ MLOP::calculatePrefetch(const PrefetchInfo &pfi,
     const Addr addr = pfi.getAddr();
     const Addr block = addr >> lBlkSize;
 
-    updateScoresWithAccess(block, pfi.isSecure());
-    accessCounter++;
+    // A trigger access is a miss, or a hit on a previously-prefetched line.
+    const bool is_trigger =
+        pfi.isCacheMiss() || cache.hasBeenPrefetched(addr, pfi.isSecure());
+    if (updateScoresWithAccess(block, pfi.isSecure(), is_trigger)) {
+        accessCounter++;
+    }
 
     if (accessCounter >= evalPeriod) {
         bestOffsets = selectBestOffsets();

@@ -801,8 +801,8 @@ class MLOPPrefetcher(QueuedPrefetcher):
 
     evaluation_period = Param.Unsigned(
         500,
-        "Accesses per scoring epoch, matching the reference DPC3 "
-        "submission's NUM_UPDATES",
+        "Eligible score updates per scoring epoch, matching the "
+        "reference DPC3 submission's NUM_UPDATES (not every access)",
     )
     lookahead_levels = Param.Unsigned(16, "Number of lookahead levels")
     max_offset = Param.Unsigned(63, "Max signed offset, in cache lines")
@@ -820,9 +820,9 @@ class MLOPPrefetcher(QueuedPrefetcher):
     amt_assoc = Param.Unsigned(16, "Associativity of the Access Map Table.")
     amt_indexing_policy = Param.TaggedIndexingPolicy(
         TaggedSetAssociative(
-            entry_size=Parent.bit_vector_size,
+            entry_size=1,
             assoc=Parent.amt_assoc,
-            size=Parent.amt_entries * Parent.bit_vector_size,
+            size=Parent.amt_entries,
         ),
         "Indexing policy of the Access Map Table",
     )
@@ -833,6 +833,11 @@ class MLOPPrefetcher(QueuedPrefetcher):
 
     cache_snoop = True
     on_inst = False
+    # Match reference so on_write drops stores, and prefetch_on_access
+    # lets every load reach calculatePrefetch() to decide if it's a trigger.
+    on_write = False
+    prefetch_on_access = True
+    prefetch_on_pf_hit = False
 
 
 add_citation(

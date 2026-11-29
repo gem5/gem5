@@ -52,8 +52,9 @@
  * param's cap on prefetches issued per access. So if enough offsets tie
  * at a short lookahead, that cap can be reached before longer-lookahead
  * offsets from the same epoch get issued. The paper places MLOP at the
- * L1 data cache, trained only by L1-D miss streams (see the
- * on_miss/prefetch_on_access params in Prefetcher.py).
+ * L1 data cache, trained only by the L1-D load stream: stores are
+ * excluded entirely (on_write = False in Prefetcher.py), matching the
+ * reference submission's `if (type != LOAD) return;`.
  */
 
 #ifndef __MEM_CACHE_PREFETCH_MLOP_HH__
@@ -136,7 +137,8 @@ class MLOP : public Queued
     std::vector<std::pair<LookaheadLevel, Offset>> selectBestOffsets();
 
     AMTEntry &findOrAllocAmtEntry(Addr block, bool is_secure);
-    void updateScoresWithAccess(Addr block, bool is_secure);
+    /* Records the access, and scores offsets if it's an eligible trigger. */
+    bool updateScoresWithAccess(Addr block, bool is_secure, bool is_trigger);
 };
 
 } // namespace prefetch
