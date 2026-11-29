@@ -1,6 +1,7 @@
 /*
  * Copyright (c) 2012-2013, 2015, 2019-2021, 2023-2024 Arm Limited
  * Copyright (c) 2015 Advanced Micro Devices, Inc.
+ * Copyright (c) 2026 Google LLC
  * All rights reserved
  *
  * The license below extends only to copyright in the software and shall
@@ -106,6 +107,7 @@
 #include "sim/guest_abi.hh"
 #include "sim/process.hh"
 #include "sim/proxy_ptr.hh"
+#include "sim/se_workload.hh"
 #include "sim/syscall_debug_macros.hh"
 #include "sim/syscall_desc.hh"
 #include "sim/syscall_emul_buf.hh"
@@ -992,10 +994,10 @@ getcwdFunc(SyscallDesc *desc, ThreadContext *tc,
             return -ERANGE;
         }
         strncpy((char *)buf.bufferPtr(), cwd.c_str(), size);
-        result = cwd.length();
+        result = cwd.length() + 1;
     } else {
         if (getcwd((char *)buf.bufferPtr(), size)) {
-            result = strlen((char *)buf.bufferPtr());
+            result = strlen((char *)buf.bufferPtr()) + 1;
         } else {
             result = -1;
         }
@@ -1281,9 +1283,19 @@ sysinfoFunc(SyscallDesc *desc, ThreadContext *tc,
 {
     auto process = tc->getProcessPtr();
 
-    sysinfo->uptime = tc->getProcessPtr()->secondsSinceEpoch();
-    sysinfo->totalram = process->system->memSize();
-    sysinfo->mem_unit = 1;
+    auto &info = *sysinfo;
+    memset(&info, 0, sizeof(info));
+
+    info.uptime = process->secondsSinceEpoch();
+    info.totalram = process->seWorkload->memSize();
+    info.freeram = process->seWorkload->freeMemSize();
+    for (auto *thread : process->system->threads) {
+        if (thread->getProcessPtr() &&
+            thread->status() != ThreadContext::Halted) {
+            ++info.procs;
+        }
+    }
+    info.mem_unit = 1;
 
     return 0;
 }
@@ -3370,8 +3382,14 @@ rseqFunc(SyscallDesc *desc, ThreadContext *tc, VPtr<> rseq_ptr,
          uint32_t rseq_len, int flags, uint32_t sig)
 {
     // 1 is RSEQ_FLAG_UNREGISTER
+    if (flags & ~1) {
+        return -EINVAL;
+    }
     if (flags & 1) {
         return 0;
+    }
+    if (!rseq_ptr || rseq_len < 2 * sizeof(uint32_t)) {
+        return -EINVAL;
     }
 
     // Register
