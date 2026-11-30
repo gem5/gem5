@@ -57,3 +57,8 @@ class PMAChecker(BasePMAChecker):
         [],
         "Address ranges support misaligned load/store to memory",
     )
+    cacheable_misaligned = Param.Bool(
+        True,
+        "Misaligned loads/stores (not AMOs or LR/SC) are supported on "
+        "every address outside the uncacheable ranges (Zicclsm)",
+    )
