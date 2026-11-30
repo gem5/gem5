@@ -125,6 +125,17 @@ class Flags
     void clear(Type mask) { _flags &= ~mask; }
 
     /**
+     * Clear all flag's bits except those in the given mask.
+     *
+     * @param mask The mask containing the bits to not be cleared.
+     */
+    void
+    clearAllExcept(Type mask)
+    {
+        clear(~mask);
+    }
+
+    /**
      * Set all flag's bits matching the given mask.
      *
      * @param mask The mask containing the bits to be set.
