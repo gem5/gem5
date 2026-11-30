@@ -79,7 +79,7 @@ class Flags
      *
      * @param flags The value to initialize the flags with.
      */
-    Flags(Type flags=0) : _flags(flags) {}
+    constexpr Flags(Type flags = 0) : _flags(flags) {}
 
     operator const Type() const { return _flags; }
 
