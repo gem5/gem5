@@ -43,9 +43,12 @@ from m5.objects import (
 )
 from m5.params import (
     AddrRange,
+    Latency,
     Port,
     SparseMaskedAddrRange,
 )
+from m5.proxy import isproxy
+from m5.util import warn
 from m5.util.convert import toMemorySize
 
 from ...utils.override import overrides
@@ -66,6 +69,66 @@ def _isPow2(num):
         return False
     else:
         return True
+
+
+def _unproxy(sim_object, name):
+    value = getattr(sim_object, name)
+    if isproxy(value):
+        value = value.unproxy(sim_object)
+    return value
+
+
+def _latency_to_seconds(value) -> float:
+    if not isinstance(value, Latency):
+        if isinstance(value, str):
+            value = Latency(value)
+        elif isinstance(value, (int, float)):
+            return float(value)
+        else:
+            value = Latency(str(value))
+
+    if value.ticks:
+        from _m5 import core
+
+        return float(value.value) / core.getClockFrequency()
+
+    return float(value.value)
+
+
+def _dram_interface_peak_bandwidth(dram: DRAMInterface) -> float:
+    """Returns the peak bandwidth of one DRAM interface in bytes per second,
+    using the formula bytes per burst divided by the burst delay.
+    """
+    bytes_per_burst = (
+        dram.devices_per_rank.value
+        * dram.burst_length.value
+        * dram.device_bus_width.value
+        / 8
+    )
+
+    t_burst = _latency_to_seconds(_unproxy(dram, "tBURST"))
+    t_burst_min = _latency_to_seconds(_unproxy(dram, "tBURST_MIN"))
+    t_burst_max = _latency_to_seconds(_unproxy(dram, "tBURST_MAX"))
+
+    from decimal import (
+        ROUND_HALF_UP,
+        Decimal,
+    )
+
+    from _m5 import core
+
+    freq = core.getClockFrequency()
+
+    def _ticks(seconds):
+        scaled = seconds * freq
+        return int(Decimal(scaled).to_integral_value(ROUND_HALF_UP))
+
+    if _ticks(t_burst) != _ticks(t_burst_min):
+        burst_delay = t_burst_max / 2
+    else:
+        burst_delay = t_burst
+
+    return bytes_per_burst / burst_delay
 
 
 class ChanneledMemory(AbstractMemorySystem):
@@ -210,6 +273,25 @@ class ChanneledMemory(AbstractMemorySystem):
     @overrides(AbstractMemorySystem)
     def get_size(self) -> int:
         return self._size
+
+    @overrides(AbstractMemorySystem)
+    def get_peak_bandwidth(self) -> float | None:
+        """Returns the theoretical peak bandwidth in bytes per second (B/s),
+        summed over all memory interfaces.
+        """
+        interfaces = self.get_mem_interfaces()
+        for interface in interfaces:
+            if not isinstance(interface, DRAMInterface):
+                warn(
+                    "Cannot compute the peak bandwidth of memory interface "
+                    f"'{type(interface).__name__}': only DRAMInterface is "
+                    "supported. Returning None."
+                )
+                return None
+        return sum(
+            _dram_interface_peak_bandwidth(interface)
+            for interface in interfaces
+        )
 
     @overrides(AbstractMemorySystem)
     def set_memory_range(self, ranges: list[AddrRange]) -> None:
