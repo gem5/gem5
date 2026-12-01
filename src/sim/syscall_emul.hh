@@ -2607,41 +2607,47 @@ getrusageFunc(SyscallDesc *desc, ThreadContext *tc,
               int who /* THREAD, SELF, or CHILDREN */,
               VPtr<typename OS::rusage> rup)
 {
-    rup->ru_utime.tv_sec = 0;
-    rup->ru_utime.tv_usec = 0;
-    rup->ru_stime.tv_sec = 0;
-    rup->ru_stime.tv_usec = 0;
-    rup->ru_maxrss = 0;
-    rup->ru_ixrss = 0;
-    rup->ru_idrss = 0;
-    rup->ru_isrss = 0;
-    rup->ru_minflt = 0;
-    rup->ru_majflt = 0;
-    rup->ru_nswap = 0;
-    rup->ru_inblock = 0;
-    rup->ru_oublock = 0;
-    rup->ru_msgsnd = 0;
-    rup->ru_msgrcv = 0;
-    rup->ru_nsignals = 0;
-    rup->ru_nvcsw = 0;
-    rup->ru_nivcsw = 0;
+    auto initialize_rusage = [&rup]() {
+        rup->ru_utime.tv_sec = 0;
+        rup->ru_utime.tv_usec = 0;
+        rup->ru_stime.tv_sec = 0;
+        rup->ru_stime.tv_usec = 0;
+        rup->ru_maxrss = 0;
+        rup->ru_ixrss = 0;
+        rup->ru_idrss = 0;
+        rup->ru_isrss = 0;
+        rup->ru_minflt = 0;
+        rup->ru_majflt = 0;
+        rup->ru_nswap = 0;
+        rup->ru_inblock = 0;
+        rup->ru_oublock = 0;
+        rup->ru_msgsnd = 0;
+        rup->ru_msgrcv = 0;
+        rup->ru_nsignals = 0;
+        rup->ru_nvcsw = 0;
+        rup->ru_nivcsw = 0;
+    };
 
     switch (who) {
-      case OS::TGT_RUSAGE_SELF:
-        getElapsedTimeMicro(rup->ru_utime.tv_sec, rup->ru_utime.tv_usec);
-        rup->ru_utime.tv_sec = htog(rup->ru_utime.tv_sec, OS::byteOrder);
-        rup->ru_utime.tv_usec = htog(rup->ru_utime.tv_usec, OS::byteOrder);
-        break;
+        case OS::TGT_RUSAGE_SELF:
+            initialize_rusage();
+            getElapsedTimeMicro(rup->ru_utime.tv_sec, rup->ru_utime.tv_usec);
+            rup->ru_utime.tv_sec = htog(rup->ru_utime.tv_sec, OS::byteOrder);
+            rup->ru_utime.tv_usec = htog(rup->ru_utime.tv_usec, OS::byteOrder);
+            break;
 
-      case OS::TGT_RUSAGE_CHILDREN:
-        // do nothing.  We have no child processes, so they take no time.
-        break;
+        case OS::TGT_RUSAGE_CHILDREN:
+            initialize_rusage();
+            // do nothing.  We have no child processes, so they take no time.
+            break;
 
-      default:
-        // don't really handle THREAD or CHILDREN, but just warn and
-        // plow ahead
-        warn("getrusage() only supports RUSAGE_SELF.  Parameter %d ignored.",
-             who);
+        case OS::TGT_RUSAGE_THREAD:
+            initialize_rusage();
+            // Thread-specific resource usage is not modeled in SE mode.
+            break;
+
+        default:
+            return -EINVAL;
     }
 
     return 0;
