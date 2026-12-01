@@ -497,13 +497,20 @@ def _filter_file_inplace(fname, dir, filters):
     Filter the given file writing filtered lines out to a temporary file, then
     copy that tempfile back into the original file.
     """
-    _, tfname = tempfile.mkstemp(dir=dir, text=True)
-    with open(tfname, "w") as tempfile_:
+    tfname = _filter_file_to_temp(fname, dir, filters)
+    _copy_file_keep_perms(tfname, fname)
+
+
+def _filter_file_to_temp(fname, dir, filters):
+    """
+    Filter the given file into a new temporary file in dir, leaving the
+    original unchanged. Returns the name of the temporary file.
+    """
+    fd, tfname = tempfile.mkstemp(dir=dir, text=True)
+    with os.fdopen(fd, "w") as tempfile_:
         for line in _filter_file(fname, filters):
             tempfile_.write(line)
-
-    # Now filtered output is into tempfile_
-    _copy_file_keep_perms(tfname, fname)
+    return tfname
 
 
 def diff_out_file(ref_file, out_file, logger, ignore_regexes=tuple()):
@@ -515,11 +522,17 @@ def diff_out_file(ref_file, out_file, logger, ignore_regexes=tuple()):
         raise OSError("%s doesn't exist in output directory" % out_file)
 
     _filter_file_inplace(out_file, os.path.dirname(out_file), ignore_regexes)
-    _filter_file_inplace(ref_file, os.path.dirname(out_file), ignore_regexes)
+    # The reference file can be shared by tests that run in parallel (e.g.
+    # all CPU models of one workload), so filter a private copy of it. An
+    # in-place rewrite truncates the file, and a concurrent diff can then
+    # see it empty.
+    ref_file = _filter_file_to_temp(
+        ref_file, os.path.dirname(out_file), ignore_regexes
+    )
 
     # try :
-    _, tfname = tempfile.mkstemp(dir=os.path.dirname(out_file), text=True)
-    with open(tfname, "r+") as tempfile_:
+    fd, tfname = tempfile.mkstemp(dir=os.path.dirname(out_file), text=True)
+    with os.fdopen(fd, "r+") as tempfile_:
         try:
             log_call(
                 logger,
