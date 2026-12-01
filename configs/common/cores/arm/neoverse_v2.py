@@ -107,6 +107,7 @@ class NeoverseV2_FP(FUDesc):
         OpDesc(opClass="SimdFloatExt", opLat=2),
         OpDesc(opClass="SimdConfig", opLat=2),
         OpDesc(opClass="SimdDotProd", opLat=3),
+        OpDesc(opClass="SimdPredAlu", opLat=2),
         OpDesc(opClass="SimdAes", opLat=2),
         OpDesc(opClass="SimdAesMix", opLat=2),
         OpDesc(opClass="SimdSha1Hash", opLat=2),
