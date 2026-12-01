@@ -36,7 +36,7 @@ jobs:
     # For comments: only if PR comment, body begins with @VulcanToolkit, and is OWNER/MEMBER/COLLABORATOR
         if: |-
             (
-              github.event_name == 'pull_request' || github.event_name == 'pull_request_target'
+              github.event_name == 'pull_request_target'
             ) || (
               github.event_name == 'issue_comment' &&
               github.event.issue.pull_request &&
@@ -108,7 +108,7 @@ jobs:
         needs: dispatch
         if: |-
             ${{ needs.dispatch.outputs.command == 'review' }}
-        uses: VulcanToolkit/shared-workflows/.github/workflows/vulcan-review.yml@4e5389840fe4a13664b730bc1437b89fed4efcdf # ratchet:VulcanToolkit/shared-workflows/.github/workflows/vulcan-review.yml@v0.2.5
+        uses: VulcanToolkit/shared-workflows/.github/workflows/vulcan-review.yml@439c9766e27f0afa5c8049653d8424661e760ae8 # ratchet:VulcanToolkit/shared-workflows/.github/workflows/vulcan-review.yml@v0.2.5
         permissions:
             contents: read
             pull-requests: write
@@ -118,6 +118,7 @@ jobs:
             requested_commit_review: ${{ needs.dispatch.outputs.requested_commit_review == 'true' }}
         secrets:
             gemini_api_key: ${{ secrets.VULCAN_GEMINI_API_KEY }}
+            vulcan_api_key: ${{ secrets.VULCAN_API_KEY }}
     fallthrough:
         needs:
             - dispatch
