@@ -26,4 +26,18 @@
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
-# gem5-SALAM accelerator support. Present in builds with --with-salam.
+"""SALAM accelerator configuration for ARM-enabled gem5 builds.
+
+Build gem5 with ``--with-salam`` to use this package, for example:
+``scons build/ARM/gem5.opt --with-salam``.
+"""
+
+from m5.defines import buildEnv
+
+if not buildEnv.get("USE_ARM_ISA", False) or not buildEnv.get(
+    "WITH_SALAM", False
+):
+    raise ImportError(
+        "gem5.salam requires an ARM-enabled gem5 build with SALAM support. "
+        "Build with: scons build/ARM/gem5.opt --with-salam"
+    )

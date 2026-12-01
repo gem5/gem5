@@ -253,8 +253,8 @@ PySource('gem5.components.memory', 'gem5/components/memory/dramsim_3.py')
 if env['HAVE_DRAMSYS']:
     PySource('gem5.components.memory', 'gem5/components/memory/dramsys.py')
 
+PySource('gem5.salam', 'gem5/salam/__init__.py')
 if env['CONF']['USE_ARM_ISA'] and env['CONF'].get('WITH_SALAM', False):
-    PySource('gem5.salam', 'gem5/salam/__init__.py')
     PySource('gem5.salam', 'gem5/salam/board.py')
     PySource('gem5.salam', 'gem5/salam/cluster.py')
     # The workload reader lives in util/SALAM-tools/SALAM-Configurator;

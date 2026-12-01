@@ -28,7 +28,13 @@
 # (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""Construct accelerator clusters from SALAM workload configurations."""
+"""Construct accelerator clusters from SALAM workload configurations.
+
+The config_parser, power_model, and workload_config modules are shared
+with the standalone tools under util/SALAM-tools/SALAM-Configurator.
+SCons copies these checked-in sources into the build directory and embeds
+them in gem5.salam.
+"""
 
 import os
 from types import SimpleNamespace

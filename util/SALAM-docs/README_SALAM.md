@@ -125,6 +125,9 @@ point `ACC_BENCH_PATH` there and pass `--no-build`.
 
 ## Standard library bare-metal example
 
+The `gem5.salam` package requires ARM support and `--with-salam`. Imports
+from other builds raise `ImportError` with the required build command.
+
 Build gem5 with `--with-salam`, then provide a built workload directory
 containing its ELF, IR, and YAML:
 
