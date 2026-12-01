@@ -127,6 +127,8 @@ NetworkLink::wakeup()
 void
 NetworkLink::resetStats()
 {
+    // Reset the statistics groups of this object and its subclasses too.
+    ClockedObject::resetStats();
     for (int i = 0; i < m_vc_load.size(); i++) {
         m_vc_load[i] = 0;
     }
