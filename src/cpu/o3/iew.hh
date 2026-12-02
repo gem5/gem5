@@ -180,8 +180,17 @@ class IEW
      */
     void rescheduleMemInst(const DynInstPtr &inst);
 
-    /** Re-executes all rescheduled memory instructions. */
+    /**
+     * Re-executes all rescheduled memory instructions, except those waiting
+     * for free LSQ entries.
+     */
     void replayMemInst(const DynInstPtr &inst);
+
+    /**
+     * Re-executes a rescheduled memory instruction, but not the other
+     * rescheduled ones.
+     */
+    void replaySingleMemInst(const DynInstPtr &inst);
 
     /** Moves memory instruction onto the list of cache blocked instructions */
     void blockMemInst(const DynInstPtr &inst);
