@@ -39,7 +39,10 @@ from abc import (
 )
 from collections.abc import Sequence
 
-from m5.params import AddrRange
+from m5.params import (
+    AddrRange,
+    SparseMaskedAddrRange,
+)
 
 AddressMapping = list[list[AddrRange]]
 
@@ -115,26 +118,27 @@ class ConsecutiveAddressHash(AddressHash):
         selector_bits = get_power_of_two_bits(
             num_destinations, "Number of destinations"
         )
-        intlv_high_bit = block_bits + selector_bits - 1
+        masks = [1 << (block_bits + bit) for bit in range(selector_bits)]
 
         ranges_per_destination = []
         for destination in range(num_destinations):
-            destination_ranges = []
-            for addr_range in ranges:
-                if num_destinations > 1:
-                    destination_ranges.append(
-                        AddrRange(
-                            addr_range.start,
-                            size=addr_range.size(),
-                            intlvHighBit=intlv_high_bit,
-                            intlvBits=selector_bits,
-                            intlvMatch=destination,
-                        )
+            if len(ranges) == 1:
+                destination_ranges = [
+                    AddrRange(
+                        start=ranges[0].start,
+                        size=ranges[0].size(),
+                        masks=masks,
+                        intlvMatch=destination,
                     )
-                else:
-                    destination_ranges.append(
-                        AddrRange(addr_range.start, size=addr_range.size())
+                ]
+            else:
+                destination_ranges = [
+                    SparseMaskedAddrRange(
+                        ranges,
+                        masks=masks,
+                        intlvMatch=destination,
                     )
+                ]
             ranges_per_destination.append(destination_ranges)
 
         return ranges_per_destination

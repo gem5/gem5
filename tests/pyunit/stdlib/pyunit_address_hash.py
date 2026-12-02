@@ -35,7 +35,10 @@
 
 import unittest
 
-from m5.params import AddrRange
+from m5.params import (
+    AddrRange,
+    SparseMaskedAddrRange,
+)
 
 from gem5.components.cachehierarchies.address_hash import (
     ConsecutiveAddressHash,
@@ -49,9 +52,8 @@ class AddressHashTestSuite(unittest.TestCase):
     def test_default_hash(self) -> None:
         # Here we map to four sets alternating every 64 bytes
         mapping = ConsecutiveAddressHash().map(
-            self.mem_ranges,
-            num_destinations=4,
-            interleave_size=64)
+            self.mem_ranges, num_destinations=4, interleave_size=64
+        )
 
         self.assertEqual(4, len(mapping))  # Assert maps to four sets
         for index, ranges in enumerate(mapping):
@@ -86,6 +88,42 @@ class AddressHashTestSuite(unittest.TestCase):
                 num_destinations=3,
                 interleave_size=64,
             )
+
+    def test_consecutive_hash_sparse_ranges(self) -> None:
+        mem_ranges = [
+            AddrRange(0, size="1MiB"),
+            AddrRange(0x200000, size="1MiB"),
+        ]
+        mapping = ConsecutiveAddressHash().map(
+            mem_ranges,
+            num_destinations=4,
+            interleave_size=64,
+        )
+
+        self.assertEqual(4, len(mapping))
+        for index, ranges in enumerate(mapping):
+            self.assertEqual(1, len(ranges))
+            self.assertIsInstance(ranges[0], SparseMaskedAddrRange)
+            self.assertEqual([1 << 6, 1 << 7], ranges[0].masks)
+            self.assertEqual(index, ranges[0].intlvMatch)
+
+    def test_consecutive_hash_one_destination_sparse_ranges(self) -> None:
+        mem_ranges = [
+            AddrRange(0, size="1MiB"),
+            AddrRange(0x200000, size="1MiB"),
+        ]
+        mapping = ConsecutiveAddressHash().map(
+            mem_ranges,
+            num_destinations=1,
+            interleave_size=64,
+        )
+
+        self.assertEqual(1, len(mapping))
+        self.assertEqual(1, len(mapping[0]))
+        self.assertIsInstance(mapping[0][0], SparseMaskedAddrRange)
+        self.assertEqual([], mapping[0][0].masks)
+        self.assertEqual(0, mapping[0][0].intlvMatch)
+
 
 if __name__ == "__main__":
     unittest.main()
