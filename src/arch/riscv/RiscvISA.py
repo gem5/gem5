@@ -188,8 +188,8 @@ _EXTENSION_REGISTRY = {
     "Svvptc": {"implemented": False},
     "U": {"implemented": False},
     "V": {"implemented": True},
-    "Za128rs": {"implemented": False},
-    "Za64rs": {"implemented": False},
+    "Za128rs": {"implemented": True},
+    "Za64rs": {"implemented": True},
     "Zaamo": {"implemented": True},
     "Zabha": {"implemented": False},
     "Zacas": {"implemented": False},
@@ -710,6 +710,9 @@ class RiscvISA(BaseISA):
             reportable
         ):
             reportable.add("Zcf")
+        if "Za64rs" in reportable:
+            # Za64rs implies Za128rs.
+            reportable.add("Za128rs")
 
         return reportable
 
