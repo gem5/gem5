@@ -55,6 +55,7 @@
 #include "cpu/timebuf.hh"
 #include "debug/HtmCpu.hh"
 #include "debug/LSQUnit.hh"
+#include "enums/LSQOverflowMode.hh"
 #include "mem/packet.hh"
 #include "mem/port.hh"
 
@@ -380,6 +381,12 @@ class LSQUnit
         return sqOccupied + entries <= storeQueue.capacity();
     }
 
+    /**
+     * Changes the number of entries occupied by a memory instruction in
+     * the LSQ, as allowed by the overflow mode.
+     */
+    void resizeEntries(const DynInstPtr &inst, unsigned entries);
+
     /** Returns if the LQ is empty. */
     bool lqEmpty() const { return loadQueue.size() == 0; }
 
@@ -514,11 +521,22 @@ class LSQUnit
     LoadQueue loadQueue;
 
   private:
+    // Overcommitted accesses can make the occupied entries exceed the
+    // queue size. Each access occupies at most UINT_MAX entries and a
+    // queue holds at most its size in accesses, so the totals always fit
+    // in 64 bits.
+
     /** Number of LQ entries occupied by the loads in the LQ. */
     uint64_t lqOccupied = 0;
 
     /** Number of SQ entries occupied by the stores in the SQ. */
     uint64_t sqOccupied = 0;
+
+    /**
+     * How to handle accesses that need more entries than they reserved at
+     * dispatch.
+     */
+    LSQOverflowMode overflowMode;
 
     /** The number of places to shift addresses in the LSQ before checking
      * for dependency violations
@@ -618,6 +636,15 @@ class LSQUnit
         statistics::Average lqAvgInstOccupancy;
         /** SQ instruction occupancy */
         statistics::Average sqAvgInstOccupancy;
+
+        /** Number of times an access increased its occupied entries. */
+        statistics::Scalar entriesGrown;
+        /** Number of times an access decreased its occupied entries. */
+        statistics::Scalar entriesShrunk;
+        /** Number of accesses clamped to the entries they reserved. */
+        statistics::Scalar entryClamps;
+        /** Number of times a queue occupied more entries than it has. */
+        statistics::Scalar entryOvercommits;
 
         /** Unit-stride vector accesses with vecMemPackWidth specified. */
         statistics::Scalar vecMemPackAccesses;
