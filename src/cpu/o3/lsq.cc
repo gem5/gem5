@@ -694,8 +694,9 @@ bool
 LSQ::sqFull()
 {
     for (ThreadID tid : *activeThreads) {
-        if (!sqFull(tid))
+        if (!thread[tid]->sqFull()) {
             return false;
+        }
     }
 
     return true;
