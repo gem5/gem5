@@ -138,6 +138,16 @@ Plic::clear(int src_id)
 void
 Plic::clearImpl(int src_id)
 {
+    // Per the PLIC spec, the gateway cannot retract a request already
+    // forwarded to the PLIC core, so a source deasserting its interrupt
+    // leaves the pending bit and any in-flight claim unchanged. The
+    // pending bit is only cleared by a claim.
+    DPRINTF(Plic, "Int clear request - source: %#x\n", src_id);
+}
+
+void
+Plic::clearPendingInt(int src_id)
+{
     // Update pending bit
     int src_index = src_id >> 5;
     int src_offset = src_id & 0x1F;
@@ -146,24 +156,13 @@ Plic::clearImpl(int src_id)
     pending_bits[src_offset] = 0;
     pending = (uint32_t) pending_bits.to_ulong();
 
-    // Drop the claim when the source deasserts its interrupt, so a
-    // later post() from the source is accepted again. readClaim()
-    // marks the source as claimed after calling clearImpl(), so its
-    // own claim is kept until the context completes it.
-    uint32_t &claimed = claimedInt[src_index];
-    std::bitset<32> claimed_bits(claimed);
-    claimed_bits[src_offset] = 0;
-    claimed = (uint32_t)claimed_bits.to_ulong();
-
     // Update states
     pendingPriority[src_id] = 0;
     for (int i = 0; i < contextConfigs.size(); i++) {
         effPriority[i][src_id] = 0;
     }
-    DPRINTF(Plic,
-            "Int clear request - source: %#x, current priority: %#x, claimed: "
-            "%d\n",
-            src_id, pendingPriority[src_id], claimed_bits[src_offset]);
+    DPRINTF(Plic, "Int pending cleared - source: %#x, current priority: %#x\n",
+            src_id, pendingPriority[src_id]);
 }
 
 Tick
@@ -415,11 +414,11 @@ Plic::readClaim(Register32& reg, const int context_id)
     if (bits(registers.pending[src_index].get(), src_offset)) {
         DPRINTF(Plic, "Claim success - context: %d, interrupt ID: %d\n",
                 context_id, max_int_id);
-        clearImpl(max_int_id);
         uint32_t &claimed = claimedInt[src_index];
         std::bitset<32> claimed_bits(claimed);
         claimed_bits[src_offset] = 1;
         claimed = (uint32_t)claimed_bits.to_ulong();
+        clearPendingInt(max_int_id);
         updateOutput();
 
         reg.update(max_int_id);
