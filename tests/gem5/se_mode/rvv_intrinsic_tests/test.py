@@ -48,19 +48,28 @@ resources = [
 ]
 
 vlens = [2**x for x in range(7, 15)]
+# Exercise vector memory operations and reductions on the other CPU models
+# without repeating the full VLEN sweep for each one.
+cpu_smoke_resources = {"rvv-index", "rvv-memcpy", "rvv-reduce"}
 
 for resource in resources:
     out_verifier = verifier.MatchRegex(
         re.compile(f"^.*{resource}-\\d+\\.\\d+\\.\\d+: pass$")
     )
 
-    for vlen in vlens:
+    configurations = [("o3", vlen) for vlen in vlens]
+    if resource in cpu_smoke_resources:
+        configurations.extend(
+            (cpu, 256) for cpu in ("atomic", "timing", "minor")
+        )
+
+    for cpu, vlen in configurations:
         gem5_verify_config(
-            name=f"test-riscv-{resource}-vlen_{vlen}-O3-se-mode",
+            name=f"test-riscv-{resource}-vlen_{vlen}-{cpu.upper()}-se-mode",
             fixtures=(),
             verifiers=(out_verifier,),
             config=f"{config.base_dir}/configs/example/gem5_library/riscv-rvv-example.py",
-            config_args=[resource, f"--vlen={vlen}"],
+            config_args=[resource, f"--vlen={vlen}", f"--cpu={cpu}"],
             valid_isas=(constants.all_compiled_tag,),
             length=constants.quick_tag,
         )
