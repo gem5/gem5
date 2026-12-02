@@ -271,6 +271,8 @@ class Plic : public PlicBase
     void postImpl(int src_id);
     void clearImpl(int src_id);
 
+    void clearPendingInt(int src_id);
+
     /**
      * Trigger:
      * - Plic::update event
