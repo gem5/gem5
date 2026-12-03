@@ -1,0 +1,1093 @@
+diff --git a/packages/docker/src/dockerCommands/container.ts b/packages/docker/src/dockerCommands/container.ts
+index 99e30ac..a2ee518 100644
+--- a/packages/docker/src/dockerCommands/container.ts
++++ b/packages/docker/src/dockerCommands/container.ts
+@@ -9,7 +9,7 @@ import {
+ import * as path from 'path'
+ import { env } from 'process'
+ import { v4 as uuidv4 } from 'uuid'
+-import { runDockerCommand, RunDockerCommandOptions } from '../utils'
++import { fixArgs, runDockerCommand, RunDockerCommandOptions } from '../utils'
+ import { getRunnerLabel } from './constants'
+ 
+ export async function createContainer(
+@@ -38,7 +38,7 @@ export async function createContainer(
+     }
+   }
+   if (args.createOptions) {
+-    dockerArgs.push(...args.createOptions.split(' '))
++    dockerArgs.push(...fixArgs([args.createOptions]))
+   }
+ 
+   if (args.environmentVariables) {
+@@ -71,7 +71,7 @@ export async function createContainer(
+ 
+   dockerArgs.push(args.image)
+   if (args.entryPointArgs) {
+-    for (const entryPointArg of args.entryPointArgs) {
++    for (const entryPointArg of fixArgs(args.entryPointArgs)) {
+       dockerArgs.push(entryPointArg)
+     }
+   }
+@@ -231,7 +231,7 @@ export async function containerPrune(): Promise<void> {
+ async function containerHealthStatus(id: string): Promise<ContainerHealth> {
+   const dockerArgs = [
+     'inspect',
+-    '--format="{{if .Config.Healthcheck}}{{print .State.Health.Status}}{{end}}"',
++    '--format={{if .Config.Healthcheck}}{{print .State.Health.Status}}{{end}}',
+     id
+   ]
+   const result = (await runDockerCommand(dockerArgs)).trim().replace(/"/g, '')
+@@ -288,7 +288,7 @@ export async function getContainerEnvValue(
+ ): Promise<string> {
+   const dockerArgs = [
+     'inspect',
+-    `--format='{{range $index, $value := .Config.Env}}{{if eq (index (split $value "=") 0) "${name}"}}{{index (split $value "=") 1}}{{end}}{{end}}'`,
++    `--format={{range $index, $value := .Config.Env}}{{if eq (index (split $value "=") 0) "${name}"}}{{index (split $value "=") 1}}{{end}}{{end}}`,
+     id
+   ]
+   const value = (await runDockerCommand(dockerArgs)).trim()
+@@ -362,7 +362,7 @@ export async function containerExecStep(
+ ): Promise<void> {
+   const dockerArgs: string[] = ['exec', '-i']
+   dockerArgs.push(`--workdir=${args.workingDirectory}`)
+-  for (const [key] of Object.entries(args['environmentVariables'])) {
++  for (const [key] of Object.entries(args.environmentVariables || {})) {
+     dockerArgs.push('-e')
+     dockerArgs.push(key)
+   }
+@@ -382,7 +382,7 @@ export async function containerExecStep(
+ 
+   dockerArgs.push(containerId)
+   dockerArgs.push(args.entryPoint)
+-  for (const entryPointArg of args.entryPointArgs) {
++  for (const entryPointArg of fixArgs(args.entryPointArgs || [])) {
+     dockerArgs.push(entryPointArg)
+   }
+   await runDockerCommand(dockerArgs, { env: args.environmentVariables })
+@@ -406,7 +406,7 @@ export async function containerRun(
+   }
+ 
+   if (args.createOptions) {
+-    dockerArgs.push(...args.createOptions.split(' '))
++    dockerArgs.push(...fixArgs([args.createOptions]))
+   }
+   if (args.environmentVariables) {
+     for (const [key] of Object.entries(args.environmentVariables)) {
+@@ -439,10 +439,7 @@ export async function containerRun(
+   }
+   dockerArgs.push(args.image)
+   if (args.entryPointArgs) {
+-    for (const entryPointArg of args.entryPointArgs) {
+-      if (!entryPointArg) {
+-        continue
+-      }
++    for (const entryPointArg of fixArgs(args.entryPointArgs)) {
+       dockerArgs.push(entryPointArg)
+     }
+   }
+@@ -456,7 +453,7 @@ export async function isContainerAlpine(containerId: string): Promise<boolean> {
+     containerId,
+     'sh',
+     '-c',
+-    `'[ $(cat /etc/*release* | grep -i -e "^ID=*alpine*" -c) != 0 ] || exit 1'`
++    '[ $(cat /etc/*release* | grep -i -e "^ID=*alpine*" -c) != 0 ] || exit 1'
+   ]
+   try {
+     await runDockerCommand(dockerArgs)
+diff --git a/packages/docker/src/hooks/cleanup-job.ts b/packages/docker/src/hooks/cleanup-job.ts
+index acb7d40..3b705de 100644
+--- a/packages/docker/src/hooks/cleanup-job.ts
++++ b/packages/docker/src/hooks/cleanup-job.ts
+@@ -2,8 +2,13 @@ import {
+   containerNetworkPrune,
+   containerPrune
+ } from '../dockerCommands/container'
++import { finishResourceView } from '../resource-view'
+ 
+-export async function cleanupJob(): Promise<void> {
++export async function cleanupJob(state?): Promise<void> {
+   await containerPrune()
+   await containerNetworkPrune()
++  // Unlabeled nested containers can retain a bind reference to this overlay.
++  // The VM controller removes every container after Runner.Worker exits, then
++  // performs the actual unmount and lease release. The hook only marks finish.
++  finishResourceView(state?.resourceView)
+ }
+diff --git a/packages/docker/src/hooks/prepare-job.ts b/packages/docker/src/hooks/prepare-job.ts
+index 6e648a4..d805577 100644
+--- a/packages/docker/src/hooks/prepare-job.ts
++++ b/packages/docker/src/hooks/prepare-job.ts
+@@ -1,4 +1,5 @@
+ import * as core from '@actions/core'
++import * as fs from 'fs'
+ import { ContextPorts, PrepareJobArgs, writeToResponseFile } from 'hooklib/lib'
+ import { exit } from 'process'
+ import { v4 as uuidv4 } from 'uuid'
+@@ -16,10 +17,37 @@ import {
+ } from '../dockerCommands/container'
+ import { networkCreate, networkPrune } from '../dockerCommands/network'
+ import { sanitize } from '../utils'
++import { cleanupResourceView, prepareResourceView } from '../resource-view'
+ 
+ export async function prepareJob(
+   args: PrepareJobArgs,
+   responseFile
++): Promise<void> {
++  const resourceView = prepareResourceView(args)
++  try {
++    await prepareDockerJob(args, responseFile)
++    if (resourceView) {
++      const response = JSON.parse(fs.readFileSync(responseFile, 'utf8'))
++      response.state = { ...response.state, resourceView }
++      fs.writeFileSync(responseFile, JSON.stringify(response))
++    }
++  } catch (error) {
++    try {
++      await containerPrune()
++      await networkPrune()
++      cleanupResourceView(resourceView)
++    } catch {
++      core.error(
++        'Container/resource cleanup failed; preserve the session for recovery'
++      )
++    }
++    throw error
++  }
++}
++
++async function prepareDockerJob(
++  args: PrepareJobArgs,
++  responseFile
+ ): Promise<void> {
+   await containerPrune()
+   await networkPrune()
+diff --git a/packages/docker/src/hooks/run-container-step.ts b/packages/docker/src/hooks/run-container-step.ts
+index 76cdec9..ae0a9bf 100644
+--- a/packages/docker/src/hooks/run-container-step.ts
++++ b/packages/docker/src/hooks/run-container-step.ts
+@@ -8,11 +8,13 @@ import {
+   registryLogout
+ } from '../dockerCommands'
+ import { getRunnerLabel } from '../dockerCommands/constants'
++import { applyResourceMounts } from '../resource-view'
+ 
+ export async function runContainerStep(
+   args: RunContainerStepArgs,
+   state
+ ): Promise<void> {
++  if (state?.resourceView) applyResourceMounts(args, state.resourceView)
+   const tag = generateBuildTag() // for docker build
+   if (args.image) {
+     const configLocation = await registryLogin(args.registry)
+diff --git a/packages/docker/src/hooks/run-script-step.ts b/packages/docker/src/hooks/run-script-step.ts
+index b7d58b5..b62ffdc 100644
+--- a/packages/docker/src/hooks/run-script-step.ts
++++ b/packages/docker/src/hooks/run-script-step.ts
+@@ -1,9 +1,16 @@
+ import { RunScriptStepArgs } from 'hooklib/lib'
+ import { containerExecStep } from '../dockerCommands'
++import { isCheckoutStep, resourceAlias } from '../resource-view'
+ 
+ export async function runScriptStep(
+   args: RunScriptStepArgs,
+   state
+ ): Promise<void> {
++  if (isCheckoutStep(args)) {
++    await resourceAlias(state, 'remove')
++  } else {
++    await resourceAlias(state, 'ensure')
++  }
+   await containerExecStep(args, state.container)
++  await resourceAlias(state, 'ensure')
+ }
+diff --git a/packages/docker/src/index.ts b/packages/docker/src/index.ts
+index 278d951..38ac333 100644
+--- a/packages/docker/src/index.ts
++++ b/packages/docker/src/index.ts
+@@ -13,7 +13,7 @@ import {
+   runContainerStep,
+   runScriptStep
+ } from './hooks'
+-import { checkEnvironment } from './utils'
++import { checkEnvironment, DockerCommandError } from './utils'
+ 
+ async function run(): Promise<void> {
+   try {
+@@ -29,7 +29,7 @@ async function run(): Promise<void> {
+         await prepareJob(args as PrepareJobArgs, responseFile)
+         return exit(0)
+       case Command.CleanupJob:
+-        await cleanupJob()
++        await cleanupJob(state)
+         return exit(0)
+       case Command.RunScriptStep:
+         await runScriptStep(args as RunScriptStepArgs, state)
+@@ -42,7 +42,7 @@ async function run(): Promise<void> {
+     }
+   } catch (error) {
+     core.error(`${error}`)
+-    exit(1)
++    exit(error instanceof DockerCommandError ? error.exitCode : 1)
+   }
+ }
+ 
+diff --git a/packages/docker/src/utils.ts b/packages/docker/src/utils.ts
+index ee6abc5..43eff83 100644
+--- a/packages/docker/src/utils.ts
++++ b/packages/docker/src/utils.ts
+@@ -1,6 +1,5 @@
+ /* eslint-disable @typescript-eslint/no-var-requires */
+ /* eslint-disable @typescript-eslint/no-require-imports */
+-import * as core from '@actions/core'
+ import { env } from 'process'
+ // Import this way otherwise typescript has errors
+ const exec = require('@actions/exec')
+@@ -12,16 +11,28 @@ export interface RunDockerCommandOptions {
+   env?: { [key: string]: string }
+ }
+ 
++export class DockerCommandError extends Error {
++  constructor(
++    readonly exitCode: number,
++    readonly stderr: string
++  ) {
++    super(`Docker command exited with code ${exitCode}`)
++  }
++}
++
+ export async function runDockerCommand(
+   args: string[],
+   options?: RunDockerCommandOptions
+ ): Promise<string> {
+   options = optionsWithDockerEnvs(options)
+-  args = fixArgs(args)
+-  const pipes = await exec.getExecOutput('docker', args, options)
++  // Constructed Docker arguments are already separate argv elements. Only
++  // runner-protocol argument strings need quote reconstruction at their seam.
++  const pipes = await exec.getExecOutput('docker', args, {
++    ...options,
++    ignoreReturnCode: true
++  })
+   if (pipes.exitCode !== 0) {
+-    core.error(`Docker failed with exit code ${pipes.exitCode}`)
+-    return Promise.reject(pipes.stderr)
++    throw new DockerCommandError(pipes.exitCode, pipes.stderr)
+   }
+   return Promise.resolve(pipes.stdout)
+ }
+diff --git a/packages/hooklib/src/utils.ts b/packages/hooklib/src/utils.ts
+index 12b9c7c..913b92c 100644
+--- a/packages/hooklib/src/utils.ts
++++ b/packages/hooklib/src/utils.ts
+@@ -1,22 +1,15 @@
+-import * as events from 'events'
+ import * as fs from 'fs'
+ import * as os from 'os'
+-import * as readline from 'readline'
+ import { HookData } from './interfaces'
+ 
+ export async function getInputFromStdin(): Promise<HookData> {
+-  let input = ''
+-
+-  const rl = readline.createInterface({
+-    input: process.stdin
+-  })
+-
+-  rl.on('line', line => {
+-    input = line
+-  })
+-  await events.default.once(rl, 'close')
+-  const inputJson = JSON.parse(input)
+-  return inputJson as HookData
++  const input = fs.readFileSync(0, 'utf8')
++  try {
++    return JSON.parse(input) as HookData
++  } catch {
++    // Hook input can contain registry credentials. Do not echo parse excerpts.
++    throw new Error('Invalid container hook input JSON')
++  }
+ }
+ 
+ export function writeToResponseFile(filePath: string, message: any): void {
+diff --git a/LOUPE.md b/LOUPE.md
+new file mode 100644
+index 0000000..bc8c4e2
+--- /dev/null
++++ b/LOUPE.md
+@@ -0,0 +1,135 @@
++# Loupe resource-directory container integration
++
++This is a local fork of `actions/runner-container-hooks` at
++`651c52ab5265240edbabb400594e5e05505af57a`. Nothing was pushed upstream or
++deployed by the package author. The deployment owner must complete the real
++Docker/installed-runner canary and fleet rollout.
++
++## Runtime package and installation contract
++
++`../container-hook-bundle.tar.gz` contains:
++
++- `index.js`: self-contained NCC bundle; no production `npm install` needed.
++- `licenses.txt` and `LICENSE`: runtime dependency and upstream notices.
++- `NOTICE`: UC copyright notice for the newly authored Loupe additions.
++- `VERSION.json`: upstream pin, changed-source hashes and bundle SHA256.
++
++Proposed guest installation, executed by the deployment owner after backup:
++
++```sh
++install -d -m 0755 /opt/gem5-resource-hooks
++tar -xzf container-hook-bundle.tar.gz -C /opt/gem5-resource-hooks
++chown -R root:root /opt/gem5-resource-hooks
++chmod 0644 /opt/gem5-resource-hooks/*
++```
++
++Set `ACTIONS_RUNNER_CONTAINER_HOOKS=/opt/gem5-resource-hooks/index.js` in
++the runner supervisor's environment before launching the next ephemeral
++runner. Do not patch workflow files. Confirm the installed runner's Node
++runtime can load this bundle before enabling it.
++
++The hook invokes only this fixed lifecycle helper:
++
++```text
++sudo -n /usr/local/sbin/gem5-resource-view prepare
++  -> {"session":"UUID","generation":"GEN_ID",
++      "merged":"/var/lib/gem5-job-resources/jobs/UUID/merged"}
++sudo -n /usr/local/sbin/gem5-resource-view finish UUID
++  -> mark the session finished; do not unmount or release its lease
++```
++
++The helper owns safe lower selection, mount paths, root operations and pins;
++the hook never supplies a lower path. Normal hook cleanup only marks `finish`.
++The trusted VM controller must wait until Runner.Worker exits, remove **all**
++Docker containers including unlabeled nested consumers, then call helper
++`cleanup-all` to unmount and release leases before removing `_work`.
++A busy cleanup must fail, retaining evidence rather than lazily detaching an
++active view. The helper must
++also support recovery of a prepared session if the runner is cancelled before
++opaque hook state is persisted.
++
++## Behavior
++
++The upstream Docker implementation retains job/service pulls, registry auth,
++network contexts, port mappings, Node/script steps and Docker action handling.
++For job containers, the wrapper allocates a private view before Docker setup,
++binds it at `/opt/gem5-job-resources`, and remaps workflow-requested
++`/gem5-resource-cache` mounts to that same merged source. Other mounts and
++explicit environment settings are preserved. `GEM5_RESOURCE_DIR` defaults to
++the stable container path when not explicitly provided.
++
++The runner's script-step hook also covers Node actions. Before known
++`actions/checkout` entrypoints it removes only its own untracked alias; after
++successful checkout it creates `tests/gem5/resources` as a transient symlink
++to the stable mount. Other steps check the alias idempotently. Tracked content,
++nonempty directories, unexpected symlinks and escaped parent directories are
++never replaced. There is no tracked gem5 source or workflow modification.
++
++Container actions also receive the resource view. Hook teardown removes labeled
++containers and networks, then marks the view finished. It never releases the
++lease: nested unlabeled Docker consumers can retain a bind reference even if an
++unmount succeeds in the original namespace. The trusted controller performs
++final teardown only after removing every container and confirming the Worker
++has exited. If hook Docker teardown fails, even `finish` is not called; the
++controller still owns recovery. Existing `_work` cleanup removes the transient
++alias after final view teardown, without following it into the merged view.
++
++Prepare-failure recovery may invoke fixed helper `cleanup UUID`; the helper
++must refuse actual teardown while Worker/consumers remain. Such failures leave
++the session for controller recovery. Startup cleanup before registration must
++also recover sessions retained across cancellation or reboot.
++
++Upstream reconstructs shell-quoted argument fragments because the runner's
++hook protocol splits the original argument string on spaces. This fork limits
++that reconstruction to protocol fields and `createOptions`; constructed
++Docker argv is passed literally. It also preserves process exit codes and
++empty action arguments, and avoids printing invalid input JSON that can contain
++registry credentials.
++
++## Local validation
++
++TypeScript builds pass for hooklib and Docker. Twenty `node:test` tests cover
++real temporary-git alias behavior and mocked Docker/helper lifecycle, failure
++cleanup, exact argv and exit preservation, mount remapping, and resource-view
++path validation and deferred finish without mount/lease release. These are not
++real Docker or GitHub runner tests.
++
++```sh
++npm ci --ignore-scripts --prefix packages/hooklib
++npm ci --ignore-scripts --prefix packages/docker
++npm run build --prefix packages/hooklib
++npm run build --prefix packages/docker
++npx --prefix packages/docker ncc build packages/docker/lib/index.js \
++  --license licenses.txt -o packages/docker/dist
++node --test packages/docker/tests/gem5-*-test.cjs
++```
++
++Production dependency audit reported no advisories. Upstream dev dependencies
++have advisories; they are not installed on the runner or bundled as runtime
++code. Original upstream Docker end-to-end tests were not run on this Mac.
++
++## Primary implementation sources
++
++- [GitHub container customization](https://docs.github.com/en/actions/how-tos/manage-runners/self-hosted-runners/customize-containers)
++- [Pinned Docker hook](https://github.com/actions/runner-container-hooks/tree/651c52ab5265240edbabb400594e5e05505af57a/packages/docker)
++- [Runner hook protocol](https://github.com/actions/runner/blob/main/src/Runner.Worker/Container/ContainerHooks/HookInput.cs)
++- [Runner invocation and response handling](https://github.com/actions/runner/blob/main/src/Runner.Worker/Container/ContainerHooks/ContainerHookManager.cs)
++
++The installed runner version and unchanged workflow lifecycle remain deployment
++gates. Verify normal/cache-hit/cold-miss paths, repeated checkout, registry and
++artifact actions, service containers, cancellation and cleanup on the canary
++before broad rollout. This package alone does not protect the host master;
++that requires the separately managed read-only QEMU export with no writable
++alias.
++
++## Reproducible package provenance
++
++The final notice update changes comments only. The newly authored
++`resource-view.ts` and three `gem5-*-test.cjs` files carry the UC copyright
++notice and retain their MIT SPDX identifier. `NOTICE` accompanies the runtime
++package; upstream `LICENSE` and bundled dependency `licenses.txt` are retained.
++The build uses Node v24.22.3 and npm 11.6.2, plus the pinned upstream lockfiles.
++`VERSION.json` records source hashes, build commands, bundle digest and the
++clean reconstruction check. `container-hooks.patch` includes every source,
++test and operator-note change, including newly authored files. Applying that
++patch to the pinned upstream tree reconstructs the maintained source.
+diff --git a/NOTICE b/NOTICE
+new file mode 100644
+index 0000000..758b04c
+--- /dev/null
++++ b/NOTICE
+@@ -0,0 +1,6 @@
++Loupe resource-cache additions
++
++Copyright (c) 2026 The Regents of The University of California
++
++These additions retain the upstream MIT license.
++The upstream GitHub Actions notices remain in LICENSE and licenses.txt.
+diff --git a/packages/docker/src/resource-view.ts b/packages/docker/src/resource-view.ts
+new file mode 100644
+index 0000000..9fff190
+--- /dev/null
++++ b/packages/docker/src/resource-view.ts
+@@ -0,0 +1,173 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The Regents of The University of California
++import { execFileSync } from 'child_process'
++import { ContainerInfo, PrepareJobArgs, RunScriptStepArgs } from 'hooklib/lib'
++import { runDockerCommand } from './utils'
++
++export interface ResourceView {
++  session: string
++  generation: string
++  merged: string
++  workspace?: string
++}
++
++const helper = '/usr/local/sbin/gem5-resource-view'
++export const containerResourceDirectory = '/opt/gem5-job-resources'
++
++export function validateResourceView(value: ResourceView): ResourceView {
++  if (
++    !value ||
++    typeof value.session !== 'string' ||
++    !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(value.session) ||
++    typeof value.generation !== 'string' ||
++    !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(value.generation) ||
++    value.merged !== `/var/lib/gem5-job-resources/jobs/${value.session}/merged`
++  ) {
++    throw new Error('Invalid resource-view helper response')
++  }
++  return value
++}
++
++export function prepareResourceView(
++  args: PrepareJobArgs
++): ResourceView | undefined {
++  if (!args.container?.image) return undefined
++  const output = execFileSync('sudo', ['-n', helper, 'prepare'], {
++    encoding: 'utf8',
++    timeout: 120000,
++    maxBuffer: 1048576,
++    stdio: ['ignore', 'pipe', 'pipe']
++  })
++  const view = validateResourceView(JSON.parse(output))
++  view.workspace = args.container.workingDirectory
++  try {
++    applyResourceMounts(args.container, view)
++  } catch (error) {
++    cleanupResourceView(view)
++    throw error
++  }
++  return view
++}
++
++export function cleanupResourceView(view?: ResourceView): void {
++  resourceViewAction('cleanup', view)
++}
++
++export function finishResourceView(view?: ResourceView): void {
++  resourceViewAction('finish', view)
++}
++
++function resourceViewAction(
++  action: 'cleanup' | 'finish',
++  view?: ResourceView
++): void {
++  if (!view) return
++  validateResourceView(view)
++  execFileSync('sudo', ['-n', helper, action, view.session], {
++    timeout: 120000,
++    maxBuffer: 1048576,
++    stdio: ['ignore', 'pipe', 'pipe']
++  })
++}
++
++export function applyResourceMounts(
++  args: ContainerInfo,
++  view: ResourceView
++): void {
++  validateResourceView(view)
++  for (const key of ['userMountVolumes', 'systemMountVolumes'] as const) {
++    args[key] = (args[key] || []).map(mount => {
++      if (mount.targetVolumePath === containerResourceDirectory) {
++        throw new Error('Workflow uses the reserved resource-view mount path')
++      }
++      if (mount.targetVolumePath === '/gem5-resource-cache') {
++        return { ...mount, sourceVolumePath: view.merged, readOnly: false }
++      }
++      return mount
++    })
++  }
++  args.userMountVolumes!.push({
++    sourceVolumePath: view.merged,
++    targetVolumePath: containerResourceDirectory,
++    readOnly: false
++  })
++  args.environmentVariables = { ...args.environmentVariables }
++  if (!args.environmentVariables.GEM5_RESOURCE_DIR) {
++    args.environmentVariables.GEM5_RESOURCE_DIR = containerResourceDirectory
++  }
++}
++
++// Positional arguments keep workspace/cache paths out of shell interpolation.
++// Only the known alias or an empty untracked directory can be replaced.
++export const aliasScript = `
++mode=$1
++workspace=$2
++cache=$3
++target="$workspace/tests/gem5/resources"
++if [ -d "$workspace" ] && [ -d "$workspace/tests/gem5" ]; then
++  physical_workspace=$(cd -- "$workspace" && pwd -P)
++  physical_parent=$(cd -- "$workspace/tests/gem5" && pwd -P)
++  if [ "$physical_parent" != "$physical_workspace/tests/gem5" ]; then
++    echo 'Resource cache parent escapes checkout; refusing to modify it' >&2
++    exit 1
++  fi
++fi
++if [ "$mode" = remove ]; then
++  if [ -L "$target" ] && [ "$(readlink "$target")" = "$cache" ]; then
++    if [ ! -e "$workspace/.git" ] || [ -z "$(git -c safe.directory="$workspace" -C "$workspace" ls-files -- tests/gem5/resources)" ]; then
++      rm -- "$target"
++    fi
++  fi
++  exit 0
++fi
++if [ ! -e "$workspace/.git" ] || [ ! -d "$workspace/tests/gem5" ]; then
++  exit 0
++fi
++tracked=$(git -c safe.directory="$workspace" -C "$workspace" ls-files -- tests/gem5/resources)
++if [ -n "$tracked" ]; then
++  echo 'Resource cache path contains tracked files; refusing to replace it' >&2
++  exit 1
++fi
++if [ -L "$target" ]; then
++  if [ "$(readlink "$target")" = "$cache" ]; then exit 0; fi
++  echo 'Unexpected resource cache symlink; refusing to replace it' >&2
++  exit 1
++fi
++if [ -e "$target" ]; then
++  if [ ! -d "$target" ] || ! rmdir -- "$target"; then
++    echo 'Unexpected nonempty resource cache path; refusing to replace it' >&2
++    exit 1
++  fi
++fi
++ln -s -- "$cache" "$target"
++`
++
++export function isCheckoutStep(
++  args: Pick<RunScriptStepArgs, 'entryPointArgs'>
++): boolean {
++  // Runner.Worker space-splits the original argument string for the protocol.
++  return args.entryPointArgs.some(arg =>
++    /\/_actions\/actions\/checkout\/[^/]+\/dist\/index\.js["']?$/.test(arg)
++  )
++}
++
++export async function resourceAlias(
++  state,
++  mode: 'ensure' | 'remove'
++): Promise<void> {
++  const view: ResourceView | undefined = state?.resourceView
++  if (!view || !state.container || !view.workspace) return
++  validateResourceView(view)
++  await runDockerCommand([
++    'exec',
++    state.container,
++    'sh',
++    '-eu',
++    '-c',
++    aliasScript,
++    'resource-alias',
++    mode,
++    view.workspace,
++    containerResourceDirectory
++  ])
++}
+diff --git a/packages/docker/tests/gem5-docker-argv-test.cjs b/packages/docker/tests/gem5-docker-argv-test.cjs
+new file mode 100644
+index 0000000..d69c63e
+--- /dev/null
++++ b/packages/docker/tests/gem5-docker-argv-test.cjs
+@@ -0,0 +1,63 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The Regents of The University of California
++const { it, afterEach } = require('node:test')
++const assert = require('node:assert/strict')
++const actionExec = require('@actions/exec')
++const utils = require('../lib/utils.js')
++const containers = require('../lib/dockerCommands/container.js')
++const original = actionExec.getExecOutput
++afterEach(() => {
++  actionExec.getExecOutput = original
++})
++
++it('preserves separately constructed Docker argv, including quotes and spaces', async () => {
++  let received
++  actionExec.getExecOutput = async (_command, args) => {
++    received = args
++    return { exitCode: 0, stdout: 'ok', stderr: '' }
++  }
++  const args = [
++    'exec',
++    '--workdir=/a b',
++    'id',
++    'sh',
++    '-c',
++    'printf "%s" "$VALUE"'
++  ]
++  await utils.runDockerCommand(args)
++  assert.deepEqual(received, args)
++})
++
++it('preserves the failing process exit code without exposing stderr in its message', async () => {
++  actionExec.getExecOutput = async () => ({
++    exitCode: 17,
++    stdout: '',
++    stderr: 'private detail'
++  })
++  await assert.rejects(
++    utils.runDockerCommand(['exec', 'id', 'false']),
++    error =>
++      error instanceof utils.DockerCommandError &&
++      error.exitCode === 17 &&
++      !error.message.includes('private detail')
++  )
++})
++
++it('reconstructs runner protocol quoting and preserves an empty container-action argument', async () => {
++  process.env.RUNNER_NAME = 'test-runner'
++  let received
++  actionExec.getExecOutput = async (_command, args) => {
++    received = args
++    return { exitCode: 0, stdout: '', stderr: '' }
++  }
++  await containers.containerRun(
++    {
++      image: 'example',
++      workingDirectory: '/work',
++      entryPointArgs: ["'hello", "world'", "''"],
++      systemMountVolumes: []
++    },
++    'test'
++  )
++  assert.deepEqual(received.slice(-3), ['example', 'hello world', ''])
++})
+diff --git a/packages/docker/tests/gem5-lifecycle-test.cjs b/packages/docker/tests/gem5-lifecycle-test.cjs
+new file mode 100644
+index 0000000..f618bb4
+--- /dev/null
++++ b/packages/docker/tests/gem5-lifecycle-test.cjs
+@@ -0,0 +1,200 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The Regents of The University of California
++const { it, beforeEach, afterEach } = require('node:test')
++const assert = require('node:assert/strict')
++const fs = require('node:fs')
++const os = require('node:os')
++const path = require('node:path')
++const cp = require('node:child_process')
++const utils = require('../lib/utils.js')
++const { prepareJob } = require('../lib/hooks/prepare-job.js')
++const { cleanupJob } = require('../lib/hooks/cleanup-job.js')
++const { runScriptStep } = require('../lib/hooks/run-script-step.js')
++const originalExec = cp.execFileSync
++const originalDocker = utils.runDockerCommand
++const session = '12345678-1234-1234-1234-123456789abc'
++const view = {
++  session,
++  generation: 'gen-001',
++  merged: `/var/lib/gem5-job-resources/jobs/${session}/merged`
++}
++let calls, active, root, failPull, args
++beforeEach(() => {
++  calls = []
++  active = []
++  failPull = false
++  root = fs.mkdtempSync(path.join(os.tmpdir(), 'gem5-hook-lifecycle-'))
++  process.env.RUNNER_NAME = 'test-runner'
++  process.env.GITHUB_WORKSPACE = '/home/runner/_work/gem5/gem5'
++  delete process.env.ACTIONS_RUNNER_NETWORK_DRIVER
++  args = {
++    container: {
++      image: 'example:tag',
++      workingDirectory: '/__w/gem5/gem5',
++      environmentVariables: { KEEP: 'yes' },
++      systemMountVolumes: [],
++      userMountVolumes: [
++        {
++          sourceVolumePath: '/gem5-resource-cache',
++          targetVolumePath: '/gem5-resource-cache',
++          readOnly: false
++        }
++      ]
++    },
++    services: [
++      { image: 'redis:tag', contextName: 'redis', systemMountVolumes: [] }
++    ]
++  }
++  cp.execFileSync = (command, commandArgs) => {
++    calls.push({ kind: 'helper', command, args: commandArgs })
++    assert.equal(command, 'sudo')
++    return commandArgs[2] === 'prepare' ? JSON.stringify(view) : ''
++  }
++  utils.runDockerCommand = async command => {
++    calls.push({ kind: 'docker', args: command })
++    if (command[0] === 'ps') return active.join('\n')
++    if (command[0] === 'rm') {
++      active = []
++      return ''
++    }
++    if (command[0] === 'pull' && failPull)
++      throw new utils.DockerCommandError(22, 'failed')
++    if (command[0] === 'create') {
++      const id = `container-${active.length}`
++      active.push(id)
++      return id
++    }
++    if (command[0] === 'inspect') return ''
++    if (command[0] === 'port') return ''
++    if (command[0] === 'exec' && command.includes('fail17'))
++      throw new utils.DockerCommandError(17, '')
++    return ''
++  }
++})
++afterEach(() => {
++  cp.execFileSync = originalExec
++  utils.runDockerCommand = originalDocker
++  fs.rmSync(root, { recursive: true, force: true })
++})
++function responsePath() {
++  const p = path.join(root, 'response.json')
++  fs.writeFileSync(p, '')
++  return p
++}
++it('prepares resource view before Docker and propagates opaque state and service contexts', async () => {
++  const p = responsePath()
++  await prepareJob(args, p)
++  const reply = JSON.parse(fs.readFileSync(p, 'utf8'))
++  assert.equal(calls[0].args[2], 'prepare')
++  assert.equal(reply.state.resourceView.session, session)
++  assert.equal(reply.state.resourceView.workspace, '/__w/gem5/gem5')
++  assert.equal(reply.context.services[0].contextName, 'redis')
++  const create = calls.find(
++    c => c.kind === 'docker' && c.args[0] === 'create'
++  ).args
++  assert(create.includes(`-v=${view.merged}:/gem5-resource-cache`))
++  assert(create.includes(`-v=${view.merged}:/opt/gem5-job-resources`))
++  assert.equal(args.container.environmentVariables.KEEP, 'yes')
++  assert.equal(
++    args.container.environmentVariables.GEM5_RESOURCE_DIR,
++    '/opt/gem5-job-resources'
++  )
++  await cleanupJob(reply.state)
++  const last = calls[calls.length - 1]
++  assert.deepEqual(last.args, [
++    '-n',
++    '/usr/local/sbin/gem5-resource-view',
++    'finish',
++    session
++  ])
++  assert.deepEqual(active, [])
++  assert.equal(
++    calls.filter(c => c.kind === 'helper' && c.args[2] === 'cleanup').length,
++    0
++  )
++})
++it('marks finish without releasing the mount or lease retained by a nested consumer', async () => {
++  let mountActive = true
++  let leaseActive = true
++  let finished = false
++  cp.execFileSync = (_command, commandArgs) => {
++    if (commandArgs[2] === 'cleanup') {
++      mountActive = false
++      leaseActive = false
++    }
++    if (commandArgs[2] === 'finish') finished = true
++    return ''
++  }
++  // The parent runner's labeled containers are already gone; an unlabelled
++  // Docker consumer may still retain its bind mount. Only the trusted VM
++  // controller can establish that every consumer and Worker has exited.
++  await cleanupJob({ resourceView: view })
++  assert.equal(finished, true)
++  assert.equal(mountActive, true)
++  assert.equal(leaseActive, true)
++})
++it('does not fall back to release when marking finish fails', async () => {
++  const helperActions = []
++  cp.execFileSync = (_command, commandArgs) => {
++    helperActions.push(commandArgs[2])
++    throw new Error('fixture finish failure')
++  }
++  await assert.rejects(cleanupJob({ resourceView: view }))
++  assert.deepEqual(helperActions, ['finish'])
++})
++it('cleans a prepared view after container setup fails', async () => {
++  failPull = true
++  await assert.rejects(prepareJob(args, responsePath()))
++  assert.deepEqual(calls[calls.length - 1].args, [
++    '-n',
++    '/usr/local/sbin/gem5-resource-view',
++    'cleanup',
++    session
++  ])
++})
++it('does not discard a view if stopping/removing containers fails', async () => {
++  utils.runDockerCommand = async () => {
++    throw new Error('container removal failed')
++  }
++  await assert.rejects(cleanupJob({ resourceView: view }))
++  assert.equal(calls.filter(c => c.kind === 'helper').length, 0)
++})
++it('removes checkout alias before Node action and restores after success', async () => {
++  const state = {
++    container: 'id',
++    resourceView: { ...view, workspace: '/__w/gem5/gem5' }
++  }
++  await runScriptStep(
++    {
++      entryPoint: '/__e/node24/bin/node',
++      entryPointArgs: ['"/__w/_actions/actions/checkout/v7/dist/index.js"'],
++      workingDirectory: '/__w/gem5/gem5'
++    },
++    state
++  )
++  const execs = calls.filter(c => c.kind === 'docker').map(c => c.args)
++  assert.equal(execs[0].at(-3), 'remove')
++  assert.equal(
++    execs[1].at(-1),
++    '/__w/_actions/actions/checkout/v7/dist/index.js'
++  )
++  assert.equal(execs[2].at(-3), 'ensure')
++})
++it('preserves failed script exit and does not mask it with post-step setup', async () => {
++  const state = {
++    container: 'id',
++    resourceView: { ...view, workspace: '/__w/gem5/gem5' }
++  }
++  await assert.rejects(
++    runScriptStep(
++      {
++        entryPoint: 'fail17',
++        entryPointArgs: [],
++        workingDirectory: '/__w/gem5/gem5'
++      },
++      state
++    ),
++    e => e.exitCode === 17
++  )
++  assert.equal(calls.filter(c => c.kind === 'docker').length, 2)
++})
+diff --git a/packages/docker/tests/gem5-resource-view-test.cjs b/packages/docker/tests/gem5-resource-view-test.cjs
+new file mode 100644
+index 0000000..8915a4f
+--- /dev/null
++++ b/packages/docker/tests/gem5-resource-view-test.cjs
+@@ -0,0 +1,168 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The Regents of The University of California
++const fs = require('node:fs')
++const os = require('node:os')
++const path = require('node:path')
++const { execFileSync } = require('node:child_process')
++const { describe, it, beforeEach, afterEach } = require('node:test')
++const assert = require('node:assert/strict')
++const {
++  aliasScript,
++  applyResourceMounts,
++  isCheckoutStep,
++  validateResourceView
++} = require('../lib/resource-view.js')
++
++const session = '12345678-1234-1234-1234-123456789abc'
++const view = {
++  session,
++  generation: 'generation-001',
++  merged: `/var/lib/gem5-job-resources/jobs/${session}/merged`
++}
++
++describe('resource view boundary', () => {
++  it('rejects a helper path outside the session directory', () => {
++    assert.throws(() => validateResourceView({ ...view, merged: '/etc' }))
++    assert.deepEqual(validateResourceView(view), view)
++  })
++
++  it('remaps the existing shared mount and preserves unrelated mounts/env', () => {
++    const args = {
++      image: 'example',
++      environmentVariables: {
++        GEM5_RESOURCE_DIR: '/gem5-resource-cache',
++        KEEP: 'yes'
++      },
++      userMountVolumes: [
++        {
++          sourceVolumePath: '/gem5-resource-cache',
++          targetVolumePath: '/gem5-resource-cache',
++          readOnly: false
++        },
++        {
++          sourceVolumePath: '/other',
++          targetVolumePath: '/other',
++          readOnly: true
++        }
++      ]
++    }
++    applyResourceMounts(args, view)
++    assert.deepEqual(args.userMountVolumes, [
++      {
++        sourceVolumePath: view.merged,
++        targetVolumePath: '/gem5-resource-cache',
++        readOnly: false
++      },
++      {
++        sourceVolumePath: '/other',
++        targetVolumePath: '/other',
++        readOnly: true
++      },
++      {
++        sourceVolumePath: view.merged,
++        targetVolumePath: '/opt/gem5-job-resources',
++        readOnly: false
++      }
++    ])
++    assert.deepEqual(args.environmentVariables, {
++      GEM5_RESOURCE_DIR: '/gem5-resource-cache',
++      KEEP: 'yes'
++    })
++  })
++
++  it('recognizes only the checkout action entry point', () => {
++    assert.equal(
++      isCheckoutStep({
++        entryPointArgs: ['"/__w/_actions/actions/checkout/v7/dist/index.js"']
++      }),
++      true
++    )
++    assert.equal(
++      isCheckoutStep({ entryPointArgs: ['/__w/_temp/checkout-script.sh'] }),
++      false
++    )
++  })
++})
++
++describe('untracked checkout cache alias', () => {
++  let root
++  let workspace
++  let target
++  let cache
++  beforeEach(() => {
++    root = fs.mkdtempSync(path.join(os.tmpdir(), 'gem5-hook-'))
++    workspace = path.join(root, 'checkout with space')
++    cache = path.join(root, 'cache')
++    fs.mkdirSync(path.join(workspace, 'tests/gem5'), { recursive: true })
++    fs.mkdirSync(cache)
++    execFileSync('git', ['init', '-q', workspace])
++    target = path.join(workspace, 'tests/gem5/resources')
++  })
++  afterEach(() => fs.rmSync(root, { recursive: true, force: true }))
++  function alias(mode) {
++    return execFileSync('sh', [
++      '-eu',
++      '-c',
++      aliasScript,
++      'resource-alias',
++      mode,
++      workspace,
++      cache
++    ])
++  }
++  it('creates, idempotently checks and removes only its alias', () => {
++    alias('ensure')
++    assert.equal(fs.readlinkSync(target), cache)
++    alias('ensure')
++    alias('remove')
++    assert.equal(fs.existsSync(target), false)
++  })
++  it('refuses a populated directory and leaves data intact', () => {
++    fs.mkdirSync(target)
++    fs.writeFileSync(path.join(target, 'unrelated'), 'keep')
++    assert.throws(() => alias('ensure'))
++    assert.equal(
++      fs.readFileSync(path.join(target, 'unrelated'), 'utf8'),
++      'keep'
++    )
++  })
++  it('refuses tracked files even when the resource directory is empty on disk', () => {
++    fs.mkdirSync(target)
++    const file = path.join(target, 'tracked')
++    fs.writeFileSync(file, 'keep')
++    execFileSync('git', [
++      '-C',
++      workspace,
++      'add',
++      'tests/gem5/resources/tracked'
++    ])
++    fs.unlinkSync(file)
++    assert.throws(() => alias('ensure'))
++  })
++  it("does not replace or remove somebody else's symlink", () => {
++    fs.symlinkSync('/unexpected', target)
++    assert.throws(() => alias('ensure'))
++    alias('remove')
++    assert.equal(fs.readlinkSync(target), '/unexpected')
++  })
++  it('survives checkout cleanup by removing then rebuilding its alias', () => {
++    alias('ensure')
++    alias('remove')
++    execFileSync('git', ['-C', workspace, 'clean', '-ffdx'])
++    fs.mkdirSync(path.join(workspace, 'tests/gem5'), { recursive: true })
++    alias('ensure')
++    assert.equal(fs.readlinkSync(target), cache)
++  })
++  it('does not remove a tracked symlink even if it points to the cache', () => {
++    fs.symlinkSync(cache, target)
++    execFileSync('git', ['-C', workspace, 'add', 'tests/gem5/resources'])
++    alias('remove')
++    assert.equal(fs.readlinkSync(target), cache)
++  })
++  it('rejects a resource parent symlink escaping the checkout', () => {
++    fs.rmSync(path.join(workspace, 'tests/gem5'), { recursive: true })
++    fs.symlinkSync(cache, path.join(workspace, 'tests/gem5'))
++    assert.throws(() => alias('ensure'))
++    assert.equal(fs.existsSync(path.join(cache, 'resources')), false)
++  })
++})

@@ -1,0 +1,50 @@
+{
+  "upstream_repository": "https://github.com/actions/runner-container-hooks",
+  "upstream_commit": "651c52ab5265240edbabb400594e5e05505af57a",
+  "source_sha256": {
+    "LOUPE.md": "b4cbf35bb23ccdf6c6aab3ee461f90bf9b9e88a8d69b260d4a1aaf48ab897c99",
+    "NOTICE": "1a6ebeaf542fe758541f456f9303367350dc2d0c2860432397df07f0d50794bd",
+    "packages/docker/src/dockerCommands/container.ts": "1b66ee39b59526ddf5a7d483c440e5af9f39462e8fda93c8c769aecb9dc70aae",
+    "packages/docker/src/hooks/cleanup-job.ts": "2579d10903c726109e4e58d6097333eb3be55443779131bbf7206d5c3ff09c12",
+    "packages/docker/src/hooks/prepare-job.ts": "ec4adbf4c9eaf29a6509e5ed605f401ad159806f073c8c5238efb6269090bdac",
+    "packages/docker/src/hooks/run-container-step.ts": "9a84507ef6560816eef9ba9b4125e35638b721d3252c0219e153ca2225c9bcea",
+    "packages/docker/src/hooks/run-script-step.ts": "20d5a9ea301f5e4dba8f409339d2a5f93c975f102134a23a4889e5b52a0429e7",
+    "packages/docker/src/index.ts": "0786f3c4dee201548d35bccfa20c0d7e6aee0d40ff503798086ce44d2497566d",
+    "packages/docker/src/resource-view.ts": "8599d2645a5436f7e375bd670b949e89e65521e905ff15734cf1cf7393f2bf46",
+    "packages/docker/src/utils.ts": "d635233d1da74b16343aefc9382ce09b2da034820675e5c1e94a45500448e700",
+    "packages/docker/tests/gem5-docker-argv-test.cjs": "c3a62f3e6436ec84ad1f63fa224423f99ee4f8f3a41c9182ba72647ef9ab684e",
+    "packages/docker/tests/gem5-lifecycle-test.cjs": "2c30af003cd48f183b4a5f4a6b582390fa514626ebe79d953b5e539be728ad17",
+    "packages/docker/tests/gem5-resource-view-test.cjs": "36ec5ec56b934c93ca58654feab1bbb4bb7433584bc502b3d7d90c32f58d3e4e",
+    "packages/hooklib/src/utils.ts": "04f73eea5d5fa7b41a4a59a05060d76f9d3d1154360e31ceb6e29b1b33ca528c"
+  },
+  "bundle_sha256": "49c51630d30d9ee540c589b81b60877c56d3cf7ff95e6a7d876c67a7d9e724cf",
+  "entry_point": "index.js",
+  "helper_contract": {
+    "path": "/usr/local/sbin/gem5-resource-view",
+    "prepare": "sudo -n helper prepare returns session/generation/merged JSON",
+    "normal_cleanup": "sudo -n helper finish UUID marks finished without unmount/release",
+    "prepare_failure": "sudo -n helper cleanup UUID must refuse while Worker or consumers remain",
+    "controller_cleanup": "after Worker exits and ALL containers are removed, helper cleanup-all unmounts/releases"
+  },
+  "validation": "TypeScript build; 20 node:test tests; mocked Docker only; no real runner test by package author",
+  "notice_sha256": "1a6ebeaf542fe758541f456f9303367350dc2d0c2860432397df07f0d50794bd",
+  "source_patch_sha256": "04db5171bb13756ce0d74775af90131f910e11786bf2daaaf1013433d2b42b03",
+  "build": {
+    "node": "v24.22.3",
+    "npm": "11.6.2",
+    "ncc": "0.45.0",
+    "commands": [
+      "npm ci --ignore-scripts --prefix packages/hooklib",
+      "npm ci --ignore-scripts --prefix packages/docker",
+      "npm run build --prefix packages/hooklib",
+      "npm run build --prefix packages/docker",
+      "npx --prefix packages/docker ncc build packages/docker/lib/index.js --license licenses.txt -o packages/docker/dist"
+    ]
+  },
+  "notice_update": "Copyright headers and NOTICE only; previous and rebuilt bundle AST printer outputs match with comments removed.",
+  "reproducibility": {
+    "clean_upstream_patch_lockfile_build": true,
+    "bundle_and_licenses_byte_identical": true,
+    "report_sha256": "abe84ee53b9847bc5b3bee2b29d6d5294df3bfe9318cb358d58199b274f93a79"
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "hook_files": {
+    "LICENSE": "d4a1b905105337a6facc2d0b35b2ad725172a4f70775cfecfbdf26b4674616e7",
+    "NOTICE": "1a6ebeaf542fe758541f456f9303367350dc2d0c2860432397df07f0d50794bd",
+    "VERSION.json": "a48fc0967a9ec8f5d0320c599701d1e2db4616a8a8bb05db585369639f45dc87",
+    "index.js": "49c51630d30d9ee540c589b81b60877c56d3cf7ff95e6a7d876c67a7d9e724cf",
+    "licenses.txt": "5198631f1d2b1ada41141dfe943e6c40990a937f088ea704e6ffeb579e356686"
+  },
+  "host_root": "/runners/loupe-resource-cache",
+  "protected_store": "/runners/gem5-protected-resources",
+  "sources": {
+    "LICENSE": "bafc693ac009ddd37e3a96da715eaab7b97891cbf4f800a4a9d93394dfde989c",
+    "action-run.sh": "5b04779e5a24f62b37f3c60fa526901cb1862df79813677ee8b58b0a0f493935",
+    "container-hook-bundle.tar.gz": "0a485eb3f8a6f64907002900cfc4d86a6fbfb4072a93b9ca343c9219764d78ed",
+    "gem5_resource_view.py": "8deb5087c02d63903f720a84faa0b074c177f8df2af168147ba9cc26f38c2f12",
+    "host_guest.py": "4cd50cb8463d02a0aef493aba315c8332b4263bc129bcbd8a6682cfee57969bd",
+    "host_maintenance.py": "66cab8218ce3d040edaf4b7a045e0f1f47ee4f6b9c45ed34b3757b35c54655e6",
+    "install_guest.py": "2f87701c26e12fbd67e63f5a11a30c5064d644c02fd1072d6bdb3fe16f3984e0",
+    "lease_service.py": "57eb03391637e99f73894a1105fcb20bd88a9fc8424cbe3b5630d4c445c1eb85",
+    "pinned-resources.json": "0411584c8c917b9d8f84e701ce2206b1b50a1d999b7f26f25fcd648e2d3eaa0e",
+    "publish_resources.py": "ab5346b83cc08c0acf2e29a9089d511101cc5d100f557787ebe172ebdcf75a31",
+    "rollback_guest.py": "b4bc2e4600bb4227104aa64f7ee39dd73ed6083e84a4755737999eb8c5e721c9",
+    "runner-cleanup.py": "87704925ff97bfe2df349a06278ea244627915c5c074a02c10d8cdc290d5811b"
+  },
+  "version": "2026-12-03.2"
+}
