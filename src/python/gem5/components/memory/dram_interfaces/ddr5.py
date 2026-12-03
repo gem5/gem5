@@ -212,6 +212,105 @@ class DDR5_4400_4x8(DRAMInterface):
     VDD = "1.1V"
 
 
+class DDR5_4800_4x8(DDR5_4400_4x8):
+    """
+    DDR5-4800 in a 4x8 configuration, with timings based
+    on JEDEC JESD79-5C.01 (speed bin DDR5-4800AN, Tables 285 and 331) and the
+    Micron DDR5 core data sheet (Table 361). Maximum bandwidth of DDR5_4800_4x8
+    (4800 MT/s) can be 19.2GB/s.
+    """
+
+    # For 4800 MT/s
+    # Source: JESD79-5C.01 Table 285: DDR5-4800
+    tCK = "0.416ns"
+
+    # 16 beats across an x32 interface translates to 8 clocks @ 2400 MHz
+    # Source: JESD79-5C.01 Table 331: tCCD_S 8 nCK
+    tBURST = "3.328ns"
+
+    # DDR5-4800AN 34-34-34
+    # Source: JESD79-5C.01 Table 285: 4800AN 34-34-34
+    tRCD = "14.166ns"
+    # CL = 34 nCK at this tCK (tAA(min) rounds up to CL nCK)
+    tCL = "14.144ns"
+    # Source: JESD79-5C.01 Table 285: CWL = CL-2
+    # CWL = CL - 2 = 32 nCK
+    tCWL = "13.312ns"
+    # Source: JESD79-5C.01 Table 285: 4800AN 34-34-34
+    tRP = "14.166ns"
+
+    # RRD_S (different bank group) : 8nCK
+    # Source: JESD79-5C.01 Table 331: tRRD_S 8 nCK
+    tRRD = "3.328ns"
+
+    # tFAW for 1KiB page is MAX(32 CK, 13.333ns)
+    # Source: JESD79-5C.01 Table 331: tFAW 1 KB
+    tXAW = "13.333ns"
+
+    # tCCD_L_RTW = tCCD_S_RTW = 6 tCK (see DDR5_4400_4x8)
+    # Source: JESD79-5C.01 Table 331 note 5, Table 37: 6 nCK
+    tRTW = "2.496ns"
+
+    # 2nCK
+    # Source: JESD79-5C.01 Table 331: 2 nCK
+    tPPD = "0.832ns"
+
+    # self refresh exit to commands needing a locked DLL: tDLLK(min)
+    # = 1536 nCK
+    # Source: JESD79-5C.01 Table 56, Table 28
+    tXSDLL = "638.976ns"
+
+
+class DDR5_5600_4x8(DDR5_4400_4x8):
+    """
+    DDR5-5600 in a 4x8 configuration, with timings based
+    on JEDEC JESD79-5C.01 (speed bin DDR5-5600AN, Tables 38, 287 and 332).
+    Maximum bandwidth of DDR5_5600_4x8 (5600 MT/s) can be 22.4GB/s.
+    """
+
+    # For 5600 MT/s
+    # Source: JESD79-5C.01 Table 287: DDR5-5600
+    tCK = "0.357ns"
+
+    # 16 beats across an x32 interface translates to 8 clocks @ 2800 MHz
+    # Source: JESD79-5C.01 Table 332: tCCD_S 8 nCK
+    tBURST = "2.856ns"
+
+    # DDR5-5600AN 40-40-40 (Table 287)
+    tRCD = "14.285ns"
+    # CL = 40 nCK at this tCK (tAA(min) rounds up to CL nCK)
+    tCL = "14.28ns"
+    # Source: JESD79-5C.01 Table 287: CWL = CL-2
+    # CWL = CL - 2 = 38 nCK
+    tCWL = "13.566ns"
+    # Source: JESD79-5C.01 Table 287: 5600AN 40-40-40
+    tRP = "14.285ns"
+
+    # RRD_S (different bank group) : 8nCK
+    # Source: JESD79-5C.01 Table 332: tRRD_S 8 nCK
+    tRRD = "2.856ns"
+
+    # RRD_L (same bank group) is MAX(8nCK, 5ns) for 1KiB page (Table 332)
+    tRRD_L = "5ns"
+
+    # tFAW for 1KiB page is MAX(32 CK, 11.428ns) (Table 332)
+    tXAW = "11.428ns"
+
+    # tCCD_L_RTW = tCCD_S_RTW: JESD79-5C.01 Table 38 (Notes 2, 4) requires
+    # tWPRE >= 3 tCK and tRPST = 1.5 tCK for 5600-6400 MT/s. With MR40 Read
+    # DQS offset = 0: (CL - CWL) + 2 - 0 + (1.5 - 0.5) + 3 = 8 tCK
+    # = 8 * 0.357 = 2.856ns
+    tRTW = "2.856ns"
+
+    # 2nCK (Table 332)
+    tPPD = "0.714ns"
+
+    # self refresh exit to commands needing a locked DLL: tDLLK(min)
+    # = 1792 nCK
+    # Source: JESD79-5C.01 Table 56, Table 28
+    tXSDLL = "639.744ns"
+
+
 # Maximum bandwidth of DDR5_6400_4x8 (6400 MT/s) can be 25.6GB/s
 class DDR5_6400_4x8(DDR5_4400_4x8):
     # For 6400 MT/s
@@ -257,6 +356,60 @@ class DDR5_6400_4x8(DDR5_4400_4x8):
     # = 2048 nCK
     # Source: JESD79-5C.01 Table 56, Table 28
     tXSDLL = "638.976ns"
+
+
+class DDR5_7200_4x8(DDR5_4400_4x8):
+    """
+    DDR5-7200 in a 4x8 configuration, with timings based
+    on JEDEC JESD79-5C.01 (speed bin DDR5-7200AN, Tables 38, 291 and 333).
+    Maximum bandwidth of DDR5_7200_4x8 (7200 MT/s) can be 28.8GB/s.
+    """
+
+    # For 7200 MT/s
+    # Source: JESD79-5C.01 Table 291: DDR5-7200
+    tCK = "0.277ns"
+
+    # 16 beats across an x32 interface translates to 8 clocks @ 3600 MHz
+    # Source: JESD79-5C.01 Table 333: tCCD_S 8 nCK
+    tBURST = "2.216ns"
+
+    # DDR5-7200AN 52-52-52 (Table 291)
+    tRCD = "14.444ns"
+    # CL = 52 nCK at this tCK (tAA(min) rounds up to CL nCK)
+    tCL = "14.404ns"
+    # Source: JESD79-5C.01 Table 291: CWL = CL-2
+    # CWL = CL - 2 = 50 nCK
+    tCWL = "13.85ns"
+    # Source: JESD79-5C.01 Table 291: 7200AN 52-52-52
+    tRP = "14.444ns"
+
+    # RRD_S (different bank group) : 8nCK
+    # Source: JESD79-5C.01 Table 333: tRRD_S 8 nCK
+    tRRD = "2.216ns"
+
+    # RRD_L (same bank group) is max(8nCK, 4.444ns) for 1KiB page (Table 333)
+    tRRD_L = "4.444ns"
+
+    # tFAW for 1KiB page is Max(32nCK, 8.888ns) (Table 333)
+    tXAW = "8.888ns"
+
+    # tCCD_S_WTR = CWL + WBL/2 + Max(4nCK, 2.222ns) (Table 333).
+    # gem5 adds tCWL and tBURST itself.
+    tWTR = "2.222ns"
+
+    # tCCD_L_RTW = tCCD_S_RTW: JESD79-5C.01 Table 38 (Notes 2, 4) requires
+    # tWPRE = 4 tCK and tRPST = 1.5 tCK for 6800-7200 MT/s. With MR40 Read
+    # DQS offset = 0: (CL - CWL) + 2 - 0 + (1.5 - 0.5) + 4 = 9 tCK
+    # = 9 * 0.277 = 2.493ns
+    tRTW = "2.493ns"
+
+    # 2nCK: Table 333 gives 2 nCK for 6800 and 7200 MT/s, 4 nCK from 7600
+    tPPD = "0.554ns"
+
+    # self refresh exit to commands needing a locked DLL: tDLLK(min)
+    # = 2304 nCK
+    # Source: JESD79-5C.01 Table 56, Table 28
+    tXSDLL = "638.208ns"
 
 
 # Maximum bandwidth of DDR5_8400_4x8 (8400 MT/s) can be 33.6GB/s
