@@ -852,34 +852,38 @@ BaseRemoteGDB::processCommands(GDBSignal sig)
 
     for (;;) {
         try {
-            recv(data);
-            if (data.size() == 1)
-                throw BadClient();
-            cmd_ctx.cmdByte = data[0];
-            cmd_ctx.data = data.data() + 1;
-            // One for sentinel, one for cmdByte.
-            cmd_ctx.len = data.size() - 2;
+            try {
+                recv(data);
+                if (data.size() == 1) {
+                    throw BadClient();
+                }
+                cmd_ctx.cmdByte = data[0];
+                cmd_ctx.data = data.data() + 1;
+                // One for sentinel, one for cmdByte.
+                cmd_ctx.len = data.size() - 2;
 
-            auto cmd_it = commandMap.find(cmd_ctx.cmdByte);
-            if (cmd_it == commandMap.end()) {
-                DPRINTF(GDBMisc, "Unknown command: %c(%#x)\n",
-                        cmd_ctx.cmdByte, cmd_ctx.cmdByte);
-                throw Unsupported();
+                auto cmd_it = commandMap.find(cmd_ctx.cmdByte);
+                if (cmd_it == commandMap.end()) {
+                    DPRINTF(GDBMisc, "Unknown command: %c(%#x)\n",
+                            cmd_ctx.cmdByte, cmd_ctx.cmdByte);
+                    throw Unsupported();
+                }
+                cmd_ctx.cmd = &(cmd_it->second);
+
+                if (!(this->*(cmd_ctx.cmd->func))(cmd_ctx)) {
+                    break;
+                }
+
+            } catch (Unsupported &e) {
+                send("");
+            } catch (CmdError &e) {
+                send(e.error);
             }
-            cmd_ctx.cmd = &(cmd_it->second);
-
-            if (!(this->*(cmd_ctx.cmd->func))(cmd_ctx))
-                break;
-
         } catch (BadClient &e) {
             if (e.warning)
                 warn(e.warning);
             detach();
             break;
-        } catch (Unsupported &e) {
-            send("");
-        } catch (CmdError &e) {
-            send(e.error);
         } catch (std::exception &e) {
             panic("Unrecognized GDB exception: %s", e.what());
         } catch (...) {
