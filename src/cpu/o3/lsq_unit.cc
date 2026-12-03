@@ -1486,7 +1486,11 @@ LSQUnit::read(LSQRequest *request, ssize_t load_idx)
             // addresses that the request needs.
             auto req_s = request->mainReq()->getVaddr();
             auto req_e = req_s + request->mainReq()->getSize();
-            auto st_s = store_it->instruction()->effAddr;
+            // Use the store's original address, not effAddr: when the first
+            // cache line of a split store is all inactive, addReq() drops it
+            // and effAddr moves to the next line, but the store's byte-enable
+            // mask and data still start at _addr.
+            auto st_s = store_it->request()->_addr;
             auto st_e = st_s + store_size;
 
             bool store_has_lower_limit = req_s >= st_s;
@@ -1539,8 +1543,7 @@ LSQUnit::read(LSQRequest *request, ssize_t load_idx)
 
             if (coverage == AddrRangeCoverage::FullAddrRangeCoverage) {
                 // Get shift amount for offset into the store's data.
-                int shift_amt = request->mainReq()->getVaddr() -
-                    store_it->instruction()->effAddr;
+                int shift_amt = request->mainReq()->getVaddr() - st_s;
 
                 // Allocate memory if this is the first time a load is issued.
                 if (!load_inst->memData) {
