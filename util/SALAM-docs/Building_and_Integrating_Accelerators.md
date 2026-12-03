@@ -29,11 +29,14 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 # Building and Integrating Accelerators in gem5-SALAM
 
-This guide uses the in-tree BFS example to show, step by step, how to define, build, and run a SALAM accelerator in gem5.
+This guide uses the BFS example from gem5 Resources to show how to define,
+build, and run a SALAM accelerator in gem5.
 
 SALAM models an accelerator from a functional description of its kernel. The kernel is written in a high-level language such as C, compiled to LLVM IR, and parsed into a control and dataflow graph (CDFG). `LLVMInterface` then executes that CDFG as an event-driven, timed model inside gem5. In the full system, gem5 runs a normal CPU program (an ELF binary). That host program configures and launches one or more SALAM accelerators through MMIO.
 
-The in-tree example is breadth-first search (BFS). BFS labels each graph node with its distance (level) from a starting node. In this workload, the traversal runs as an accelerator kernel over accelerator-local node, edge, and level storage.
+BFS labels each graph node with its distance (level) from a starting node.
+The traversal runs as an accelerator kernel over accelerator-local node,
+edge, and level storage.
 
 SALAM supports hardware–software codesign by letting the user specify both the accelerator’s function and the hardware it runs on.
 
@@ -51,16 +54,15 @@ Together, these parts let users model and explore accelerator microarchitecture 
 
 ## Step 1: Set Up the Workload
 
-The BFS example is located under:
-
-**configs/example/gem5_library/salam-benchmarks/src/bfs**
-
-Set the repository and workload paths before building:
+Place the BFS sources from
+[gem5 Resources](https://github.com/gem5/gem5-resources) in a writable directory.
+The source package contains `src/bfs/` and `src/common/`. Set the repository
+and workload paths before building:
 
 ```bash
 export M5_PATH=/path/to/gem5
-export ACC_BENCH_PATH=$M5_PATH/configs/example/gem5_library/salam-benchmarks/src
-cd $M5_PATH
+export ACC_BENCH_PATH=/path/to/salam-bfs/src
+cd "$M5_PATH"
 ```
 
 The required packages, LLVM versions, and ARM cross-compiler are listed in **util/SALAM-docs/README_SALAM.md**.
@@ -161,7 +163,10 @@ while ((*DmaFlags & DEV_INTR) != DEV_INTR)
     ;
 ```
 
-After the inputs are in place, Top writes the starting node into the BFS configuration space, launches the compute kernel, and waits for it to finish. It then DMAs the `level_counts` results back to system memory:
+After the inputs are in place, Top writes the starting node into the BFS
+configuration space, launches the compute kernel, and waits for it to finish.
+Top copies both the per-node levels and the level counts back to system
+memory. The excerpt shows the launch and the level-count transfer.
 
 ```c
 *(node_index_t *)BFSConfig = starting_node;
@@ -349,18 +354,14 @@ util/SALAM-tools/SALAM-Configurator/systembuilder.py \
     --config-name config.yml
 ```
 
-This writes `$ACC_BENCH_PATH/bfs/bfs_clstr_hw_defines.h` (for example
-`configs/example/gem5_library/salam-benchmarks/src/bfs/bfs_clstr_hw_defines.h`
-when `ACC_BENCH_PATH` points at `.../salam-benchmarks/src`). The normal
-workflow does not require running it separately because `run_system.sh`,
-used in Step 8, invokes the configurator before building and running the
-workload.
+This writes `$ACC_BENCH_PATH/bfs/bfs_clstr_hw_defines.h`. The
+`run_system.sh` source-build path in Step 8 invokes the configurator
+before compiling the workload.
 
 ## Step 6: Write the Host Program
 
-For BFS, the host program is a bare-metal application compiled to an ELF. Under `configs/example/gem5_library/salam-benchmarks/src/bfs`:
-
-**sw/main.elf**
+For BFS, the host program in `src/bfs/sw/main.cpp` is a bare-metal
+application compiled to `src/bfs/sw/main.elf`.
 
 The host program is responsible for:
 
@@ -412,25 +413,15 @@ A SALAM workload typically builds two things:
 
 In the BFS example:
 
-* `bfs/hw/Makefile` produces `bfs.ll` and `top.ll` with `clang -O1 ... -emit-llvm`.
-* `bfs/sw/Makefile` produces `main.elf`, and links common syscall stubs from `common/`.
+* `bfs/hw/Makefile` uses Clang to produce `bfs.ll` and `top.ll`.
+* `bfs/sw/Makefile` produces `main.elf` and links shared bare-metal support
+  from `common/`.
 
-The top-level `bfs/Makefile` builds both directories:
-
-```make
-FOLDERS=hw sw
-
-build:
-	@( for f in $(FOLDERS); do $(MAKE) CFLAGS="$(CFLAGS)" -C $$f; done )
-
-all: clean build
-```
-
-To build the workload directly:
+After generating the address header, build both directories with the
+top-level workload Makefile:
 
 ```bash
-cd $ACC_BENCH_PATH/bfs
-make all
+make -C "$ACC_BENCH_PATH/bfs" all
 ```
 
 This produces `hw/bfs.ll`, `hw/top.ll`, and `sw/main.elf`. This manual build is optional because `run_system.sh` builds the workload by default.
@@ -441,32 +432,33 @@ The recommended entry point is:
 
 **util/SALAM-tools/run_system.sh**
 
-The run script performs the complete flow:
+When building from source, the script performs the following steps.
 
 1. Run the configurator to refresh `*_hw_defines.h`.
-2. Build the workload (`make all` in the workload directory). `BUILD=True` is the default.
+2. Build the workload (`make all` in the workload directory).
 3. Launch gem5 using `configs/SALAM/fs.py` and the host ELF as `--kernel`.
 
 The script uses:
 
 * `M5_PATH` for the gem5 repository,
-* `ACC_BENCH_PATH` for the directory containing the workload and the shared `common/` directory.
-
-Point `ACC_BENCH_PATH` at the buildable **`src/`** tree (for example `$M5_PATH/configs/example/gem5_library/salam-benchmarks/src`). The sibling **`workloads/`** tree is a precompiled snapshot without Makefiles and is not the default path when `BUILD=True`.
+* `ACC_BENCH_PATH` for the directory containing the workload. To build
+  from source, use the resource's `src/` directory, which also contains
+  shared build files in `common/`.
 
 `--bench` labels the run. `--bench-path` selects
 `$ACC_BENCH_PATH/<bench-path>/` and defaults to `--bench` if omitted.
-For the in-tree BFS example, use
-`--bench bfs --bench-path bfs`.
-
-Example for the in-tree BFS workload:
+With the source path exported in Step 1, build gem5 and run BFS:
 
 ```bash
-cd $M5_PATH
+cd "$M5_PATH"
 scons build/ARM/gem5.opt --with-salam -j$(nproc)
 
-$M5_PATH/util/SALAM-tools/run_system.sh --bench bfs --bench-path bfs --print
+"$M5_PATH/util/SALAM-tools/run_system.sh" --bench bfs --print
 ```
+
+To use the prebuilt resource, point `ACC_BENCH_PATH` at the parent of the
+extracted `bfs/` directory and pass `--no-build`. See the
+[BFS quickstart](README_SALAM.md#quickstart-run-bfs).
 
 The `--print` flag writes gem5 standard output to `debug-trace.txt` in the
 output directory. Errors remain on the terminal.

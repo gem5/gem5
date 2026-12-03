@@ -54,13 +54,15 @@ Otherwise, SCons uses `llvm-config` on `PATH`, then searches for the highest
 available `llvm-config-N` with N from 11 through 20. Generate accelerator
 IR with a Clang from the same LLVM major version.
 
-The workload Makefiles invoke `clang` on `PATH`; setting `LLVM_CONFIG`
-alone does not select that compiler. For example, to use installed LLVM
+Setting `LLVM_CONFIG` does not select the compiler for workload builds.
+The BFS source Makefile defaults to `clang-18` and accepts a `CLANG`
+override. For example, to use installed LLVM
 and Clang 14 together:
 
 ```bash
 export LLVM_CONFIG=/usr/bin/llvm-config-14
 export PATH="$("$LLVM_CONFIG" --bindir):$PATH"
+export CLANG=clang
 "$LLVM_CONFIG" --version
 clang --version
 ```
@@ -93,35 +95,37 @@ Write the accelerator kernel in C/C++ or another language that emits
 compatible LLVM IR. The compiler handles graph transformations such as
 loop unrolling; SALAM executes the resulting control and dataflow graph.
 
-Use the in-tree BFS workload to get started. The
+Use the BFS workload from [gem5 Resources](https://github.com/gem5/gem5-resources)
+to get started. The
 [accelerator guide](Building_and_Integrating_Accelerators.md) walks through
 its kernels, host program, and YAML configuration. See the
 [object overview](SALAM_Object_Overview.md) for device behavior and supported
 execution semantics.
 
-## Quickstart: build and run BFS
+## Quickstart: run BFS
 
-The BFS example under **configs/example/gem5_library/salam-benchmarks** shows how to interface with the gem5-SALAM simulation objects.
-
-`run_system.sh` requires **M5_PATH** and **ACC_BENCH_PATH**. Point `ACC_BENCH_PATH` at the buildable `src/` tree (it has Makefiles). The sibling `workloads/` tree is a precompiled snapshot without Makefiles and is not the default path when `BUILD=True` (the script default).
-
-`--bench-path` is the workload directory under `ACC_BENCH_PATH` (host ELF,
-IR, and `config.yml`). If omitted, it defaults to the `--bench` value.
-For the in-tree BFS flow, use `--bench bfs --bench-path bfs`.
+Extract the prebuilt BFS bundle into a local `workloads/bfs` directory. The
+directory should contain `sw/main.elf`, `hw/bfs.ll`, `hw/top.ll`, and
+`config.yml`. Set `M5_PATH` to the gem5 checkout and `ACC_BENCH_PATH` to the
+parent of the extracted directory. Build gem5 with LLVM 18 for this bundle.
 
 ```bash
 export M5_PATH=/path/to/gem5
-export ACC_BENCH_PATH=$M5_PATH/configs/example/gem5_library/salam-benchmarks/src
+export ACC_BENCH_PATH=/path/to/workloads
 
-cd $M5_PATH
-scons build/ARM/gem5.opt --with-salam -j$(nproc)
+cd "$M5_PATH"
+LLVM_CONFIG=/usr/bin/llvm-config-18 \
+    scons build/ARM/gem5.opt --with-salam -j$(nproc)
 
-$M5_PATH/util/SALAM-tools/run_system.sh --bench bfs --bench-path bfs
+"$M5_PATH/util/SALAM-tools/run_system.sh" --bench bfs --no-build
 ```
 
-The script generates MMIO headers and builds the workload before launching
-gem5. To run the precompiled snapshot under `salam-benchmarks/workloads/`,
-point `ACC_BENCH_PATH` there and pass `--no-build`.
+The workload checks its output against a CPU reference. Look for
+`Check Passed` in `BM_ARM_OUT/bfs/system.terminal`. To build from source,
+set `ACC_BENCH_PATH` to the resource's `src/` directory and omit
+`--no-build`. The launcher generates the MMIO headers and builds BFS
+before running gem5. Use `--bench-path` if the directory name differs
+from `--bench`.
 
 ## Standard library bare-metal example
 
@@ -508,7 +512,8 @@ for learning and using gem5.
 
 ## Building and Integrating Accelerators in gem5-SALAM
 
-We have written a guide that walks through the in-tree BFS example. This will help you get started with creating your own benchmarks and systems. It can be viewed at **util/SALAM-docs/Building_and_Integrating_Accelerators.md**.
+The [accelerator guide](Building_and_Integrating_Accelerators.md) walks
+through the BFS sources from gem5 Resources.
 
 ## SALAM Object Overview
 
