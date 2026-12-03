@@ -458,7 +458,7 @@ GicV2::readCpu(ContextID ctx, Addr daddr)
       case GICC_RPR:
         DPRINTF(GIC, "gic cpu read GICC_RPR (%#x) cpu context: %d\n",
                 daddr, ctx);
-        return iccrpr[0];
+        return iccrpr[ctx];
       case GICC_HPPIR:
         panic("Need to implement HPIR");
         break;

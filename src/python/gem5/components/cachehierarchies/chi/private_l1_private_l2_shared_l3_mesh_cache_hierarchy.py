@@ -33,7 +33,6 @@
 # (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-import math
 from typing import List
 
 from m5.objects import RubyCache
@@ -41,6 +40,7 @@ from m5.params import NULL
 
 from gem5.components.boards.abstract_board import AbstractBoard
 
+from ..address_hash import get_power_of_two_bits
 from .nodes.directory import (
     BaseDirectory,
     CachedDirectory,
@@ -68,6 +68,7 @@ class PrivateL1PrivateL2SharedL3MeshCacheHierarchy(
         l3_size: str,
         l3_assoc: int,
         noc_params: CustomMeshNoC_Params,
+        l3_index_start_bit: int | None = None,
     ):
         super().__init__(
             l1i_size=l1i_size,
@@ -80,30 +81,40 @@ class PrivateL1PrivateL2SharedL3MeshCacheHierarchy(
         )
         self._l3_size = l3_size
         self._l3_assoc = l3_assoc
+        self._l3_index_start_bit = l3_index_start_bit
 
     def _create_hnfs(
         self, board: AbstractBoard, num_hnfs: int
     ) -> list[CHI_HNF]:
         hnfs = []
         mem_ranges = list(board.get_mem_ranges())
-        for idx in range(num_hnfs):
-            # Apply AddrRange interleaving for each HNF/L3 slice.
-            ranges = BaseDirectory.create_addr_ranges(
-                num_directories=num_hnfs,
-                dir_idx=idx,
-                mem_ranges=mem_ranges,
-                cache_line_size=board.get_cache_line_size(),
+        cache_line_size = board.get_cache_line_size()
+        block_bits = get_power_of_two_bits(cache_line_size, "Cache-line size")
+        if self._l3_index_start_bit is None:
+            index_start_bit = block_bits + get_power_of_two_bits(
+                num_hnfs, "Number of HNFs"
             )
-            block_size_bits = int(math.log(board.get_cache_line_size(), 2))
-            llc_bits = int(math.log(num_hnfs, 2))
-            intlv_high_bit = block_size_bits + llc_bits - 1
-
+        else:
+            index_start_bit = self._l3_index_start_bit
+            if index_start_bit < block_bits:
+                raise ValueError(
+                    "L3 index start bit must not overlap the cache-line "
+                    "offset"
+                )
+        for idx in range(num_hnfs):
             ll_cache = RubyCache(
                 size=self._l3_size,
                 assoc=self._l3_assoc,
                 dataAccessLatency=10,
                 tagAccessLatency=2,
-                start_index_bit=intlv_high_bit + 1,
+                start_index_bit=index_start_bit,
+            )
+            ranges = BaseDirectory.create_addr_ranges(
+                num_directories=num_hnfs,
+                dir_idx=idx,
+                mem_ranges=mem_ranges,
+                cache_line_size=cache_line_size,
+                hashing_class=self._noc_params.hnf_hash,
             )
 
             directory = CachedDirectory(

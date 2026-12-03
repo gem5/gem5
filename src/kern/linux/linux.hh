@@ -73,6 +73,9 @@ class Linux : public OperatingSystem
     typedef uint32_t gid_t;
     //@}
 
+    /// Linux limit for the number of iovecs in readv() and writev().
+    static const int TGT_UIO_MAXIOV = 1024;
+
     /// Stat buffer.  Note that we can't call it 'stat' since that
     /// gets #defined to something else on some systems. This type
     /// can be specialized by architecture specific "Linux" classes
@@ -234,6 +237,7 @@ class Linux : public OperatingSystem
     static const int TGT_RUSAGE_SELF     = 0;
     static const int TGT_RUSAGE_CHILDREN = -1;
     static const int TGT_RUSAGE_BOTH     = -2;
+    static const int TGT_RUSAGE_THREAD = 1;
 
     struct rusage
     {

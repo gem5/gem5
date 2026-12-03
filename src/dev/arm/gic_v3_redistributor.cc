@@ -969,6 +969,16 @@ Gicv3Redistributor::setClrLPI(uint64_t data, bool set)
     updateDistributor();
 }
 
+void
+Gicv3Redistributor::resetLpiHppi()
+{
+    if (cpuInterface && cpuInterface->hppi.intid >= SMALLEST_LPI_ID) {
+        cpuInterface->hppi.intid = Gicv3::INTID_SPURIOUS;
+        cpuInterface->hppi.prio = 0xff;
+        cpuInterface->hppi.group = Gicv3::G0S;
+    }
+}
+
 Gicv3::GroupId
 Gicv3Redistributor::getIntGroup(int int_id) const
 {
