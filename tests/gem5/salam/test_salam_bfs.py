@@ -30,8 +30,8 @@
 # Run explicitly; these suites carry only the "salam" tag:
 #   ./main.py run gem5/salam --include-tags salam
 #
-# BFS is built from a fresh copy of the tracked sources with CHECK
-# enabled, and the host program's own checker decides the result.
+# The regular regression runs the checked BFS resource. The
+# negative-control and cleanup tests build from the source resource.
 
 import os
 import re
@@ -44,12 +44,13 @@ BFS_WALL = 300
 BFS_TICKS = 4000000000
 
 
-def bfs_suite(name, edits, verifiers, extra_tests=()):
+def bfs_suite(name, verifiers, extra_tests=(), edits=()):
     gem5 = st.SalamGem5Fixture()
     tempdir = TempdirFixture()
-    workload = st.SalamWorkloadFixture(
-        "salam-workload", gem5, tempdir, "bfs", ["bfs", "common"], edits
-    )
+    if edits:
+        workload = st.BfsSourceFixture("salam-workload", gem5, tempdir, edits)
+    else:
+        workload = st.BfsResourceFixture(name="salam-workload")
     tests = [
         TestFunction(
             st.run_fs("salam-workload", BFS_WALL, BFS_TICKS), name=name
@@ -137,7 +138,6 @@ def dma_counts(params):
 
 bfs_suite(
     "salam-bfs-check",
-    [st.enable_check("bfs")],
     {
         "passed": verifier.MatchFileRegex(
             re.compile(r"^Check Passed$"), ["system.terminal"]
@@ -158,7 +158,6 @@ bfs_suite(
 
 bfs_suite(
     "salam-bfs-negative-control",
-    [st.enable_check("bfs"), wrong_expected_count],
     {
         "failed": verifier.MatchFileRegex(
             re.compile(r"^Check Failed$"), ["system.terminal"]
@@ -174,6 +173,7 @@ bfs_suite(
             re.compile(st.M5_EXIT_REGEX), ["simout.txt"]
         ),
     },
+    edits=[wrong_expected_count],
 )
 
 
@@ -190,7 +190,7 @@ def clean_restores_sources(params):
     for dirpath, _dirnames, filenames in os.walk(src):
         for name in filenames:
             path = os.path.relpath(os.path.join(dirpath, name), src)
-            left.add(os.path.join(st.BENCH_DIR, path))
+            left.add(path)
     extra = sorted(left - set(wl.manifest["inputs"]))
     if extra:
         raise AssertionError(f"make clean left build products: {extra}")
@@ -203,13 +203,10 @@ TestSuite(
     fixtures=[
         _clean_gem5,
         _clean_tempdir,
-        st.SalamWorkloadFixture(
+        st.BfsSourceFixture(
             "salam-workload",
             _clean_gem5,
             _clean_tempdir,
-            "bfs",
-            ["bfs", "common"],
-            [st.enable_check("bfs")],
         ),
     ],
     tags=[st.SALAM_TAG],

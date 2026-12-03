@@ -27,10 +27,9 @@
 
 # Shared fixtures and helpers for the SALAM TestLib suites.
 #
-# These suites build gem5 with --with-salam and build their workloads
-# from a fresh copy of the tracked sources. Every subprocess runs in a
-# minimal environment made from explicitly selected tools, so compiler
-# variables exported by the calling shell never reach a build.
+# These suites build gem5 with --with-salam and stage or build workloads
+# in test fixtures. Each subprocess uses a minimal environment made from
+# explicitly selected tools, so caller compiler variables never reach a build.
 
 import hashlib
 import json
@@ -53,7 +52,6 @@ from gem5.fixture import UniqueFixture
 from gem5.verifier import MatchFileRegex
 
 SALAM_TAG = "salam"
-BENCH_DIR = "configs/example/gem5_library/salam-benchmarks/src"
 DEFAULT_PROFILE = "configs/SALAM/hw_profiles/default/salam-hw-config.yml"
 PROVENANCE_NAME = "salam-test-provenance.json"
 
@@ -176,13 +174,13 @@ class Toolchain:
             f"(the LLVM selected by {self.llvm_config})"
         )
 
-    def env(self, extra=None, path_prefix=()):
+    def env(self, extra=None):
         """Return a minimal build environment using the resolved tool paths.
 
-        Prepend path_prefix to PATH and apply extra environment overrides
-        after setting the compiler, LLVM, locale, and temporary paths.
+        Apply extra environment overrides after setting the compiler, LLVM,
+        locale, and temporary paths.
         """
-        dirs = list(path_prefix)
+        dirs = []
         tools = [
             self.llvm_config,
             self.gcc,
@@ -439,21 +437,39 @@ def joinpath_key(profile):
     return os.path.join(config.build_dir, "ARM", "gem5.opt") + "::" + profile
 
 
-class SalamWorkloadFixture(Fixture):
-    """Build a workload from tracked source directories in a temporary copy.
+def _bfs_resource(variable, contents):
+    path = os.environ.get(variable)
+    if not path or not os.path.isdir(path):
+        raise SalamTestError(f"Set {variable} to the BFS {contents} directory")
+    return os.path.abspath(path)
 
-    sources names directories relative to BENCH_DIR. Each callback in
-    edits receives the copied source root before header validation and
-    compilation. The resulting ELF, accelerator path, and provenance are
-    available to the suite through this fixture.
+
+class BfsResourceFixture(Fixture):
+    """Locate the staged BFS workload with its result checker enabled."""
+
+    bench = "bfs"
+
+    def setup(self, testitem):
+        """Resolve the staged ELF and matching accelerator configuration."""
+        self.accpath = _bfs_resource("SALAM_BFS_WORKLOAD", "workload")
+        for rel in ("config.yml", "sw/main.elf", "hw/bfs.ll", "hw/top.ll"):
+            if not os.path.isfile(os.path.join(self.accpath, rel)):
+                raise SalamTestError(f"SALAM_BFS_WORKLOAD is missing {rel}")
+        self.elf = os.path.join(self.accpath, "sw/main.elf")
+
+
+class BfsSourceFixture(Fixture):
+    """Build BFS from a temporary copy of the staged source resource.
+
+    Apply each edit to the copied source root before building the workload.
     """
 
-    def __init__(self, name, gem5, tempdir, bench, sources, edits=()):
+    bench = "bfs"
+
+    def __init__(self, name, gem5, tempdir, edits=()):
         super().__init__(name=name)
         self.gem5 = gem5
         self.tempdir = tempdir
-        self.bench = bench
-        self.sources = sources
         self.edits = edits
         self.root = None
         self.manifest = {}
@@ -463,19 +479,23 @@ class SalamWorkloadFixture(Fixture):
         tools = self.gem5.tools
         self.root = os.path.join(self.tempdir.path, "workload")
         src = os.path.join(self.root, "src")
-        copied = self._copy_sources(tools, src)
+        source = _bfs_resource("SALAM_BFS_SOURCE", "source")
+        copied = self._copy_sources(source, src)
         for edit in self.edits:
             edit(src)
-        shim = os.path.join(self.root, "bin")
-        os.makedirs(shim)
-        os.symlink(tools.clang, os.path.join(shim, "clang"))
-        env = tools.env(extra={"M5_PATH": config.base_dir}, path_prefix=[shim])
+        env = tools.env(extra={"M5_PATH": config.base_dir})
         self.build_env = env
         self._check_header(tools, src, env)
         self.build_log = os.path.join(self.root, "build.log")
         _run_logged(
             "make",
-            [tools.make, "-C", os.path.join(src, self.bench), "build"],
+            [
+                tools.make,
+                "-C",
+                os.path.join(src, self.bench),
+                f"CLANG={tools.clang}",
+                "build",
+            ],
             env,
             self.build_log,
         )
@@ -493,6 +513,7 @@ class SalamWorkloadFixture(Fixture):
             "git_head": _output(git + ["rev-parse", "HEAD"]).strip(),
             "git_tree": _output(git + ["rev-parse", "HEAD^{tree}"]).strip(),
             "git_status": _output(git + ["status", "--porcelain"]),
+            "source_directory": source,
             "inputs": copied,
             "outputs": outputs,
             "build_log": self.build_log,
@@ -502,23 +523,26 @@ class SalamWorkloadFixture(Fixture):
         with open(os.path.join(self.root, "manifest.json"), "w") as f:
             json.dump(self.manifest, f, indent=1, sort_keys=True)
 
-    def _copy_sources(self, tools, src):
+    def _copy_sources(self, source, src):
         copied = {}
-        listing = _output(
-            [tools.git, "-C", config.base_dir, "ls-files", "-z", "--"]
-            + [os.path.join(BENCH_DIR, d) for d in self.sources]
-        )
-        for rel in filter(None, listing.split("\0")):
-            if re.search(r"\.(o|elf|ll)$", rel):
+        for directory in (self.bench, "common"):
+            root = os.path.join(source, directory)
+            if not os.path.isfile(os.path.join(root, "Makefile")):
                 raise SalamTestError(
-                    f"tracked build product in sources: {rel}"
+                    f"SALAM_BFS_SOURCE is missing {directory}/Makefile"
                 )
-            dest = os.path.join(src, os.path.relpath(rel, BENCH_DIR))
-            os.makedirs(os.path.dirname(dest), exist_ok=True)
-            shutil.copy2(os.path.join(config.base_dir, rel), dest)
-            copied[rel] = sha256_file(dest)
-        if not copied:
-            raise SalamTestError(f"no tracked sources under {self.sources}")
+            for folder, _, files in os.walk(root):
+                for name in files:
+                    path = os.path.join(folder, name)
+                    rel = os.path.relpath(path, source)
+                    if re.search(r"\.(o|elf|ll)$", rel):
+                        raise SalamTestError(
+                            f"build product in sources: {rel}"
+                        )
+                    dest = os.path.join(src, rel)
+                    os.makedirs(os.path.dirname(dest), exist_ok=True)
+                    shutil.copyfile(path, dest)
+                    copied[rel] = sha256_file(dest)
         return copied
 
     def _check_header(self, tools, src, env):
@@ -547,32 +571,8 @@ class SalamWorkloadFixture(Fixture):
         )
         if sha256_file(header) != before:
             raise SalamTestError(
-                f"systembuilder changed the tracked header for {self.bench}"
+                f"systembuilder changed the staged header for {self.bench}"
             )
-
-
-def replace_once(path, old, new):
-    """Replace one occurrence of old in a text file, rejecting other counts."""
-    with open(path) as f:
-        text = f.read()
-    count = text.count(old)
-    if count != 1:
-        raise SalamTestError(f"expected one {old!r} in {path}, found {count}")
-    with open(path, "w") as f:
-        f.write(text.replace(old, new))
-
-
-def enable_check(bench):
-    """Return a source edit that enables the benchmark's CHECK macro."""
-
-    def edit(src):
-        replace_once(
-            os.path.join(src, bench, "defines.h"),
-            "// #define CHECK",
-            "#define CHECK",
-        )
-
-    return edit
 
 
 def _outdir(params, subdir=None):

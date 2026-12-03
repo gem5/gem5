@@ -25,8 +25,6 @@
 # (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-import contextlib
-import io
 import os
 import sys
 import tempfile
@@ -44,17 +42,13 @@ sys.path.insert(
 import config_parser
 import workload_config
 
-_BENCH = os.path.join(
-    _ROOT, "configs", "example", "gem5_library", "salam-benchmarks"
-)
 
-
-def _accelerator(name, extra=()):
+def _accelerator(name, extra=(), *, profile="k"):
     lines = [
         "    - Accelerator:",
         f"          - Name: {name}",
         f"            IrPath: hw/{name}.ll",
-        "            Profile: k",
+        f"            Profile: {profile}",
         "            PIOSize: 5",
         "            PIOMaster: LocalBus",
     ]
@@ -211,23 +205,21 @@ class SalamWorkloadConfigTestSuite(unittest.TestCase):
                     ],
                 )
 
-    def test_tracked_bfs_configs_load(self):
-        for kind in ("src", "workloads"):
-            root = os.path.join(_BENCH, kind, "bfs")
-            with contextlib.redirect_stderr(io.StringIO()):
-                clusters = config_parser.load_clusters(root)
-            accs = {a.name: a for c in clusters for a in c.accs}
-            counts = {
-                name: config_parser.resolve_cycle_counts(
-                    a.hw_config_document,
-                    a.hw_config_path,
-                    a.profile_name,
-                    a.hw_config_source,
-                )
-                for name, a in accs.items()
-            }
-            self.assertIsNone(counts["top"], kind)
-            self.assertEqual(counts["bfs"]["add"], 1, kind)
+    def test_accelerators_resolve_their_own_profiles(self):
+        self.write(
+            "config.yml",
+            ["acc_cluster:", "    - Name: clstr"]
+            + _accelerator("Top", profile="top")
+            + _accelerator("Kernel")
+            + [
+                "hw_config:",
+                "    top: null",
+                "    k:",
+                "        instructions:",
+                "            add: {runtime_cycles: 1}",
+            ],
+        )
+        self.assertEqual(self.counts(), {"top": None, "kernel": {"add": 1}})
 
     def test_null_and_partial_profiles(self):
         self.config(

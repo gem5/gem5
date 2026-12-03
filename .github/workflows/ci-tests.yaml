@@ -320,6 +320,35 @@ jobs:
               run: |
                   git config --global --add safe.directory "$GITHUB_WORKSPACE"
                   git -C "$GITHUB_WORKSPACE" ls-files > /dev/null
+            - name: Stage the BFS resource
+              shell: bash
+              env:
+                  BFS_SOURCE_URL: ${{ vars.SALAM_BFS_SOURCE_URL }}
+                  BFS_WORKLOAD_URL: ${{ vars.SALAM_BFS_WORKLOAD_URL }}
+              run: |
+                  : "${BFS_SOURCE_URL:?Set the SALAM_BFS_SOURCE_URL variable}"
+                  : "${BFS_WORKLOAD_URL:?Set the SALAM_BFS_WORKLOAD_URL variable}"
+                  stage=$(mktemp -d "$RUNNER_TEMP/salam-bfs-XXXXXX")
+
+                  unpack() {
+                      local url=$1 checksum=$2 dest=$3
+                      local archive="$stage/$dest.tar.gz"
+                      curl --fail --silent --show-error --location \
+                          --output "$archive" "$url"
+                      printf '%s  %s\n' "$checksum" "$archive" | sha256sum --check
+                      mkdir "$stage/$dest"
+                      tar -xzf "$archive" -C "$stage/$dest"
+                  }
+
+                  unpack "$BFS_SOURCE_URL" \
+                      0e050091f8d60aa055ff2cd4f4c40b3255fca0e6bf2c258cb2cf146346b86e33 \
+                      source
+                  unpack "$BFS_WORKLOAD_URL" \
+                      159da819c42ccc5726f3d330876334fc5c7cbef4669894f38d28faa9e1eccb0c \
+                      workload
+
+                  printf 'SALAM_BFS_SOURCE=%s\nSALAM_BFS_WORKLOAD=%s\n' \
+                      "$stage/source/src" "$stage/workload" >> "$GITHUB_ENV"
             - name: Install SALAM dependencies
               run: |
                   apt-get update

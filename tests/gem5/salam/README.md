@@ -34,6 +34,17 @@ ARM bare-metal toolchain and libraries (`gcc-arm-none-eabi`,
 `libnewlib-arm-none-eabi`, `libstdc++-arm-none-eabi-newlib`). Tests build
 workloads in temporary directories.
 
+Stage the BFS source and checked prebuilt workload from gem5 Resources for
+the default SALAM suites. Set `SALAM_BFS_WORKLOAD` to the extracted directory
+containing `config.yml`, `sw/main.elf`, and the `hw/` LLVM IR files. Set
+`SALAM_BFS_SOURCE` to the source resource's `src/` directory containing
+`bfs/` and `common/`. The negative-control and cleanup tests build in a
+temporary copy of those sources.
+
+The `salam-link-test` workflow downloads the archives from the
+`SALAM_BFS_SOURCE_URL` and `SALAM_BFS_WORKLOAD_URL` repository variables
+and verifies their pinned SHA-256 checksums before extracting them.
+
 Kernel workloads keep their boot code, linker script, interrupt handler,
 syscall support, and build rules in `harness/`. The fixture copies tracked
 harness sources into each workload and passes the selected Clang and ARM

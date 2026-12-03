@@ -44,7 +44,7 @@
 # ```
 #
 # where ``<bench>`` is a built benchmark directory holding ``config.yml``,
-# for example ``configs/example/gem5_library/salam-benchmarks/src/bfs``.
+# for example a directory extracted from the BFS workload resource.
 
 import argparse
 

@@ -504,8 +504,8 @@ def legacy_stdlib_parity(params):
     tempdir = params.fixtures[constants.tempdir_fixture_name].path
     workload = params.fixtures["salam-workload"]
     gem5 = params.fixtures["salam-gem5"]
-    # One fixture builds one workload. Both paths use these exact files and
-    # the same executable, including the same embedded hardware profile.
+    # Both paths use the same staged workload and gem5 executable, including
+    # its embedded hardware profile.
     artifacts = [gem5.path, workload.elf]
     for directory, _, files in os.walk(workload.accpath):
         artifacts += [os.path.join(directory, f) for f in sorted(files)]
@@ -591,14 +591,7 @@ TestSuite(
     fixtures=[
         _parity_gem5,
         _parity_temp,
-        st.SalamWorkloadFixture(
-            "salam-workload",
-            _parity_gem5,
-            _parity_temp,
-            "bfs",
-            ["bfs", "common"],
-            [st.enable_check("bfs")],
-        ),
+        st.BfsResourceFixture(name="salam-workload"),
     ],
     tags=[st.SALAM_TAG],
     tests=[TestFunction(legacy_stdlib_parity, name="salam-stdlib-parity")],
