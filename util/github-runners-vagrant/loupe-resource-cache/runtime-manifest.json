@@ -22,5 +22,5 @@
     "rollback_guest.py": "b4bc2e4600bb4227104aa64f7ee39dd73ed6083e84a4755737999eb8c5e721c9",
     "runner-cleanup.py": "87704925ff97bfe2df349a06278ea244627915c5c074a02c10d8cdc290d5811b"
   },
-  "version": "2026-12-03.2"
+  "version": "2026-12-03.3"
 }

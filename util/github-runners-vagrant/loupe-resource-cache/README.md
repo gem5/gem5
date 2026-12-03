@@ -37,8 +37,9 @@ preserved, including the workflows' local CPU/FDP/m5threads fixtures.
 Cached images are read directly without an initial per-job copy. Writes can
 cause OverlayFS copy-up and consume private VM space. Missing resources download
 into the private upper. Those misses and modifications are discarded after the
-job; they do not update the host's trusted store. Workflows and gem5 source do
-not need changes.
+job; they do not update the host's trusted store. Small legacy fixtures retain
+their ordinary download and remote timestamp-check paths. Workflows and gem5
+source do not need changes.
 
 Hook completion only marks the session finished. After `Runner.Worker` exits,
 the controller removes **all** Docker containers, including nested unlabeled
@@ -111,7 +112,7 @@ backups before overwriting live files. It refuses Workers, Listeners, any Docker
 containers or prior resource sessions. It never starts the runner itself.
 
 The public Vagrant template contains placeholders for VM IDs, host prefix,
-GitHub organization and PAT. Loupe uses IDs 1–12 and 14. Private configurations,
+GitHub organization and PAT. Loupe uses IDs 1–13. Private configurations,
 keys, enrollments and generated state are intentionally not repository sources.
 Do not copy a rendered credential-bearing Vagrantfile into a public checkout.
 
@@ -175,7 +176,8 @@ Use a different cryptographically random token for each configured VM. Populate
 authenticated host/console path; an unauthenticated scan alone is not enrollment.
 The transport uses existing private keys under
 `/runners/.vagrant/machines/NAME/libvirt/private_key` and refuses changed host
-keys. Preserve the retired `loupe-13` state.
+keys. Keep archived recovery state for the older retired `loupe-13`
+separate from the active machine's current Vagrant/cache identity.
 
 Publish the first generation before enabling jobs:
 

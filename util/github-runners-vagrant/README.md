@@ -63,12 +63,12 @@ JSON field does not migrate an existing disk or update its guest kernel.
 
 ### Current Loupe deployment
 
-As of October 6, 2026, Loupe has 13 runners: `loupe-1` through `loupe-12`
-and `loupe-14`. Set `HOSTNAME = "loupe"` and
-`RUNNER_IDS = (1..12).to_a + [14]` in the private deployment configuration.
-The explicit list preserves retired `loupe-13` and its stored recovery state;
-adding a runner does not require reusing that ID. The public template starts
-with an empty list so it does not create VMs until configured.
+As of December 3, 2026, Loupe has 13 runners: `loupe-1` through `loupe-13`.
+Set `HOSTNAME = "loupe"` and `RUNNER_IDS = (1..13).to_a` in the private
+deployment configuration. The former `loupe-14` was renamed to `loupe-13`;
+the older retired machine's recovery state remains archived separately.
+The public template starts with an empty list so it does not create VMs
+until configured.
 
 [`runner-settings.loupe.json`](runner-settings.loupe.json) records the deployed
 settings without credentials. Use it as `runner-settings.json` when setting up

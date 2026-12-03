@@ -30,8 +30,7 @@
 require "json"
 require "shellwords"
 
-# Keep retired loupe-13 untouched; loupe-14 is the thirteenth runner.
-RUNNER_IDS = [] # Set explicit VM IDs, e.g., (1..12).to_a + [14] on Loupe.
+RUNNER_IDS = [] # Set explicit VM IDs, e.g., (1..13).to_a on Loupe.
 PERSONAL_ACCESS_TOKEN = "<PERSONAL ACCESS TOKEN>"
 GITHUB_ORG = "<GITHUB_ORG>"
 HOSTNAME = "<VM NAME>"
