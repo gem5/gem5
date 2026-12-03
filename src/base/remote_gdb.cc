@@ -614,20 +614,21 @@ BaseRemoteGDB::trap(ContextID id, GDBSignal sig,const std::string& stopReason)
 
     clearSingleStep();
     try {
-        if (stopReason=="monitor_return"){
-            //should wnot send any Tpacket here
+        if (stopReason == "monitor_return") {
+            // should wnot send any Tpacket here
             send("OK");
-        }else if (threadSwitching) {
+        } else if (threadSwitching) {
             threadSwitching = false;
             // Tell GDB the thread switch has completed.
             send("OK");
         } else {
             // Tell remote host that an exception has occurred.
-            sendTPacket(sig,id,stopReason);
+            sendTPacket(sig, id, stopReason);
         }
     } catch (BadClient &e) {
-        if (e.warning)
+        if (e.warning) {
             warn(e.warning);
+        }
         detach();
         return;
     }
@@ -644,8 +645,9 @@ BaseRemoteGDB::sendMessage(std::string message)
     try {
         sendOPacket(message);
     } catch (BadClient &e) {
-        if (e.warning)
+        if (e.warning) {
             warn(e.warning);
+        }
         detach();
         return false;
     }
@@ -680,7 +682,7 @@ BaseRemoteGDB::incomingData(int revent)
     }
 
     if (revent & POLLIN) {
-        scheduleTrapEvent(tc->contextId(),GDBSignal::ILL,0,"");
+        scheduleTrapEvent(tc->contextId(), GDBSignal::ILL, 0, "");
     }
 }
 
@@ -705,16 +707,16 @@ BaseRemoteGDB::try_getbyte(uint8_t* c,int timeout_ms)
     while(true){
         fd_set rfds;
         struct timeval tv;
-        struct timeval* tv_ptr;
+        struct timeval *tv_ptr;
 
         do {
             FD_ZERO(&rfds);
             FD_SET(fd, &rfds);
-            if (timeout_ms >= 0){
-                tv.tv_sec = timeout_ms/1000;
-                tv.tv_usec = (timeout_ms%1000) * 1000;
+            if (timeout_ms >= 0) {
+                tv.tv_sec = timeout_ms / 1000;
+                tv.tv_usec = (timeout_ms % 1000) * 1000;
                 tv_ptr = &tv;
-            }else{
+            } else {
                 tv_ptr = NULL;
             }
 
@@ -734,11 +736,13 @@ BaseRemoteGDB::try_getbyte(uint8_t* c,int timeout_ms)
         res = ::read(fd, c, sizeof(*c));
         if (res == sizeof(*c))
             return true;//read successfully
-        if (res == 0)
+        if (res == 0) {
             throw BadClient("Client disconnected.");
-        if (res < 0 && errno != EINTR)
+        }
+        if (res < 0 && errno != EINTR) {
             throw BadClient("Couldn't read data from debugger.");
-        //read failed with EINTR, retrying select
+        }
+        // read failed with EINTR, retrying select
     }
 }
 void
