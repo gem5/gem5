@@ -37,11 +37,14 @@ import unittest
 
 from m5.params import (
     AddrRange,
+    ModuloAddrRange,
     SparseMaskedAddrRange,
+    SparseModuloAddrRange,
 )
 
 from gem5.components.cachehierarchies.address_hash import (
     ConsecutiveAddressHash,
+    ModuloAddressHash,
 )
 
 
@@ -123,6 +126,40 @@ class AddressHashTestSuite(unittest.TestCase):
         self.assertIsInstance(mapping[0][0], SparseMaskedAddrRange)
         self.assertEqual([], mapping[0][0].masks)
         self.assertEqual(0, mapping[0][0].intlvMatch)
+
+    def test_modulo_hash_non_power_of_two_destinations(self) -> None:
+        mapping = ModuloAddressHash().map(
+            self.mem_ranges,
+            num_destinations=3,
+            interleave_size=64,
+        )
+
+        self.assertEqual(3, len(mapping))
+        for index, ranges in enumerate(mapping):
+            self.assertEqual(1, len(ranges))
+            self.assertIsInstance(ranges[0], ModuloAddrRange)
+            self.assertEqual(3, ranges[0].stripes)
+            self.assertEqual(index, ranges[0].stripeMatch)
+            self.assertEqual(6, ranges[0].intlvLowBit)
+
+    def test_modulo_hash_sparse_ranges(self) -> None:
+        mem_ranges = [
+            AddrRange(0, size="1MiB"),
+            AddrRange(0x200000, size="1MiB"),
+        ]
+        mapping = ModuloAddressHash().map(
+            mem_ranges,
+            num_destinations=3,
+            interleave_size=64,
+        )
+
+        self.assertEqual(3, len(mapping))
+        for index, ranges in enumerate(mapping):
+            self.assertEqual(1, len(ranges))
+            self.assertIsInstance(ranges[0], SparseModuloAddrRange)
+            self.assertEqual(3, ranges[0].stripes)
+            self.assertEqual(index, ranges[0].stripeMatch)
+            self.assertEqual(6, ranges[0].intlvLowBit)
 
 
 if __name__ == "__main__":

@@ -41,7 +41,9 @@ from collections.abc import Sequence
 
 from m5.params import (
     AddrRange,
+    ModuloAddrRange,
     SparseMaskedAddrRange,
+    SparseModuloAddrRange,
 )
 
 AddressMapping = list[list[AddrRange]]
@@ -137,6 +139,45 @@ class ConsecutiveAddressHash(AddressHash):
                         ranges,
                         masks=masks,
                         intlvMatch=destination,
+                    )
+                ]
+            ranges_per_destination.append(destination_ranges)
+
+        return ranges_per_destination
+
+
+class ModuloAddressHash(AddressHash):
+    """Select destinations with modulo address interleaving."""
+
+    def _map(
+        self,
+        ranges: Sequence[AddrRange],
+        num_destinations: int,
+        interleave_size: int,
+    ) -> AddressMapping:
+        intlv_low_bit = get_power_of_two_bits(
+            interleave_size, "Interleave size"
+        )
+
+        ranges_per_destination = []
+        for destination in range(num_destinations):
+            if len(ranges) == 1:
+                destination_ranges = [
+                    ModuloAddrRange(
+                        start=ranges[0].start,
+                        size=ranges[0].size(),
+                        stripes=num_destinations,
+                        stripeMatch=destination,
+                        intlvLowBit=intlv_low_bit,
+                    )
+                ]
+            else:
+                destination_ranges = [
+                    SparseModuloAddrRange(
+                        ranges,
+                        stripes=num_destinations,
+                        stripeMatch=destination,
+                        intlvLowBit=intlv_low_bit,
                     )
                 ]
             ranges_per_destination.append(destination_ranges)
