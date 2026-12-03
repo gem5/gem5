@@ -97,7 +97,7 @@ class MessageBuffer : public SimObject
         // Retry the head later but ensure that it is still at the front of the
         // queue. This prevents an edge case where a line is blocked and a
         // newer request arrives. The blocked head is increased by a delta
-        // that may be less that the newly arrived line's arrival time.
+        // that may be less than the newly arrived line's arrival time.
         recycle(current_time, delta);
 
         if (!ruby_warmup) {
