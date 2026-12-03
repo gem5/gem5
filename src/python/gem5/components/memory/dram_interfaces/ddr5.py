@@ -35,61 +35,84 @@ from m5.objects import DRAMInterface
 # Timings are based on Micron data sheet:
 # https://media-www.micron.com/-/media/client/global/
 # documents/products/data-sheet/dram/ddr5/ddr5_sdram_core.pdf
-# Configuration: 4Gbx8 devices (32Gb addressing)
+# Configuration: 2Gbx8 devices (16Gb addressing; JESD79-5C.01 Table 5)
 # Maximum bandwidth of DDR5_4400_4x8 (4400 MT/s) can be 17.6GB/s
 class DDR5_4400_4x8(DRAMInterface):
-    # size of a single device
-    device_size = "512MiB"
+    # size of a single device: 16Gb (2 Gig x 8)
+    # Source: JESD79-5C.01 Table 5: 16 Gb
+    device_size = "2GiB"
 
     # single channel of 32bit width
     # requires 8-bit wide 4 devices
+    # Source: JESD79-5C.01 Table 5: x8
     device_bus_width = 8
 
     # DDR5 is a BL16 device
+    # Source: JESD79-5C.01 MR0: BL16
     burst_length = 16
 
-    # Each device has a page (row buffer) size of 256B
-    # Four devices lead to a page size of 1KiB
-    device_rowbuffer_size = "256B"
+    # Each x8 device has a page (row buffer) size of 1KiB (1K columns x8)
+    # Four devices lead to a page size of 4KiB
+    # Source: JESD79-5C.01 Table 5: x8 1 KB page
+    device_rowbuffer_size = "1KiB"
 
-    # 4Gbx8 configuration
+    # four x8 devices per rank
     devices_per_rank = 4
 
     ranks_per_channel = 1
 
-    # 4Gbx8 configuration of DDR5 has 8 bank groups,
+    # 16Gb x8 configuration of DDR5 has 8 bank groups,
     # 4 banks per bank group and 32 banks in total
+    # Source: JESD79-5C.01 Table 5: x8 8 BG
     bank_groups_per_rank = 8
+    # Source: JESD79-5C.01 Table 5: x8 32 banks
     banks_per_rank = 32
 
     write_buffer_size = 64
     read_buffer_size = 64
 
     # For 4400 MT/s
+    # Source: JESD79-5C.01 Table 284: DDR5-4400
     tCK = "0.454ns"
 
     # 16 beats across an x32 interface translates to 8 clocks @ 2200 MHz
+    # Source: JESD79-5C.01 Table 331: tCCD_S 8 nCK
     tBURST = "3.632ns"
 
     # For 4400 MT/s, the number is max(8nCK, 5ns)
+    # Source: JESD79-5C.01 Table 331: tCCD_L
     tCCD_L = "5ns"
 
+    # Write to write, same bank group. A full BL16 write on an x8 device
+    # needs no read-modify-write, so tCCD_L_WR2 applies: max(16nCK, 10ns)
+    # Source: JESD79-5C.01 Table 331: tCCD_L_WR2
+    tCCD_L_WR = "10ns"
+
     # page 389 of the data sheet
+    # Source: JESD79-5C.01 Table 284: 4400AN 32-32-32
     tRCD = "14.545ns"
-    tCL = "14.545ns"
-    # tCWL = tCL - 2(nCK)
-    tCWL = "13.637ns"
+    # CL = 32 nCK at this tCK (tAA(min) rounds up to CL nCK)
+    tCL = "14.528ns"
+    # Source: JESD79-5C.01 Table 284: CWL = CL-2
+    # CWL = CL - 2 = 30 nCK
+    tCWL = "13.62ns"
+    # Source: JESD79-5C.01 Table 284: 4400AN 32-32-32
     tRP = "14.545ns"
+    # Source: JESD79-5C.01 Table 284
     tRAS = "32ns"
 
     # RRD_S (different bank group) : 8nCK
+    # Source: JESD79-5C.01 Table 331: tRRD_S 8 nCK
     tRRD = "3.632ns"
 
     # RRD_L (same bank group) is MAX(8nCK, 5ns) for 1KiB page
+    # Source: JESD79-5C.01 Table 331: tRRD_L 1 KB
     tRRD_L = "5ns"
 
     # tFAW for 1KiB page is MAX(32nCK, 14.545ns)
+    # Source: JESD79-5C.01 Table 331: tFAW 1 KB
     tXAW = "14.545ns"
+    # Source: JESD79-5C.01 Table 331: 4 ACT per tFAW
     activation_limit = 4
 
     # Note: could not find the rank to rank delay
@@ -99,9 +122,12 @@ class DDR5_4400_4x8(DRAMInterface):
     tCS = "1ns"
 
     # tRFC (Normal) for 16Gb device is 295ns
+    # Source: JESD79-5C.01 Table 70: 16 Gb tRFC1
     tRFC = "295ns"
 
+    # Source: JESD79-5C.01 Table 331: 2 nCK
     tPPD = "0.908ns"  # 2nCK
+    # Source: JESD79-5C.01 Table 331
     tWR = "30ns"
 
     # Rd/Wr turnaround timings
@@ -110,182 +136,177 @@ class DDR5_4400_4x8(DRAMInterface):
     # wr--wr/rd delays so we can ignore tBURST factor from the following
     # equations while calculating the final value of the timing parameter
     ####################################################################
-    # From the datasheet
-    # (1) tCCD_L_RTW =
+    # From JESD79-5C.01 Tables 330-334 and Micron ddr5_sdram_core.pdf Table 406:
+    # (1) tCCD_L_RTW = tCCD_S_RTW =
     # CL - CWL + RBL/2 + 2 tCK - (Read DQS offset) + (tRPST - 0.5 tCK) + tWPRE
-    # where CWL = CL-2, RBL/2 = tBURST, Read DQS offset = 1ck, tRPST = 1.5tCK
-    # Therefore, tCCD_L_RTW =
-    # (14.545 - 13.637) + (2*0.454) - 0.454 +
-    # ((1.5*0.454)-(0.5*0.454) + (1.5*0.454) = 2.497ns
+    # where CWL = CL-2 and RBL/2 = tBURST. Using mode-register defaults
+    # (MR40 Read DQS offset = 0; MR8 tRPST = 0.5 tCK, tWPRE = 2 tCK, both
+    # valid up to 4800 MT/s per JESD79-5C.01 Table 37 Notes 2 & 6), this is
+    # 2 + 2 - 0 + 0 + 2 = 6 tCK. Higher speed bins override tRTW per Table 38.
+    # Therefore, tRTW = 6 * 0.454 = 2.724ns
 
-    # (2) tCCD_S_RTW =
-    # CL - CWL + RBL/2 + 2 tCK - (Read DQS offset) + (tRPST - 0.5 tCK) + tWPRE
-    # Therefore, tCCD_S_RTW = tCCD_L_RTW = 2.497ns
+    # (2) tCCD_L_WTR = CWL + WBL/2 + max(16nCK,10ns)
+    # (3) tCCD_S_WTR = CWL + WBL/2 + max(4nCK,2.5ns) (<=6400 MT/s; scales
+    #     down above 6400 MT/s per JESD79-5C.01 Tables 333-334)
+    # gem5 adds CWL (tCWL) and WBL/2 (tBURST) itself, so only the last
+    # term goes into tWTR_L and tWTR
 
-    # (3) tCCD_L_WTR =
-    # CWL + WBL/2 + max(16nCK,10ns)
-    # where WBL/2 = tBURST
-    # Therefore,
-    # tCCD_L_WTR = 13.637+10 = 23.637ns
-
-    # (4) tCCD_S_WTR =
-    # CWL + WBL/2 + max(4nCK,2.5ns)
-    # where WBL/2 = tBURST
-    # Therefore,
-    # tCCD_S_WTR = 13.637+2.5 = 16.137ns
-
-    tRTW = "2.497ns"
-    tWTR_L = "23.637ns"
-    tWTR = "16.137ns"
+    # Source: JESD79-5C.01 Table 331 note 5, Table 37: 6 nCK
+    tRTW = "2.724ns"
+    # Source: JESD79-5C.01 Table 331: tCCD_L_WTR
+    tWTR_L = "10ns"
+    # Source: JESD79-5C.01 Table 331: tCCD_S_WTR
+    tWTR = "2.5ns"
 
     # tRTP : max(12nCK, 7.5ns)
+    # Source: JESD79-5C.01 Table 331
     tRTP = "7.5ns"
 
     # <=85C, half for >85C
+    # Source: JESD79-5C.01 Table 69
     tREFI = "3.9us"
 
     # active powerdown and precharge powerdown exit time max(7.5ns, 8nCK)
+    # Source: JESD79-5C.01 Table 60
     tXP = "7.5ns"
 
     # self refresh exit time
     # According to the datasheet tXS = tRFC = 295ns (normal Refresh mode)
+    # Source: JESD79-5C.01 Table 56: tXS = tRFC1
     tXS = "295ns"
 
     page_policy = "close_adaptive"
 
+    # self refresh exit to commands needing a locked DLL: tDLLK(min)
+    # = 1280 nCK
+    # Source: JESD79-5C.01 Table 56, Table 28
+    tXSDLL = "581.12ns"
+
     # Power related parameters
     # Reference: https://media-www.micron.com/-/media/client/global/
     # documents/products/data-sheet/dram/ddr5/16gb_ddr5_sdram_diereva.pdf
-    # Using the values for DDR5-4800
-    # DDR5 has one voltage domain, so all the
-    # CurrentVariable2 params should not be used or set to 0
-    IDD0 = "122mA"
+    # Using the x8 values for DDR5-4800
+    # DDR5 has VDD 1.1 V, VDDQ 1.1 V and VPP 1.8 V (JESD79-5C.01
+    # Table 3); only the VDD currents are populated here.
+    # DDR5 power-down keeps the DLL on (fast exit), so the power-down
+    # currents go in the fast-exit fields IDD2P1/IDD3P1.
+    IDD0 = "103mA"
     # Using the value of IDD2P
-    IDD2P0 = "88mA"
+    # Source: Micron 16gb_ddr5_sdram_dierevA.pdf Rev. C Table 6: DDR5-4800, x8
+    IDD2P1 = "88mA"
     IDD2N = "92mA"
     # Using the value of IDD3P
-    IDD3P0 = "140mA"
+    # Source: Micron 16gb_ddr5_sdram_dierevA.pdf Rev. C Table 6: DDR5-4800, x8
+    IDD3P1 = "140mA"
     IDD3N = "142mA"
-    IDD4W = "479mA"
-    IDD4R = "530mA"
+    IDD4W = "349mA"
+    IDD4R = "377mA"
     # IDD5B - 277, IDD5C -- 135mA, IDD5F -- 262mA in the datasheet
+    # Source: Micron 16gb_ddr5_sdram_dierevA.pdf Rev. C Table 6: DDR5-4800, x8
     IDD5 = "277mA"
     # IDD6N
+    # Source: Micron 16gb_ddr5_sdram_dierevA.pdf Rev. C Table 6: DDR5-4800, x8
     IDD6 = "102mA"
 
+    # Source: JESD79-5C.01: VDD 1.1 V
     VDD = "1.1V"
 
 
 # Maximum bandwidth of DDR5_6400_4x8 (6400 MT/s) can be 25.6GB/s
 class DDR5_6400_4x8(DDR5_4400_4x8):
     # For 6400 MT/s
+    # Source: JESD79-5C.01 Table 289: DDR5-6400
     tCK = "0.312ns"
 
     # 16 beats across an x32 interface translates to 8 clocks @ 3200 MHz
+    # Source: JESD79-5C.01 Table 332: tCCD_S 8 nCK
     tBURST = "2.496ns"
 
+    # Source: JESD79-5C.01 Table 289: 6400AN 46-46-46
     tRCD = "14.375ns"
-    tCL = "14.375ns"
-    # tCWL = tCL - 2(nCK)
-    tCWL = "13.751ns"
+    # CL = 46 nCK at this tCK (tAA(min) rounds up to CL nCK)
+    tCL = "14.352ns"
+    # Source: JESD79-5C.01 Table 289: CWL = CL-2
+    # CWL = CL - 2 = 44 nCK
+    tCWL = "13.728ns"
+    # Source: JESD79-5C.01 Table 289: 6400AN 46-46-46
     tRP = "14.375ns"
 
     # RRD_S (different bank group) : 8nCK
+    # Source: JESD79-5C.01 Table 332: tRRD_S 8 nCK
     tRRD = "2.496ns"
 
     # RRD_L (same bank group) is MAX(8nCK, 5ns) for 1KiB page
+    # Source: JESD79-5C.01 Table 332: tRRD_L 1 KB
     tRRD_L = "5ns"
 
     # tFAW for 1KiB page is MAX(32 CK, 10.00ns)
+    # Source: JESD79-5C.01 Table 332: tFAW 1 KB
     tXAW = "10ns"
 
-    # Rd/Wr turnaround timings
-    ###################################################################
-    # Note: gem5 adds tBURST separately while calculting rd--rd/wr or
-    # wr--wr/rd delays so we can ignore tBURST factor from the following
-    # equations while calculating the final value of the timing parameter
-    ####################################################################
-    # From the datasheet
-    # (1) tCCD_L_RTW =
-    # CL - CWL + RBL/2 + 2 tCK - (Read DQS offset) + (tRPST - 0.5 tCK) + tWPRE
-    # where CWL = CL-2, RBL/2 = tBURST, Read DQS offset = 1ck, tRPST = 1.5tCK
-    # Therefore, tCCD_L_RTW =
-    # (14.375 - 13.751) + (2*0.312) - 0.312 + ((1.5*0.312)-(0.5*0.312)
-    # + (1.5*0.312) = 1.716ns
+    # tCCD_L_RTW = tCCD_S_RTW: JESD79-5C.01 Table 38 (Notes 2, 4, 7, 8) and
+    # Micron ddr5_sdram_core.pdf (Notes 37, 38) require tWPRE >= 3 tCK and
+    # tRPST = 1.5 tCK for 5200-6400 MT/s. With MR40 Read DQS offset = 0:
+    # (CL - CWL) + 2 - 0 + (1.5 - 0.5) + 3 = 8 tCK = 8 * 0.312 = 2.496ns
+    tRTW = "2.496ns"
 
-    # (2) tCCD_S_RTW =
-    # CL - CWL + RBL/2 + 2 tCK - (Read DQS offset) + (tRPST - 0.5 tCK) + tWPRE
-    # Therefore, tCCD_S_RTW = tCCD_L_RTW = 1.716ns
+    # 2nCK (JESD79-5C.01 Table 332)
+    tPPD = "0.624ns"
 
-    # (3) tCCD_L_WTR =
-    # CWL + WBL/2 + max(16nCK,10ns)
-    # where WBL/2 = tBURST
-    # Therefore,
-    # tCCD_L_WTR = 13.751+10 = 23.751ns
-
-    # (4) tCCD_S_WTR =
-    # CWL + WBL/2 + max(4nCK,2.5ns)
-    # where WBL/2 = tBURST
-    # Therefore,
-    # tCCD_S_WTR = 13.751+2.5 = 16.251ns
-
-    tRTW = "1.716ns"
-    tWTR_L = "23.751ns"
-    tWTR = "16.251ns"
+    # self refresh exit to commands needing a locked DLL: tDLLK(min)
+    # = 2048 nCK
+    # Source: JESD79-5C.01 Table 56, Table 28
+    tXSDLL = "638.976ns"
 
 
 # Maximum bandwidth of DDR5_8400_4x8 (8400 MT/s) can be 33.6GB/s
-# Most of the timing parameters for DDR5_8400_4x8 are TBD in
-# the datasheet referred above.
-# The TBD parameters are extrapolated from the speed bins mentioned above.
+# Micron ddr5_sdram_core.pdf Rev. D gives the 8400AN core timings
+# (Table 370) but leaves the 8000-8800 command table TBD;
+# 8400 MT/s timings follow JEDEC JESD79-5C.01 (Tables 38, 294, 334).
 class DDR5_8400_4x8(DDR5_4400_4x8):
     # For 8400 MT/s
+    # Source: JESD79-5C.01 Table 294: DDR5-8400
     tCK = "0.238ns"
 
     # 16 beats across an x32 interface translates to 8 clocks @ 4200 MHz
+    # Source: JESD79-5C.01 Table 334: tCCD_S 8 nCK
     tBURST = "1.904ns"
 
+    # Source: JESD79-5C.01 Table 294: 8400AN 60-60-60
     tRCD = "14.285ns"
-    tCL = "14.285ns"
-    tCWL = "13.809ns"
+    # CL = 60 nCK at this tCK (tAA(min) rounds up to CL nCK)
+    tCL = "14.28ns"
+    # Source: JESD79-5C.01 Table 294: CWL = CL-2
+    # CWL = CL - 2 = 58 nCK
+    tCWL = "13.804ns"
+    # Source: JESD79-5C.01 Table 294: 8400AN 60-60-60
     tRP = "14.285ns"
 
-    # RRD_S (different bank group) : 8nCK
+    # RRD_S (different bank group) : 8nCK (JESD79-5C.01 Table 334)
     tRRD = "1.904ns"
 
-    # tFAW for 1KiB page is MAX(32 CK, 10.00ns)
-    tXAW = "10ns"
+    # RRD_L (same bank group) for 1KiB page is max(8nCK, 4.000ns)
+    # (JESD79-5C.01 Table 334; SK hynix 32Gb M-die Rev. 1.2 Table 324)
+    tRRD_L = "4ns"
 
-    # Rd/Wr turnaround timings
-    ###################################################################
-    # Note: gem5 adds tBURST separately while calculting rd--rd/wr or
-    # wr--wr/rd delays so we can ignore tBURST factor from the following
-    # equations while calculating the final value of the timing parameter
-    ####################################################################
-    # From the datasheet
-    # (1) tCCD_L_RTW =
-    # CL - CWL + RBL/2 + 2 tCK - (Read DQS offset) + (tRPST - 0.5 tCK) + tWPRE
-    # where CWL = CL-2, RBL/2 = tBURST, Read DQS offset = 1ck, tRPST = 1.5tCK
-    # Therefore, tCCD_L_RTW =
-    # (14.285 - 13.809) + (2*0.238) - 0.238 + ((1.5*0.238)-(0.5*0.238)
-    # + (1.5*0.238) = 1.309ns
+    # tFAW for 1KiB page is MAX(32 CK, 7.619ns) (JESD79-5C.01 Table 334)
+    tXAW = "7.619ns"
 
-    # (2) tCCD_S_RTW =
-    # CL - CWL + RBL/2 + 2 tCK - (Read DQS offset) + (tRPST - 0.5 tCK) + tWPRE
-    # Therefore, tCCD_S_RTW = tCCD_L_RTW = 1.309ns
+    # tCCD_L_RTW = tCCD_S_RTW: JESD79-5C.01 Table 38 (Notes 2, 4, 6, 7, 8)
+    # and Micron ddr5_sdram_core.pdf (Notes 37-39) require tWPRE = 4 tCK and
+    # tRPST = 1.5 tCK for 6800-8800 MT/s. With MR40 Read DQS offset = 0:
+    # (CL - CWL) + 2 - 0 + (1.5 - 0.5) + 4 = 9 tCK = 9 * 0.238 = 2.142ns
+    tRTW = "2.142ns"
 
-    # (3) tCCD_L_WTR =
-    # CWL + WBL/2 + max(16nCK,10ns)
-    # where WBL/2 = tBURST
-    # Therefore,
-    # tCCD_L_WTR =13.809+10 = 23.809ns
+    # tCCD_S_WTR = CWL + WBL/2 + Max(4nCK, 1.904ns) at 8400 MT/s
+    # (JESD79-5C.01 Table 334; SK hynix 32Gb M-die Rev. 1.2 Table 324).
+    # gem5 adds tCWL and tBURST itself.
+    tWTR = "1.904ns"
 
-    # (4) tCCD_S_WTR =
-    # CWL + WBL/2 + max(4nCK,2.5ns)
-    # where WBL/2 = tBURST
-    # Therefore,
-    # tCCD_S_WTR = 13.809+2.5 = 16.309ns
+    # 4nCK for 8000-8800 MT/s (JESD79-5C.01 Table 334)
+    tPPD = "0.952ns"
 
-    tRTW = "1.309ns"
-    tWTR_L = "23.809ns"
-    tWTR = "16.309ns"
+    # self refresh exit to commands needing a locked DLL: tDLLK(min)
+    # = 2560 nCK
+    # Source: JESD79-5C.01 Table 56, Table 28
+    tXSDLL = "609.28ns"
