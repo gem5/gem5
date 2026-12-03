@@ -41,10 +41,7 @@ from gem5.components.memory import SingleChannelDDR3_1600
 from gem5.components.processors.cpu_types import CPUTypes
 from gem5.components.processors.simple_processor import SimpleProcessor
 from gem5.isas import ISA
-from gem5.resources.resource import (
-    CheckpointResource,
-    obtain_resource,
-)
+from gem5.resources.resource import obtain_resource
 from gem5.simulate.simulator import Simulator
 from gem5.utils.requires import requires
 
@@ -75,16 +72,10 @@ board = X86Board(
 )
 
 # Set the Full System workload.
-board.set_kernel_disk_workload(
-    kernel=obtain_resource(
-        "x86-linux-kernel-5.4.49", resource_version="1.0.0"
-    ),
-    disk_image=obtain_resource(
-        "x86-ubuntu-18.04-img", resource_version="1.0.0"
-    ),
-    checkpoint=obtain_resource(
-        "x86-fs-test-checkpoint-v24-0", resource_version="4.0.0"
-    ),
+board.set_workload(
+    obtain_resource(
+        "x86-fs-test-checkpoint-workload", resource_version="1.0.0"
+    )
 )
 
 sim = Simulator(board=board, full_system=True, max_ticks=10**10)
