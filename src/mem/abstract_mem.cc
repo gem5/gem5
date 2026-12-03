@@ -426,6 +426,9 @@ AbstractMemory::access(PacketPtr pkt)
                 pkt->setData(host_addr);
                 (*(pkt->getAtomicOp()))(host_addr);
             }
+            if (!lockedAddrList.empty()) {
+                checkLockedAddrList(pkt);
+            }
         } else {
             std::vector<uint8_t> overwrite_val(pkt->getSize());
             uint64_t condition_val64;
@@ -456,8 +459,12 @@ AbstractMemory::access(PacketPtr pkt)
                     panic("Invalid size for conditional read/write\n");
             }
 
-            if (overwrite_mem)
+            if (overwrite_mem) {
                 std::memcpy(host_addr, &overwrite_val[0], pkt->getSize());
+                if (!lockedAddrList.empty()) {
+                    checkLockedAddrList(pkt);
+                }
+            }
 
             assert(!pkt->req->isInstFetch());
             TRACE_PACKET("Read/Write");
