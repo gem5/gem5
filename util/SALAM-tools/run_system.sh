@@ -163,12 +163,14 @@ RUN_SCRIPT="$BINARY $DEBUG_FLAGS --outdir=$OUTDIR \
 			--accbench=$BENCH \
 			--acccfg=$CONFIG_NAME $CACHE_OPTS"
 
-if (! "$M5_PATH"/util/SALAM-tools/SALAM-Configurator/systembuilder.py --sys-name "$BENCH" --bench-path "$BENCH_PATH" --config-name $CONFIG_NAME) then
-	echo "Configurator failed"
-	exit 1
-fi
+if [ "$BUILD" == True ]; then
+  if ! "$M5_PATH"/util/SALAM-tools/SALAM-Configurator/systembuilder.py \
+    --sys-name "$BENCH" --bench-path "$BENCH_PATH" \
+    --config-name "$CONFIG_NAME"; then
+    echo "Configurator failed"
+    exit 1
+  fi
 
-if [ $BUILD == True ]; then
   echo "Building Bench"
   if ! make all -C "$ACC_BENCH_PATH/$BENCH_PATH"; then
     echo "Benchmark build failed"
