@@ -33,6 +33,7 @@
 #include "salam/llvm_interface.hh"
 
 #include <functional>
+#include <numeric>
 #include <set>
 
 #include "debug/SALAMFUInventory.hh"
@@ -1360,7 +1361,8 @@ LLVMInterface::printResults()
     hw->salam_power_model->printInvocation(std::cout);
 
     // Compute clock period in nanoseconds.
-    double cycle_time = clockPeriod() / sim_clock::as_float::ns;
+    const Tick period = clockPeriod();
+    const double cycle_time = period / sim_clock::as_float::ns;
 
     auto hwTimingMS =
         std::chrono::duration_cast<std::chrono::milliseconds>(hwTime);
@@ -1467,7 +1469,13 @@ LLVMInterface::printResults()
     std::cout << "   Invocation duration:             " << elapsed << " ticks"
               << std::endl;
     std::cout << "   Runtime:                         "
-              << elapsed / sim_clock::as_float::us << " us" << std::endl;
+              << elapsed / sim_clock::as_float::us << " us ("
+              << elapsed / period;
+    if (const Tick remainder = elapsed % period; remainder != 0) {
+        const Tick divisor = std::gcd(remainder, period);
+        std::cout << " + " << remainder / divisor << "/" << period / divisor;
+    }
+    std::cout << " accelerator cycles)" << std::endl;
     static const char *categories[NumCycleCategories] = {
         "issuing", "waiting for a functional unit", "waiting for memory",
         "waiting for compute", "other"};
