@@ -13,6 +13,7 @@
 # modified or unmodified, in source code or in binary form.
 #
 # Copyright (c) 2006 The Regents of The University of Michigan
+# Copyright (c) 2026 Google LLC
 # All rights reserved.
 #
 # Redistribution and use in source and binary forms, with or without
@@ -61,6 +62,7 @@ if env['CONF']['BUILD_ISA']:
     Source('ftq.cc')
     Source('fu_pool.cc')
     Source('iew.cc')
+    Source('inst_buffer.cc')
     Source('inst_queue.cc')
     Source('lsq.cc')
     Source('lsq_unit.cc')
@@ -102,3 +104,5 @@ if env['CONF']['BUILD_ISA']:
     SimObject('O3Checker.py', sim_objects=[], tags=['isa'])
 
     GTest('vec_mem_pack.test', 'vec_mem_pack.test.cc')
+    GTest('inst_buffer.test', 'inst_buffer.test.cc', 'inst_buffer.cc',
+        with_tag('gem5 trace'))
