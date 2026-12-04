@@ -92,6 +92,8 @@ MLOP::MLOP(const MLOPPrefetcherParams &p)
               "must be less than the bit vector size\n",
               name());
     }
+    fatal_if(useVirtualAddresses,
+             "%s: MLOP currently requires physical-address training", name());
     offsetTable.assign(2 * maxOffset + 1, OffsetEntry(lookaheadLevels, 0));
 }
 
@@ -231,7 +233,8 @@ MLOP::calculatePrefetch(const PrefetchInfo &pfi,
 
     // A trigger access is a miss, or a hit on a previously-prefetched line.
     const bool is_trigger =
-        pfi.isCacheMiss() || cache.hasBeenPrefetched(addr, pfi.isSecure());
+        pfi.isCacheMiss() ||
+        cache.hasBeenPrefetched(pfi.getPaddr(), pfi.isSecure());
     if (updateScoresWithAccess(block, pfi.isSecure(), is_trigger)) {
         accessCounter++;
     }
@@ -257,6 +260,23 @@ MLOP::calculatePrefetch(const PrefetchInfo &pfi,
         const int32_t prio = int32_t(lookaheadLevels - L);
         addresses.emplace_back(pf_addr, prio);
         issued++;
+    }
+}
+
+void
+MLOP::notifyEvict(const EvictionInfo &info)
+{
+    const Addr block = info.addr >> lBlkSize;
+    const AMTEntry::KeyType key{block / bitVectorSize, info.isSecure};
+
+    AMTEntry *entry = amt.findEntry(key);
+    if (entry == nullptr) {
+        return;
+    }
+
+    entry->bitVector &= ~(1ULL << (block & regionMask));
+    if (entry->bitVector == 0) {
+        amt.invalidate(entry);
     }
 }
 

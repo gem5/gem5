@@ -42,12 +42,14 @@
  *
  *
  * Scores every candidate offset at every lookahead level (1..N) against
- * an Access Map Table of recently-touched regions. Each evaluation epoch,
- * every offset tied for the top score at a level is kept (ties are not
- * broken), with longer lookaheads claiming their offsets first so a
- * shorter lookahead cannot reclaim one already won by a longer one. This
- * mirrors the reference DPC3 submission's own `best_offsets` handling
- * (see References above). Prefetches are then issued in
+ * an Access Map Table of recently-touched regions, tracked by physical
+ * address only (use_virtual_addresses = False) so that AMT eviction
+ * notifications reliably clear the right region's history. Each
+ * evaluation epoch, every offset tied for the top score at a level is
+ * kept, with longer lookaheads claiming their offsets first so a shorter
+ * lookahead cannot reclaim one already won by a longer one.
+ * This mirrors the reference DPC3 submission's own `best_offsets`
+ * handling (References above). Prefetches are then issued in
  * increasing-lookahead order, soonest-needed first, up to the `degree`
  * param's cap on prefetches issued per access. So if enough offsets tie
  * at a short lookahead, that cap can be reached before longer-lookahead
@@ -89,6 +91,10 @@ class MLOP : public Queued
                            const CacheAccessor &cache) override;
 
   private:
+    using EvictionInfo = CacheDataUpdateProbeArg;
+    /** Clears an evicted block's AMT bit; requires physical addressing. */
+    void notifyEvict(const EvictionInfo &info) override;
+
     /** A lookahead level, in [1, lookaheadLevels]. */
     using LookaheadLevel = unsigned;
     /** A signed displacement from the triggering block, in cache lines. */
