@@ -57,7 +57,7 @@ TLBIOp::captureIssuerContext(ThreadContext *tc)
     currentEL = currEL(tc);
 
     if (!HaveExt(tc, ArmExtension::VIRTUALIZATION)) {
-        vmid = 0;
+        vmid = std::nullopt;
     } else if (inAArch64(tc) || ELIs64(tc, EL2)) {
         vmid = MMU::CachedState::getVMID(tc);
     } else {
