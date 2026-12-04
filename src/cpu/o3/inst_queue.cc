@@ -1523,6 +1523,13 @@ InstructionQueue::doSquash(ThreadID tid)
             squashed_inst->setIssued();
             squashed_inst->setCanCommit();
             squashed_inst->clearInIQ();
+        } else {
+            // The instruction already issued. The memory dependence unit
+            // forgets about it below, so it must not complete as if it
+            // hadn't been squashed. The ROB would only mark it squashed
+            // later if it squashes a limited number of instructions per
+            // cycle.
+            squashed_inst->setSquashed();
         }
 
         // IQ clears out the heads of the dependency graph only when
