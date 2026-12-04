@@ -1,0 +1,172 @@
+{
+  "schema": 1,
+  "resources": [
+    {
+      "id": "x86-ubuntu-24.04-img",
+      "resource_version": "4.0.0",
+      "category": "disk-image",
+      "url": "https://dist.gem5.org/dist/develop/images/x86/ubuntu-24-04/x86-ubuntu-24.04-20250515.gz",
+      "md5sum": "fb91c0ef6a6120a3411cddb7d7fce47e",
+      "size": 5242880000,
+      "is_zipped": true,
+      "is_tar_archive": false
+    },
+    {
+      "id": "riscv-ubuntu-24.04-img",
+      "resource_version": "2.0.0",
+      "category": "disk-image",
+      "url": "https://dist.gem5.org/dist/develop/images/riscv/ubuntu-24-04/riscv-ubuntu-24.04-20250515.gz",
+      "md5sum": "1c1191dfe51857076aee800def85bc76",
+      "size": 5242880000,
+      "is_zipped": true
+    },
+    {
+      "id": "arm-ubuntu-24.04-img",
+      "resource_version": "3.0.0",
+      "category": "disk-image",
+      "url": "https://dist.gem5.org/dist/develop/images/arm/ubuntu-24-04/arm-ubuntu-24.04-20250515.gz",
+      "md5sum": "fd744a46c86423aa0fca98f785a684c1",
+      "size": 4823449600,
+      "is_zipped": true,
+      "is_tar_archive": false
+    },
+    {
+      "id": "x86-npb",
+      "resource_version": "1.0.0",
+      "category": "disk-image",
+      "url": "https://dist.gem5.org/dist/develop/images/x86/ubuntu-18-04/npb.img.gz",
+      "md5sum": "68073181c1ecca2347ad18c3577e0cd9",
+      "size": 789786106,
+      "is_zipped": true
+    },
+    {
+      "id": "x86-gapbs",
+      "resource_version": "1.0.0",
+      "category": "disk-image",
+      "url": "https://dist.gem5.org/dist/develop/images/x86/ubuntu-18-04/gapbs.img.gz",
+      "md5sum": "c9217a88eff20e5547be87368a1499c1",
+      "size": 1020006144,
+      "is_zipped": true
+    },
+    {
+      "id": "x86-ubuntu-18.04-img",
+      "resource_version": "1.0.0",
+      "category": "disk-image",
+      "url": "https://dist.gem5.org/dist/develop/images/x86/ubuntu-18-04/x86-ubuntu.img.gz",
+      "md5sum": "90e363abf0ddf22eefa2c7c5c9391c49",
+      "size": 688119691,
+      "is_zipped": true
+    },
+    {
+      "id": "x86-ubuntu-24.04-gpu-img",
+      "resource_version": "1.0.0",
+      "category": "disk-image",
+      "url": "https://gem5dist.blob.core.windows.net/dist/v24-0/gpu-fs/diskimage/x86-ubuntu-rocm70.gz",
+      "md5sum": "3b112008322fe9812b861cbc3e91984c",
+      "size": 58720256000,
+      "is_zipped": true,
+      "is_tar_archive": false
+    },
+    {
+      "id": "x86-ubuntu-24.04-npb-img",
+      "resource_version": "5.0.0",
+      "category": "disk-image",
+      "url": "https://dist.gem5.org/dist/develop/images/x86/ubuntu-24.04-npb/x86-ubuntu-npb-20250515.gz",
+      "md5sum": "adf0912cebbc1c0c6f5eb527f9aecd35",
+      "size": 5242880000,
+      "is_zipped": true,
+      "is_tar_archive": false
+    },
+    {
+      "id": "x86-linux-kernel-6.8.0-52-generic",
+      "resource_version": "1.0.0",
+      "category": "kernel",
+      "url": "https://dist.gem5.org/dist/develop/kernels/x86/static/vmlinux-x86-ubuntu-6.8.0-52-generic",
+      "md5sum": "b52643aeb5dcd604eaf07836bb2e1605",
+      "size": 64582420,
+      "is_zipped": false
+    },
+    {
+      "id": "x86-linux-kernel-5.4.49",
+      "resource_version": "1.0.0",
+      "category": "kernel",
+      "url": "https://dist.gem5.org/dist/develop/kernels/x86/static/vmlinux-5.4.49",
+      "md5sum": "60a53c7d47d7057436bf4b9df707a841",
+      "size": 26557912,
+      "is_zipped": false
+    },
+    {
+      "id": "x86-linux-kernel-4.19.83",
+      "resource_version": "1.0.0",
+      "category": "kernel",
+      "url": "https://dist.gem5.org/dist/develop/kernels/x86/static/vmlinux-4.19.83",
+      "md5sum": "28228eac2eea81ee3ce36305b7641c18",
+      "size": 24487616,
+      "is_zipped": false
+    },
+    {
+      "id": "x86-linux-kernel-6.8.0-gpu",
+      "resource_version": "1.0.0",
+      "category": "kernel",
+      "url": "https://gem5dist.blob.core.windows.net/dist/v24-0/gpu-fs/kernel/vmlinux-rocm70.gz",
+      "md5sum": "32019d76c824d537df70150ecf189e82",
+      "size": 66686376,
+      "is_zipped": true
+    },
+    {
+      "id": "arm64-linux-kernel-6.8.12",
+      "resource_version": "1.0.0",
+      "category": "kernel",
+      "url": "https://dist.gem5.org/dist/develop/kernels/arm/static/arm64-vmlinux-6.8.12",
+      "md5sum": "9e82537f0834ebe00dbaa9004b61bf7d",
+      "size": 166362224,
+      "is_zipped": false
+    },
+    {
+      "id": "arm64-linux-kernel-6.18.19",
+      "resource_version": "1.0.0",
+      "category": "kernel",
+      "url": "https://dist.gem5.org/dist/develop/kernels/arm/static/arm64-vmlinux.arm64-6.18.19",
+      "md5sum": "3dfe5a1b196a332c1bdb368c827db48d",
+      "size": 152377808,
+      "is_zipped": false
+    },
+    {
+      "id": "arm32-linux-kernel-4.18.0",
+      "resource_version": "1.0.0",
+      "category": "kernel",
+      "url": "https://dist.gem5.org/dist/develop/kernels/arm/static/arm32-vmlinux.arm-4.18.0",
+      "md5sum": "f8c42b97ed226163ed11c853e2fd5b9c",
+      "size": 152377808,
+      "is_zipped": false
+    },
+    {
+      "id": "arm64-linux-kernel-4.18.0",
+      "resource_version": "1.0.0",
+      "category": "kernel",
+      "url": "https://dist.gem5.org/dist/develop/kernels/arm/static/vmlinux.arm64-4.18.0",
+      "md5sum": "29c4059d3b1b043e16bfbd8487acbcae",
+      "size": 152377808,
+      "is_zipped": false
+    },
+    {
+      "id": "riscv-linux-6.8.12-kernel",
+      "resource_version": "1.0.0",
+      "category": "kernel",
+      "url": "https://dist.gem5.org/dist/develop/kernels/riscv/static/riscv-vmlinux-6.8.12",
+      "md5sum": "c29f3fce21f128870ebf769f8caef720",
+      "size": 18874368,
+      "is_zipped": false,
+      "is_tar_archive": false
+    },
+    {
+      "id": "riscv-lupio-linux-kernel",
+      "resource_version": "1.0.0",
+      "category": "kernel",
+      "url": "https://dist.gem5.org/dist/develop/kernels/riscv/static/lupio-linux-20220727",
+      "md5sum": "1b7d6523647db85f9dd2b00d751f5f6f",
+      "size": 12802320,
+      "is_zipped": false
+    }
+  ]
+}

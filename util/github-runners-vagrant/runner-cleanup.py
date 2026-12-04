@@ -47,10 +47,15 @@ def cleanup():
         raise RuntimeError(
             "Refusing cleanup: a worker exists or its state is unavailable"
         )
-    subprocess.run(["sudo", "-n", "rm", "-rf", "--", "_work"], check=True)
     containers = docker("ps", "-aq").split()
     if containers:
         docker("rm", "-f", *containers)
+    resource_view = Path("/usr/local/sbin/gem5-resource-view")
+    if resource_view.exists():
+        subprocess.run(
+            ["sudo", "-n", str(resource_view), "cleanup-all"], check=True
+        )
+    subprocess.run(["sudo", "-n", "rm", "-rf", "--", "_work"], check=True)
     docker("volume", "prune", "--all", "--force")
     docker("network", "prune", "--force")
     docker("builder", "prune", "--all", "--force", "--keep-storage", "4GB")

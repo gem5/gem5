@@ -1,0 +1,5 @@
+---
+# Preserve deployed JSON manifest and provenance bytes in this tool directory.
+BasedOnStyle: InheritParentConfig
+Language: Json
+DisableFormat: true
