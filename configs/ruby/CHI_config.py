@@ -774,12 +774,12 @@ class CHI_HNF(CHI_Node):
         pairing = None
 
     _addr_ranges = {}
-    address_hash = ConsecutiveAddressHash()
+    _address_hash = ConsecutiveAddressHash()
 
     @classmethod
     def createAddrRanges(cls, sys_mem_ranges, cache_line_size, hnfs):
         # Create the HNFs hashed addr ranges
-        mapping = cls.address_hash.map(
+        mapping = cls._address_hash.map(
             sys_mem_ranges,
             len(hnfs),
             cache_line_size,

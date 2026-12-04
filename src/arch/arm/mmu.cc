@@ -1341,7 +1341,7 @@ MMU::translateComplete(const RequestPtr &req, ThreadContext *tc,
 }
 
 vmid_t
-MMU::CachedState::getVMID(ThreadContext *tc) const
+MMU::CachedState::getVMID(ThreadContext *tc)
 {
     AA64MMFR1 mmfr1 = tc->readMiscReg(MISCREG_ID_AA64MMFR1_EL1);
     VTCR_t vtcr = tc->readMiscReg(MISCREG_VTCR_EL2);

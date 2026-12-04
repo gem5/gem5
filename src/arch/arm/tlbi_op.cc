@@ -45,17 +45,37 @@ namespace gem5
 
 namespace ArmISA {
 
-bool
-TLBIOp::match(TlbEntry* te, vmid_t vmid) const
+void
+TLBIOp::captureIssuerContext(ThreadContext *tc)
 {
-    return matchEntry(te, vmid) && (attr != Attr::ExcludeXS || !te->xs);
+    if (issuerCaptured) {
+        return;
+    }
+
+    issuerCaptured = true;
+    el2Enabled = EL2Enabled(tc);
+    currentEL = currEL(tc);
+
+    if (!HaveExt(tc, ArmExtension::VIRTUALIZATION)) {
+        vmid = std::nullopt;
+    } else if (inAArch64(tc) || ELIs64(tc, EL2)) {
+        vmid = MMU::CachedState::getVMID(tc);
+    } else {
+        vmid = bits(tc->readMiscReg(MISCREG_VTTBR), 55, 48);
+    }
+}
+
+bool
+TLBIOp::match(TlbEntry *te, vmid_t curr_vmid) const
+{
+    return matchEntry(te, vmid.value_or(curr_vmid)) &&
+           (attr != Attr::ExcludeXS || !te->xs);
 }
 
 void
 TLBIALL::operator()(ThreadContext* tc)
 {
-    el2Enabled = EL2Enabled(tc);
-    currentEL = currEL(tc);
+    captureIssuerContext(tc);
 
     getMMUPtr(tc)->flush(*this);
 
@@ -77,7 +97,7 @@ TLBIALL::matchEntry(TlbEntry* te, vmid_t vmid) const
 void
 ITLBIALL::operator()(ThreadContext* tc)
 {
-    el2Enabled = EL2Enabled(tc);
+    captureIssuerContext(tc);
     getMMUPtr(tc)->iflush(*this);
 }
 
@@ -90,7 +110,7 @@ ITLBIALL::matchEntry(TlbEntry* te, vmid_t vmid) const
 void
 DTLBIALL::operator()(ThreadContext* tc)
 {
-    el2Enabled = EL2Enabled(tc);
+    captureIssuerContext(tc);
     getMMUPtr(tc)->dflush(*this);
 }
 
@@ -122,7 +142,7 @@ TLBIALLEL::matchEntry(TlbEntry* te, vmid_t vmid) const
 void
 TLBIVMALL::operator()(ThreadContext* tc)
 {
-    el2Enabled = EL2Enabled(tc);
+    captureIssuerContext(tc);
 
     getMMUPtr(tc)->flush(*this);
 
@@ -144,7 +164,7 @@ TLBIVMALL::matchEntry(TlbEntry* te, vmid_t vmid) const
 void
 TLBIASID::operator()(ThreadContext* tc)
 {
-    el2Enabled = EL2Enabled(tc);
+    captureIssuerContext(tc);
 
     getMMUPtr(tc)->flushStage1(*this);
     CheckerCPU *checker = tc->getCheckerCpuPtr();
@@ -164,7 +184,7 @@ TLBIASID::matchEntry(TlbEntry* te, vmid_t vmid) const
 void
 ITLBIASID::operator()(ThreadContext* tc)
 {
-    el2Enabled = EL2Enabled(tc);
+    captureIssuerContext(tc);
     getMMUPtr(tc)->iflush(*this);
 }
 
@@ -177,7 +197,7 @@ ITLBIASID::matchEntry(TlbEntry* te, vmid_t vmid) const
 void
 DTLBIASID::operator()(ThreadContext* tc)
 {
-    el2Enabled = EL2Enabled(tc);
+    captureIssuerContext(tc);
     getMMUPtr(tc)->dflush(*this);
 }
 
@@ -222,6 +242,7 @@ TLBIMVAA::lookupGen(vmid_t vmid) const
 void
 TLBIMVAA::operator()(ThreadContext* tc)
 {
+    captureIssuerContext(tc);
     getMMUPtr(tc)->flushStage1(*this);
 
     CheckerCPU *checker = tc->getCheckerCpuPtr();
@@ -257,6 +278,7 @@ TLBIMVA::lookupGen(vmid_t vmid) const
 void
 TLBIMVA::operator()(ThreadContext* tc)
 {
+    captureIssuerContext(tc);
     getMMUPtr(tc)->flushStage1(*this);
 
     CheckerCPU *checker = tc->getCheckerCpuPtr();
@@ -276,6 +298,7 @@ TLBIMVA::matchEntry(TlbEntry* te, vmid_t vmid) const
 void
 ITLBIMVA::operator()(ThreadContext* tc)
 {
+    captureIssuerContext(tc);
     getMMUPtr(tc)->iflush(*this);
 }
 
@@ -288,6 +311,7 @@ ITLBIMVA::matchEntry(TlbEntry* te, vmid_t vmid) const
 void
 DTLBIMVA::operator()(ThreadContext* tc)
 {
+    captureIssuerContext(tc);
     getMMUPtr(tc)->dflush(*this);
 }
 
@@ -300,6 +324,7 @@ DTLBIMVA::matchEntry(TlbEntry* te, vmid_t vmid) const
 void
 TLBIIPA::operator()(ThreadContext* tc)
 {
+    captureIssuerContext(tc);
     getMMUPtr(tc)->flushStage2(*this);
 
     CheckerCPU *checker = tc->getCheckerCpuPtr();
