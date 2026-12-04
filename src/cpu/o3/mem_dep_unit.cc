@@ -28,6 +28,7 @@
 
 #include "cpu/o3/mem_dep_unit.hh"
 
+#include <algorithm>
 #include <map>
 #include <memory>
 #include <vector>
@@ -394,11 +395,17 @@ MemDepUnit::reschedule(const DynInstPtr &inst)
 void
 MemDepUnit::replay()
 {
-    DynInstPtr temp_inst;
+    ListIt replay_it = instsToReplay.begin();
 
-    // For now this replay function replays all waiting memory ops.
-    while (!instsToReplay.empty()) {
-        temp_inst = instsToReplay.front();
+    while (replay_it != instsToReplay.end()) {
+        const DynInstPtr &temp_inst = *replay_it;
+
+        // An instruction waiting for free LSQ entries stays rescheduled.
+        // The LSQ replays it with replay(inst) once its entries fit.
+        if (temp_inst->waitingForLSQEntries()) {
+            ++replay_it;
+            continue;
+        }
 
         MemDepEntryPtr inst_entry = findInHash(temp_inst);
 
@@ -407,8 +414,27 @@ MemDepUnit::replay()
 
         moveToReady(inst_entry);
 
-        instsToReplay.pop_front();
+        replay_it = instsToReplay.erase(replay_it);
     }
+}
+
+void
+MemDepUnit::replay(const DynInstPtr &inst)
+{
+    ListIt replay_it =
+        std::find(instsToReplay.begin(), instsToReplay.end(), inst);
+    if (replay_it == instsToReplay.end()) {
+        return;
+    }
+
+    MemDepEntryPtr inst_entry = findInHash(inst);
+
+    DPRINTF(MemDepUnit, "Replaying mem instruction PC %s [sn:%lli].\n",
+            inst->pcState(), inst->seqNum);
+
+    moveToReady(inst_entry);
+
+    instsToReplay.erase(replay_it);
 }
 
 void
