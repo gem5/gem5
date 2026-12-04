@@ -41,6 +41,8 @@
 
 #include "cpu/o3/lsq_unit.hh"
 
+#include <algorithm>
+
 #include "arch/generic/debugfaults.hh"
 #include "arch/generic/mmu.hh"
 #include "base/cprintf.hh"
@@ -1501,7 +1503,11 @@ LSQUnit::read(LSQRequest *request, ssize_t load_idx)
             // addresses that the request needs.
             auto req_s = request->mainReq()->getVaddr();
             auto req_e = req_s + request->mainReq()->getSize();
-            auto st_s = store_it->instruction()->effAddr;
+            // Use the store's original address, not effAddr: when the first
+            // cache line of a split store is all inactive, addReq() drops it
+            // and effAddr moves to the next line, but the store's byte-enable
+            // mask and data still start at _addr.
+            auto st_s = store_it->request()->_addr;
             auto st_e = st_s + store_size;
 
             bool store_has_lower_limit = req_s >= st_s;
@@ -1519,10 +1525,18 @@ LSQUnit::read(LSQRequest *request, ssize_t load_idx)
                 store_has_lower_limit && store_has_upper_limit &&
                 !request->mainReq()->isLLSC()) {
 
-                const auto& store_req = store_it->request()->mainReq();
-                coverage = store_req->isMasked() ?
-                    AddrRangeCoverage::PartialAddrRangeCoverage :
-                    AddrRangeCoverage::FullAddrRangeCoverage;
+                // Use the store's own byte-enable mask, not mainReq()'s:
+                // LSQRequest::addReq() drops an inactive tail from the
+                // Request, so a predicated store can look unmasked there
+                // while its SQ entry (st_e) still spans the whole access.
+                const auto &store_be = store_it->request()->_byteEnable;
+                auto load_be = store_be.begin() + (req_s - st_s);
+                bool all_enabled =
+                    std::all_of(load_be, load_be + (req_e - req_s),
+                                [](bool b) { return b; });
+                coverage = all_enabled
+                               ? AddrRangeCoverage::FullAddrRangeCoverage
+                               : AddrRangeCoverage::PartialAddrRangeCoverage;
             } else if (
                 // This is the partial store-load forwarding case where a store
                 // has only part of the load's data and the load isn't LLSC
@@ -1546,8 +1560,7 @@ LSQUnit::read(LSQRequest *request, ssize_t load_idx)
 
             if (coverage == AddrRangeCoverage::FullAddrRangeCoverage) {
                 // Get shift amount for offset into the store's data.
-                int shift_amt = request->mainReq()->getVaddr() -
-                    store_it->instruction()->effAddr;
+                int shift_amt = request->mainReq()->getVaddr() - st_s;
 
                 // Allocate memory if this is the first time a load is issued.
                 if (!load_inst->memData) {
