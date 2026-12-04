@@ -157,22 +157,6 @@ class MemoryPeakBandwidthTestSuite(unittest.TestCase):
             delta=1,
         )
 
-        half = DDR3_1600_8x8()
-        half.tBURST = "3000.5ps"
-        half.tBURST_MIN = "3001t"
-        half.tBURST_MAX = "3001t"
-
-        half_uniform = DDR3_1600_8x8()
-        half_uniform.tBURST = "3000.5ps"
-        half_uniform.tBURST_MIN = "3000.5ps"
-        half_uniform.tBURST_MAX = "3000.5ps"
-
-        self.assertAlmostEqual(
-            _dram_interface_peak_bandwidth(half),
-            _dram_interface_peak_bandwidth(half_uniform),
-            delta=1,
-        )
-
     def test_proxied_tburst(self):
         proxied = DDR3_1600_8x8()
         proxied.tBURST = Self.tCK

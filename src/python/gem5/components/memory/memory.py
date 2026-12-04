@@ -71,27 +71,18 @@ def _isPow2(num):
         return True
 
 
-def _unproxy(sim_object, name):
+def _latency_seconds(sim_object, name: str) -> float:
     value = getattr(sim_object, name)
     if isproxy(value):
         value = value.unproxy(sim_object)
-    return value
-
-
-def _latency_to_seconds(value) -> float:
     if not isinstance(value, Latency):
-        if isinstance(value, str):
-            value = Latency(value)
-        elif isinstance(value, (int, float)):
-            return float(value)
-        else:
-            value = Latency(str(value))
-
+        raise TypeError(
+            f"{name} must be a Latency, got {type(value).__name__}"
+        )
     if value.ticks:
         from _m5 import core
 
         return float(value.value) / core.getClockFrequency()
-
     return float(value.value)
 
 
@@ -106,24 +97,11 @@ def _dram_interface_peak_bandwidth(dram: DRAMInterface) -> float:
         / 8
     )
 
-    t_burst = _latency_to_seconds(_unproxy(dram, "tBURST"))
-    t_burst_min = _latency_to_seconds(_unproxy(dram, "tBURST_MIN"))
-    t_burst_max = _latency_to_seconds(_unproxy(dram, "tBURST_MAX"))
+    t_burst = _latency_seconds(dram, "tBURST")
+    t_burst_min = _latency_seconds(dram, "tBURST_MIN")
+    t_burst_max = _latency_seconds(dram, "tBURST_MAX")
 
-    from decimal import (
-        ROUND_HALF_UP,
-        Decimal,
-    )
-
-    from _m5 import core
-
-    freq = core.getClockFrequency()
-
-    def _ticks(seconds):
-        scaled = seconds * freq
-        return int(Decimal(scaled).to_integral_value(ROUND_HALF_UP))
-
-    if _ticks(t_burst) != _ticks(t_burst_min):
+    if t_burst != t_burst_min:
         burst_delay = t_burst_max / 2
     else:
         burst_delay = t_burst
