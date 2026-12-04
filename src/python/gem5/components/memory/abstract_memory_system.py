@@ -120,6 +120,12 @@ class AbstractMemorySystem(SubSystem):
         """
         raise NotImplementedError
 
+    def get_peak_bandwidth(self) -> float | None:
+        """Returns the theoretical peak bandwidth of the memory system in
+        bytes per second, summed over all channels.
+        """
+        return None
+
     def _post_instantiate(self) -> None:
         """Called to set up anything needed after ``m5.instantiate``."""
         pass
