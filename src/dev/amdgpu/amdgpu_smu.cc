@@ -47,6 +47,14 @@ AMDGPUSmu::readMMIO(PacketPtr pkt, Addr offset)
         case MI200_SMUIO_MCM_CONFIG:
             regval = (gpuDevice->getGpuId() << 4);
             break;
+        // The driver function smu_v13_0_6_check_fw_status polls the
+        // MP1_SMN_FIRMWARE_FLAGS address and requires the INTERRUPTS_ENABLED
+        // bit to consider the SMC engine up. gem5 does not model SMU, so
+        // report the engine as ready. See the driver source at:
+        // pm/swsmu/smu13/smu_v13_0_6_ppt.c
+        case MP1_SMN_FIRMWARE_FLAGS:
+            regval = MP1_FIRMWARE_FLAGS_INTERRUPTS_ENABLED;
+            break;
         default:
             DPRINTF(AMDGPUDevice, "SMU read of unknown MMIO offset %x (%x)\n",
                     offset, pkt->getAddr());

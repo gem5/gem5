@@ -32,9 +32,12 @@
 #ifndef __DEV_AMDGPU_SDMA_ENGINE_HH__
 #define __DEV_AMDGPU_SDMA_ENGINE_HH__
 
+#include <unordered_map>
+
 #include "base/bitunion.hh"
 #include "dev/amdgpu/amdgpu_device.hh"
-#include "dev/amdgpu/pm4_queues.hh"
+#include "dev/amdgpu/mes/pm4_queues.hh"
+#include "dev/amdgpu/mes/v12_structs.hh"
 #include "dev/amdgpu/sdma_packets.hh"
 #include "dev/dma_virt_device.hh"
 #include "params/SDMAEngine.hh"
@@ -67,10 +70,12 @@ class SDMAEngine : public DmaVirtDevice
         SDMAQueue *_ib;
         SDMAType _type;
         SDMAQueueDesc *_mqd;
+        v12_sdma_mqd *_v12_mqd = nullptr;
         Addr _mqd_addr = 0;
         bool _priv = true; // Only used for RLC queues. True otherwise.
         bool _static = false;
         bool _deviceBacked = false;
+        int _vmid = 0;
 
       public:
         SDMAQueue()
@@ -247,6 +252,26 @@ class SDMAEngine : public DmaVirtDevice
         {
             _mqd_addr = mqdAddr;
         }
+        v12_sdma_mqd *
+        getV12MQD()
+        {
+            return _v12_mqd;
+        }
+        void
+        setV12MQD(v12_sdma_mqd *mqd)
+        {
+            _v12_mqd = mqd;
+        }
+        int
+        vmid()
+        {
+            return _vmid;
+        }
+        void
+        vmid(int v)
+        {
+            _vmid = v;
+        }
         void
         setPriv(bool priv)
         {
@@ -311,6 +336,9 @@ class SDMAEngine : public DmaVirtDevice
     std::array<Addr, 2> rlcInfo{};
     void processRLC0(Addr wptrOffset);
     void processRLC1(Addr wptrOffset);
+
+    /* GFX12: maps doorbell offset → queue index (0 or 1) for v12 queues */
+    std::unordered_map<Addr, int> doorbellToQueue;
 
     Addr mmioBase = 0;
     Addr mmioSize = 0;
@@ -529,6 +557,23 @@ class SDMAEngine : public DmaVirtDevice
                           bool isStatic, bool isDeviceBacked = false);
     void unregisterRLCQueue(Addr doorbell, bool unmap_static);
     void deallocateRLCQueues(bool unmap_static);
+
+    // GFX9-style RLC queue registration (alias for registerRLCQueue).
+    void
+    registerV9Queue(Addr doorbell, Addr mqdAddr, SDMAQueueDesc *mqd,
+                    bool isStatic, bool isDeviceBacked = false)
+    {
+        registerRLCQueue(doorbell, mqdAddr, mqd, isStatic, isDeviceBacked);
+    }
+
+    // GFX12 (SDMA v7) queue registration.
+    void registerV12Queue(Addr doorbell, Addr mqdAddr, v12_sdma_mqd *mqd);
+
+    // GFX12 GCR request packet handler.
+    void gcrRequest(SDMAQueue *q, sdmaGcrRequest *pkt, bool user);
+
+    // Unregister queue — handles both GFX9 (RLC) and GFX12 (v12) paths.
+    void unregisterQueue(Addr doorbell, bool unmap_static);
 
     int cur_vmid = 0;
 };

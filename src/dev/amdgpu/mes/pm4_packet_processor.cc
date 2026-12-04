@@ -30,13 +30,14 @@
  *
  */
 
-#include "dev/amdgpu/pm4_packet_processor.hh"
+#include "dev/amdgpu/mes/pm4_packet_processor.hh"
 
+#include "base/chunk_generator.hh"
 #include "debug/PM4PacketProcessor.hh"
 #include "dev/amdgpu/amdgpu_device.hh"
 #include "dev/amdgpu/hwreg_defines.hh"
 #include "dev/amdgpu/interrupt_handler.hh"
-#include "dev/amdgpu/pm4_mmio.hh"
+#include "dev/amdgpu/mes/pm4_mmio.hh"
 #include "dev/amdgpu/sdma_engine.hh"
 #include "dev/hsa/hw_scheduler.hh"
 #include "enums/GfxVersion.hh"
@@ -44,61 +45,19 @@
 #include "gpu-compute/shader.hh"
 #include "mem/packet.hh"
 #include "mem/packet_access.hh"
+#include "sim/eventq.hh"
 
 namespace gem5
 {
 
 PM4PacketProcessor::PM4PacketProcessor(const PM4PacketProcessorParams &p)
-    : DmaVirtDevice(p), _ipId(p.ip_id), _mmioRange(p.mmio_range)
+    : MESPacketProcessor(p)
 {
     memset(&kiq, 0, sizeof(QueueDesc));
     memset(&pq, 0, sizeof(QueueDesc));
 }
 
-/**
- * AMDGPUDevice will perform DMA operations on VAs, and because
- * page faults are not currently supported for Vega 10, we
- * must be able to find the pages mapped for the process.
- */
-TranslationGenPtr
-PM4PacketProcessor::translate(Addr vaddr, Addr size)
-{
-    if (gpuDevice->getVM().inAGP(vaddr)) {
-        // Use AGP translation gen
-        return TranslationGenPtr(
-            new AMDGPUVM::AGPTranslationGen(&gpuDevice->getVM(), vaddr, size));
-    }
-
-    // Assume GART otherwise as this is the only other translation aperture
-    // available to the PM4 packet processor.
-    return TranslationGenPtr(
-        new AMDGPUVM::GARTTranslationGen(&gpuDevice->getVM(), vaddr, size));
-}
-
-AddrRangeList
-PM4PacketProcessor::getAddrRanges() const
-{
-    AddrRangeList ranges;
-    return ranges;
-}
-
-void
-PM4PacketProcessor::setGPUDevice(AMDGPUDevice *gpu_device)
-{
-    gpuDevice = gpu_device;
-}
-
-Addr
-PM4PacketProcessor::getGARTAddr(Addr addr) const
-{
-    if (!gpuDevice->getVM().inAGP(addr)) {
-        Addr low_bits = bits(addr, 11, 0);
-        addr = (((addr >> 12) << 3) << 12) | low_bits;
-    }
-    return addr;
-}
-
-PM4Queue *
+MESQueue *
 PM4PacketProcessor::getQueue(Addr offset, bool gfx)
 {
     auto result = queuesMap.find(offset);
@@ -155,8 +114,10 @@ PM4PacketProcessor::newQueue(QueueDesc *mqd, Addr offset, PM4MapQueues *pkt,
 }
 
 void
-PM4PacketProcessor::process(PM4Queue *q, Addr wptrOffset)
+PM4PacketProcessor::process(MESQueue *mq, Addr wptrOffset)
 {
+    PM4Queue *q = safe_cast<PM4Queue *>(mq);
+
     q->wptr(wptrOffset * sizeof(uint32_t));
 
     if (!q->processing()) {
@@ -211,7 +172,11 @@ PM4PacketProcessor::decodeNext(PM4Queue *q)
 void
 PM4PacketProcessor::decodeHeader(PM4Queue *q, PM4Header header)
 {
-    DPRINTF(PM4PacketProcessor, "PM4 packet %p\n", header.opcode);
+    DPRINTF(PM4PacketProcessor, "PM4 packet %p %#x\n", header.opcode,
+            header.ordinal);
+
+    // Only these exist in gem5 supported devices.
+    assert(header.type == 3);
 
     q->incRptr(sizeof(PM4Header));
 
@@ -359,6 +324,12 @@ PM4PacketProcessor::decodeHeader(PM4Queue *q, PM4Header header)
     }
 }
 
+int
+PM4PacketProcessor::getIHClientId()
+{
+    return SOC15_IH_CLIENTID_GRBM_CP;
+}
+
 void
 PM4PacketProcessor::writeData(PM4Queue *q, PM4WriteData *pkt, PM4Header header)
 {
@@ -386,6 +357,7 @@ PM4PacketProcessor::writeData(PM4Queue *q, PM4WriteData *pkt, PM4Header header)
         dmaWriteVirt(addr, size, cb, &pkt->data);
 
         if (!pkt->writeConfirm) {
+            delete pkt;
             decodeNext(q);
         }
     } else if (pkt->destSel == 0) {
@@ -638,12 +610,12 @@ PM4PacketProcessor::processSDMAMQD(PM4MapQueues *pkt, PM4Queue *q, Addr addr,
     bool is_static = (pkt->queueType == 2) || (pkt->queueType == 3);
 
     // Register RLC queue with SDMA
-    sdma_eng->registerRLCQueue(pkt->doorbellOffset << 2, addr, mqd, is_static,
-                               isDeviceBacked);
+    sdma_eng->registerV9Queue(pkt->doorbellOffset << 2, addr, mqd, is_static,
+                              isDeviceBacked);
 
     // Register doorbell with GPU device
     gpuDevice->setSDMAEngine(pkt->doorbellOffset << 2, sdma_eng);
-    gpuDevice->setDoorbellType(pkt->doorbellOffset << 2, RLC, getIpId());
+    gpuDevice->setDoorbellType(pkt->doorbellOffset << 2, Sdma, getIpId());
 
     gpuDevice->processPendingDoorbells(pkt->doorbellOffset << 2);
 
@@ -691,9 +663,8 @@ PM4PacketProcessor::releaseMemDone(PM4Queue *q, PM4ReleaseMem *pkt, Addr addr)
         if (q->id() != 0) {
             ringId = (q->queue() << 4) | (q->me() << 2) | q->pipe();
         }
-        gpuDevice->getIH()->prepareInterruptCookie(pkt->intCtxId, ringId,
-                                                   SOC15_IH_CLIENTID_GRBM_CP,
-                                                   CP_EOP, 2 * getIpId());
+        gpuDevice->getIH()->prepareInterruptCookie(
+            pkt->intCtxId, ringId, getIHClientId(), CP_EOP, 2 * getIpId());
         gpuDevice->getIH()->submitInterruptCookie();
     }
 
@@ -732,6 +703,9 @@ PM4PacketProcessor::unmapAllQueues(bool unmap_static)
                     "index %ld\n",
                     id, mqd->mqdReadIndex);
 
+            // Partially writing the mqd with an offset of 96 dwords as gem5
+            // does not use the full MQD and begins 96 dwords from the start
+            // of the full MQD structure. See src/dev/amdgpu/mes/pm4_queues.hh.
             mqd->base >>= 8;
             Addr mqd_base = queues[id]->mqdBase();
             if (queues[id]->isDeviceBacked()) {
@@ -951,6 +925,8 @@ PM4PacketProcessor::setUconfigReg(PM4Queue *q, PM4SetUconfigReg *pkt)
 
     // Additional CPs respond to addresses 0x40000 apart.
     reg_addr += 0x40000 * getIpId();
+    DPRINTF(PM4PacketProcessor, "SetUconfig offset hacked to %x\n", reg_addr);
+
     gpuDevice->setRegVal(reg_addr, pkt->data);
 
     delete pkt;
@@ -1103,6 +1079,8 @@ PM4PacketProcessor::writeMMIO(PacketPtr pkt, Addr mmio_offset)
             setRbDoorbellRangeHi(pkt->getLE<uint32_t>());
             break;
         default:
+            DPRINTF(PM4PacketProcessor, "PM4 write of unknown MMIO %#x %#x\n",
+                    mmio_offset, pkt->getAddr());
             break;
     }
 }
