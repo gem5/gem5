@@ -48,6 +48,11 @@ class RubySystem(ClockedObject):
     memory_size_bits = Param.UInt32(
         64, "number of bits that a memory address requires"
     )
+    sequencer_history_depth = Param.Unsigned(
+        0,
+        "Maximum SLICC events to report per outstanding cache line on a "
+        "Sequencer timeout (0 disables recording)",
+    )
 
     phys_mem = Param.SimpleMemory(NULL, "")
     system = Param.System(Parent.any, "system object")
