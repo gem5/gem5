@@ -148,11 +148,11 @@ We want to write the selected run IDs and their corresponding attempts to
 `test-failure-doctor-runs.json` under `/tmp/gh-aw/repo-memory/default`.
 
 If the current Test Failure Doctor run was triggered by `scheduler.yaml`,
-overwrite the contents of `test-failure-doctor-runs.json`, so it only contains
-the selected run-and-attempt pairs from the current Test Failure Doctor run.
-Otherwise, if the current Test Failure Doctor run was manually triggered,
-keep the contents of `test-failure-doctor-runs.json` and append the currently
-selected runs instead.
+overwrite the contents of `test-failure-doctor-runs.json` with every
+run-and-attempt pair from this batch: the selected pairs and the pairs you
+skipped because they were already listed. Otherwise, if the current Test
+Failure Doctor run was manually triggered, keep the contents of
+`test-failure-doctor-runs.json` and append the currently selected runs instead.
 
 Write a JSON object with a `runs` array, containing
 one object per selected run with a string `run_id` and an integer `attempt`,
