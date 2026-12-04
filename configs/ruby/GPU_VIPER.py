@@ -38,6 +38,7 @@ from common import (
 import m5
 from m5.defines import buildEnv
 from m5.objects import *
+from m5.proxy import Parent
 from m5.util import addToPath
 
 from .Ruby import (
@@ -387,7 +388,7 @@ class DirCntrl(GPU_VIPER_Directory_Controller, CntrlBase):
 
         self.addr_ranges = dir_ranges
         self.directory = RubyDirectoryMemory(
-            block_size=ruby_system.block_size_bytes
+            block_size=Parent.ruby_system.block_size_bytes
         )
 
         self.L3CacheMemory = L3Cache()
