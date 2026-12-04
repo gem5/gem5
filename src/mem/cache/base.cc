@@ -12,6 +12,7 @@
  * modified or unmodified, in source code or in binary form.
  *
  * Copyright (c) 2003-2005 The Regents of The University of Michigan
+ * Copyright (c) 2026 Google LLC
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -45,6 +46,8 @@
 
 #include "mem/cache/base.hh"
 
+#include <algorithm>
+
 #include "base/compiler.hh"
 #include "base/logging.hh"
 #include "debug/Cache.hh"
@@ -77,6 +80,19 @@ BaseCache::CacheResponsePort::CacheResponsePort(const std::string &_name,
       blocked(false), mustSendRetry(false),
       sendRetryEvent([this]{ processSendRetry(); }, _name)
 {
+}
+
+void
+BaseCache::CacheAccessorImpl::notifyPrefetchReady()
+{
+    if (cache.prefetcher && cache.mshrQueue.canPrefetch() &&
+        !cache.isBlocked()) {
+        Tick next_pf_time = std::max(cache.prefetcher->nextPrefetchReadyTime(),
+                                     cache.clockEdge());
+        if (next_pf_time != MaxTick) {
+            cache.schedMemSideSendEvent(next_pf_time);
+        }
+    }
 }
 
 BaseCache::BaseCache(const BaseCacheParams &p, unsigned blk_size)
@@ -132,6 +148,7 @@ BaseCache::BaseCache(const BaseCacheParams &p, unsigned blk_size)
     tags->tagsInit();
     if (prefetcher) {
         prefetcher->setParentInfo(system, getProbeManager(), getBlockSize());
+        prefetcher->setCacheAccessor(&accessor);
     }
 
     fatal_if(compressor && !dynamic_cast<CompressedTags*>(tags),
@@ -658,12 +675,7 @@ BaseCache::recvTimingResp(PacketPtr pkt)
 
             // Request the bus for a prefetch if this deallocation freed enough
             // MSHRs for a prefetch to take place
-            if (prefetcher && mshrQueue.canPrefetch() && !isBlocked()) {
-                Tick next_pf_time = std::max(
-                    prefetcher->nextPrefetchReadyTime(), clockEdge());
-                if (next_pf_time != MaxTick)
-                    schedMemSideSendEvent(next_pf_time);
-            }
+            accessor.notifyPrefetchReady();
         }
 
         // if we used temp block, check to see if its valid and then clear it
