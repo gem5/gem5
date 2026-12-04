@@ -2,7 +2,7 @@
     "type": "SimObject",
     "time_conversion": null,
     "simulated_begin_time": 0,
-    "simulated_end_time": 16749234,
+    "simulated_end_time": 16700283,
     "name": "processor",
     "cores": {
         "type": "SimObjectVector",
@@ -39,7 +39,7 @@
                         "datatype": "f64"
                     },
                     "totalReadLat": {
-                        "value": 268754552.0,
+                        "value": 268431300.0,
                         "type": "Scalar",
                         "description": "Total latency of read requests.",
                         "unit": "Tick",
@@ -60,7 +60,7 @@
                         "datatype": "f64"
                     },
                     "totalWriteLat": {
-                        "value": 15878029.0,
+                        "value": 15308179.0,
                         "type": "Scalar",
                         "description": "Total latency of write requests.",
                         "unit": "Tick",
@@ -308,7 +308,7 @@
                     "time_conversion": null,
                     "name": "generator",
                     "totalUpdates": {
-                        "value": 310.0,
+                        "value": 246.0,
                         "type": "Scalar",
                         "description":
                             "Total number of updates the generator made in the memory",
@@ -316,42 +316,42 @@
                         "datatype": "f64"
                     },
                     "totalReads": {
-                        "value": 1000.0,
+                        "value": 999.0,
                         "type": "Scalar",
                         "description": "Total number of read requests",
                         "unit": "Count",
                         "datatype": "f64"
                     },
                     "totalBytesRead": {
-                        "value": 8000.0,
+                        "value": 7992.0,
                         "type": "Scalar",
                         "description": "Total number of bytes read",
                         "unit": "Byte",
                         "datatype": "f64"
                     },
                     "totalReadLat": {
-                        "value": 280253648.0,
+                        "value": 280327556.0,
                         "type": "Scalar",
                         "description": "Total latency of read requests.",
                         "unit": "Tick",
                         "datatype": "f64"
                     },
                     "totalWrites": {
-                        "value": 310.0,
+                        "value": 246.0,
                         "type": "Scalar",
                         "description": "Total number of write requests",
                         "unit": "Count",
                         "datatype": "f64"
                     },
                     "totalBytesWritten": {
-                        "value": 2480.0,
+                        "value": 1968.0,
                         "type": "Scalar",
                         "description": "Total number of bytes written",
                         "unit": "Byte",
                         "datatype": "f64"
                     },
                     "totalWriteLat": {
-                        "value": 4388233.0,
+                        "value": 3091934.0,
                         "type": "Scalar",
                         "description": "Total latency of write requests.",
                         "unit": "Tick",

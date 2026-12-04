@@ -667,7 +667,7 @@ MemCtrl::pruneBurstTick()
     auto it = burstTicks.begin();
     while (it != burstTicks.end()) {
         auto current_it = it++;
-        if (curTick() > *current_it) {
+        if (getBurstWindow(curTick()) > *current_it) {
             DPRINTF(MemCtrl, "Removing burstTick for %d\n", *current_it);
             burstTicks.erase(current_it);
         }
