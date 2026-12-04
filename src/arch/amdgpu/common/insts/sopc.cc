@@ -29,7 +29,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
-#include "arch/amdgpu/vega/insts/instructions.hh"
+#include "arch/amdgpu/common/insts/instructions.hh"
 
 namespace gem5
 {
@@ -37,8 +37,6 @@ namespace gem5
 namespace AMDGPU
 {
 
-namespace VegaISA
-{
 // --- Inst_SOPC__S_CMP_EQ_I32 class methods ---
 
 Inst_SOPC__S_CMP_EQ_I32::Inst_SOPC__S_CMP_EQ_I32(InFmt_SOPC *iFmt)
@@ -576,6 +574,5 @@ Inst_SOPC__S_CMP_LG_U64::execute(GPUDynInstPtr gpuDynInst)
 
     scc.write();
 } // execute
-} // namespace VegaISA
 } // namespace AMDGPU
 } // namespace gem5
