@@ -66,10 +66,11 @@ STeMS::STeMS(const STeMSPrefetcherParams &p)
 }
 
 void
-STeMS::checkForActiveGenerationsEnd(const CacheAccessor &cache)
+STeMS::checkForActiveGenerationsEnd()
 {
     // This prefetcher operates attached to the L1 and it observes all
     // accesses, this guarantees that no evictions are missed
+    gem5_assert(cacheAccessor != nullptr);
 
     // Iterate over all entries, if any recorded cacheline has been evicted,
     // the generation finishes, move the entry to the PST
@@ -82,8 +83,9 @@ STeMS::checkForActiveGenerationsEnd(const CacheAccessor &cache)
                 if (seq_entry.counter > 0) {
                     Addr cache_addr =
                         agt_entry.paddress + seq_entry.offset * blkSize;
-                    if (!cache.inCache(cache_addr, sr_is_secure) &&
-                            !cache.inMissQueue(cache_addr, sr_is_secure)) {
+                    if (!cacheAccessor->inCache(cache_addr, sr_is_secure) &&
+                        !cacheAccessor->inMissQueue(cache_addr,
+                                                    sr_is_secure)) {
                         generation_ended = true;
                         pst_addr = (agt_entry.pc << spatialRegionSizeBits)
                                     + seq_entry.offset;
@@ -136,8 +138,7 @@ STeMS::addToRMOB(Addr sr_addr, Addr pst_addr, unsigned int delta)
 
 void
 STeMS::calculatePrefetch(const PrefetchInfo &pfi,
-                                   std::vector<AddrPriority> &addresses,
-                                   const CacheAccessor &cache)
+                         std::vector<AddrPriority> &addresses)
 {
     if (!pfi.hasPC()) {
         DPRINTF(HWPrefetch, "Ignoring request with no PC.\n");
@@ -154,7 +155,7 @@ STeMS::calculatePrefetch(const PrefetchInfo &pfi,
     Addr sr_offset = (pfi.getAddr() % spatialRegionSize) / blkSize;
 
     // Check if any active generation has ended
-    checkForActiveGenerationsEnd(cache);
+    checkForActiveGenerationsEnd();
 
     const ActiveGenerationTableEntry::KeyType key{sr_addr, is_secure};
     ActiveGenerationTableEntry *agt_entry =
