@@ -1,5 +1,6 @@
 # Copyright (c) 2016, 2019, 2025 Arm Limited
 # Copyright (c) 2022-2023 The University of Edinburgh
+# Copyright (c) 2026 Google LLC
 # All rights reserved.
 #
 # The license below extends only to copyright in the software and shall
@@ -245,6 +246,13 @@ class BaseO3CPU(BaseCPU):
     maxFTPerCycle = Param.Unsigned(4, "Max number of FT created per cycle")
     maxTakenPredPerCycle = Param.Unsigned(
         1, "Max number of taken predictions per cycle"
+    )
+    fetchLineBufferEntries = Param.Unsigned(
+        1,
+        "Number of entries in the per-thread in-flight fetch line buffer. "
+        "Each entry tracks one ITLB/I-cache request for one fetch buffer "
+        "block (fetchBufferSize bytes). 1 = legacy single-request path; "
+        "values > 1 need decoupledFrontEnd",
     )
 
 
