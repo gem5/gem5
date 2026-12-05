@@ -13,6 +13,7 @@
  * modified or unmodified, in source code or in binary form.
  *
  * Copyright (c) 2004-2005 The Regents of The University of Michigan
+ * Copyright (c) 2026 Google LLC
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -415,6 +416,21 @@ class BPredUnit : public SimObject
                            PredictorHistory *&bpu_history);
 
     /**
+     * Handle a BTB-miss unconditional call, return, or indirect branch once
+     * predecoded in the decoupled front end: update the RAS, query the
+     * indirect predictor, and advance speculative histories if taken.
+     */
+    void handleBTBMissUncond(ThreadID tid, const PCStateBase &pc,
+                             PredictorHistory *hist);
+
+    /** Returns true when an indirect branch predictor is configured. */
+    bool
+    hasIndirectPred() const
+    {
+        return iPred != nullptr;
+    }
+
+    /**
      *  Update the BTB with the correct target of a branch.
      * @param tid The thread id.
      * @param bpu_history The history of the branch to be updated.
@@ -428,6 +444,10 @@ class BPredUnit : public SimObject
                                bool overridden);
 
   protected:
+    /** Pop/push the RAS for a taken or predecoded call/return instruction. */
+    void handleRAS(ThreadID tid, const PCStateBase &pc,
+                   PredictorHistory *hist);
+
     /** Number of the threads for which the branch history is maintained. */
     const unsigned numThreads;
 
