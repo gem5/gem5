@@ -772,7 +772,26 @@ Commit::commit()
                 cpu->scheduleThreadExitEvent(tid);
         } else if (tcSquash[tid]) {
             assert(commitStatus[tid] != TrapPending);
-            squashFromTC(tid);
+            // If the head of the ROB is an atomic or store-conditional that
+            // has already been marked canWB (or finished executing), squashing
+            // it now cannot remove it from the store queue and would leave its
+            // irreversible memory effect visible (or execute an atomic RMW
+            // twice on re-fetch). Wait for it to commit first, then squash
+            // younger instructions next cycle.
+            bool head_irreversible = false;
+            if (!rob->isEmpty(tid)) {
+                const DynInstPtr &head_inst = rob->readHeadInst(tid);
+                head_irreversible =
+                    !head_inst->isSquashed() &&
+                    (head_inst->isAtomic() ||
+                     head_inst->isStoreConditional()) &&
+                    head_inst->getFault() == NoFault &&
+                    (head_inst->isExecuted() ||
+                     iewStage->isStoreCanWB(tid, head_inst->seqNum));
+            }
+            if (!head_irreversible) {
+                squashFromTC(tid);
+            }
         } else if (commitStatus[tid] == SquashAfterPending) {
             // A squash from the previous cycle of the commit stage (i.e.,
             // commitInsts() called squashAfter) is pending. Squash the
@@ -1062,7 +1081,7 @@ Commit::commitInsts()
                                       head_inst->isLastMicroop() ||
                                       !head_inst->isDelayedCommit();
 
-                if (onInstBoundary) {
+                if (onInstBoundary && !tcSquash[tid]) {
                     int count = 0;
                     Addr oldpc;
                     // Make sure we're not currently updating state while
@@ -1093,6 +1112,14 @@ Commit::commitInsts()
                 if (!interrupt && avoidQuiesceLiveLock &&
                     onInstBoundary && cpu->checkInterrupts(0))
                     squashAfter(tid, head_inst);
+
+                // A deferred TC squash waited for this irreversible head
+                // instruction to commit. Stop committing so younger
+                // instructions wait for squashFromTC() on the next cycle.
+                if (tcSquash[tid]) {
+                    cpu->activityThisCycle();
+                    break;
+                }
             } else {
                 DPRINTF(Commit, "Unable to commit head instruction PC:%s "
                         "[tid:%i] [sn:%llu].\n",

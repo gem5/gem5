@@ -230,6 +230,14 @@ class IEW
     /** Returns if the LSQ has any stores to writeback. */
     bool hasStoresToWB(ThreadID tid) { return ldstQueue.hasStoresToWB(tid); }
 
+    /** Returns if tid's oldest SQ entry matches seq_num and is marked canWB.
+     */
+    bool
+    isStoreCanWB(ThreadID tid, InstSeqNum seq_num)
+    {
+        return ldstQueue.isStoreCanWB(tid, seq_num);
+    }
+
     /** Check misprediction  */
     void checkMisprediction(const DynInstPtr &inst);
 

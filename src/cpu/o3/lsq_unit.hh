@@ -358,6 +358,9 @@ class LSQUnit
     /** Returns if there are any stores to writeback. */
     bool hasStoresToWB() { return storesToWB; }
 
+    /** Returns if the oldest store queue entry matches seq_num and canWB. */
+    bool isStoreCanWB(InstSeqNum seq_num);
+
     /** Returns the number of stores to writeback. */
     int numStoresToWB() { return storesToWB; }
 

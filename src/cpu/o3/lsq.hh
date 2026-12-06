@@ -839,6 +839,10 @@ class LSQ
      */
     bool hasStoresToWB(ThreadID tid);
 
+    /** Returns if tid's oldest SQ entry matches seq_num and is marked canWB.
+     */
+    bool isStoreCanWB(ThreadID tid, InstSeqNum seq_num);
+
     /** Returns the number of stores a specific thread has to write back. */
     int numStoresToWB(ThreadID tid);
 
