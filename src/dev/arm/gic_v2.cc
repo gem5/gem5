@@ -777,7 +777,7 @@ GicV2::softInt(ContextID ctx, SWI swi)
              int dest = swi.cpu_list;
              DPRINTF(IPI, "Generating softIRQ from CPU %d for CPU %d\n",
                     ctx, dest);
-             if (cpuEnabled(dest)) {
+             if (dest < sys->threads.size()) {
                  cpuSgiPendingExt[dest] |= (1 << swi.sgi_id);
                  DPRINTF(IPI, "SGI[%d]=%#x\n", dest,
                          cpuSgiPendingExt[dest]);
@@ -790,9 +790,6 @@ GicV2::softInt(ContextID ctx, SWI swi)
                       continue;
                   }
                   DPRINTF(IPI, "Processing CPU %d\n", i);
-                  if (!cpuEnabled(i)) {
-                      continue;
-                  }
                   cpuSgiPendingExt[i] |= 1 << swi.sgi_id;
                   DPRINTF(IPI, "SGI[%d]=%#x\n", swi.sgi_id,
                           cpuSgiPendingExt[i]);
@@ -802,11 +799,9 @@ GicV2::softInt(ContextID ctx, SWI swi)
             // Interrupt requesting cpu only
             DPRINTF(IPI, "Generating softIRQ from CPU %d for CPU %d\n",
                     ctx, ctx);
-            if (cpuEnabled(ctx)) {
-                cpuSgiPendingExt[ctx] |= (1 << swi.sgi_id);
-                DPRINTF(IPI, "SGI[%d]=%#x\n", ctx,
-                        cpuSgiPendingExt[ctx]);
-            }
+            cpuSgiPendingExt[ctx] |= (1 << swi.sgi_id);
+            DPRINTF(IPI, "SGI[%d]=%#x\n", ctx,
+                    cpuSgiPendingExt[ctx]);
           } break;
         }
     } else {
@@ -819,7 +814,7 @@ GicV2::softInt(ContextID ctx, SWI swi)
                   if (x == ctx) {
                       continue;
                   }
-                  cpu_list |= cpuEnabled(x) ? 1 << x : 0;
+                  cpu_list |= 1 << x;
               }
             swi.cpu_list = cpu_list;
             break;
@@ -834,8 +829,6 @@ GicV2::softInt(ContextID ctx, SWI swi)
                 swi.cpu_list);
         for (int i = 0; i < sys->threads.size(); i++) {
             DPRINTF(IPI, "Processing CPU %d\n", i);
-            if (!cpuEnabled(i))
-                continue;
             if (swi.cpu_list & (1 << i))
                 cpuSgiPending[swi.sgi_id] |= (1 << i) << (8 * ctx);
             DPRINTF(IPI, "SGI[%d]=%#x\n", swi.sgi_id,
