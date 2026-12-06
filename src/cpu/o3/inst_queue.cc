@@ -1448,18 +1448,16 @@ InstructionQueue::doSquash(ThreadID tid)
             DPRINTF(IQ, "[tid:%i] Instruction [sn:%llu] PC %s squashed.\n",
                     tid, squashed_inst->seqNum, squashed_inst->pcState());
 
-            bool is_acq_rel = squashed_inst->isFullMemBarrier() &&
-                         (squashed_inst->isLoad() ||
-                          (squashed_inst->isStore() &&
-                             !squashed_inst->isStoreConditional()));
+            bool in_depend_graph =
+                !squashed_inst->isNonSpeculative() &&
+                !squashed_inst->isStoreConditional() &&
+                !squashed_inst->isAtomic() &&
+                (squashed_inst->isLoad() || squashed_inst->isStore() ||
+                 (!squashed_inst->isReadBarrier() &&
+                  !squashed_inst->isWriteBarrier()));
 
             // Remove the instruction from the dependency list.
-            if (is_acq_rel ||
-                (!squashed_inst->isNonSpeculative() &&
-                 !squashed_inst->isStoreConditional() &&
-                 !squashed_inst->isAtomic() &&
-                 !squashed_inst->isReadBarrier() &&
-                 !squashed_inst->isWriteBarrier())) {
+            if (in_depend_graph) {
 
                 for (int src_reg_idx = 0;
                      src_reg_idx < squashed_inst->numSrcRegs();
