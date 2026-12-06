@@ -63,7 +63,7 @@ JSON field does not migrate an existing disk or update its guest kernel.
 
 ### Current Loupe deployment
 
-As of December 3, 2026, Loupe has 13 runners: `loupe-1` through `loupe-13`.
+As of December 6, 2026, Loupe has 13 runners: `loupe-1` through `loupe-13`.
 Set `HOSTNAME = "loupe"` and `RUNNER_IDS = (1..13).to_a` in the private
 deployment configuration. The former `loupe-14` was renamed to `loupe-13`;
 the older retired machine's recovery state remains archived separately.
@@ -73,11 +73,57 @@ until configured.
 [`runner-settings.loupe.json`](runner-settings.loupe.json) records the deployed
 settings without credentials. Use it as `runner-settings.json` when setting up
 an equivalent deployment. All runners have four vCPUs, 32 GiB of RAM and
-128 GiB root disks. Runners 6, 8, 9 and 10 use the `loupe-ssd` pool with
-`disk_cache: "none"`; the other nine use the HDD-backed `default` pool. The
+256 GiB root disks. Runners 9 and 10 use the `loupe-ssd` pool with
+`disk_cache: "none"`; the other eleven use the HDD-backed `default` pool.
+Runners 6 and 8 retain `disk_cache: "none"` after moving to HDD. The
 settings select the prebuilt `gem5/runner-ubuntu2204` box version `2026.9.8.2`
 for new VMs. Existing guests retain their original disks and kernels; changing
 the selected box does not rebuild them. No extra runner labels are configured.
+
+### Root-disk capacity
+
+Weekly stdlib testing builds multiple ISA configurations in one workspace.
+The December 5 run exhausted a runner's 128 GiB virtual root disk while the
+host-backed resource store still had space. The virtual root disks now have
+256 GiB capacity; their LVM root filesystems are approximately 250 GiB.
+The provider setting controls virtual capacity. A prebuilt image's partition,
+physical volume and filesystem also need growing if they still have the old
+size; changing the provider setting alone does not grow an existing guest.
+
+Budget maximum disk growth separately for every backing filesystem. Four
+256 GiB roots would overcommit Loupe's SSD filesystem. Moving runners 6 and 8
+to HDD keeps the remaining SSD roots' combined maximum capacity at 512 GiB.
+Retain the old, detached disks as private HDD backups rather than consuming
+the SSD space needed for growth. Live relocation uses libvirt `blockcopy`,
+waits for mirroring, pivots to the new disk, and verifies both live and
+persistent domain XML before archiving the detached original. Do not use
+ordinary file copying or moving on an image that is still open by QEMU.
+The moved roots are `runners_loupe-6-256g-20261206.img` and
+`runners_loupe-8-256g-20261206.img` in `/runners/images`. Their original disks,
+checksum manifests and pre-change configuration remain private under
+`/runners/backups/disk-expansion-20261206`.
+
+Measure guest free space and containerd storage directly when budgeting.
+Docker's image-inspection size can exclude unpacked storage: on the failed
+runner the retained-size log reported 19.5 GB, while containerd occupied
+44.5 GB after cleanup. The image-size cap is not a physical disk-usage cap.
+
+For the deployed ext4-on-LVM layout, save the partition table, LVM metadata
+and domain XML before expanding. Use `virsh blockresize` for the running VM,
+then run these commands inside that guest:
+
+```sh
+sudo growpart /dev/vda 3
+sudo pvresize /dev/vda3
+sudo lvextend -l +100%FREE /dev/ubuntu-vg/ubuntu-lv
+sudo resize2fs /dev/ubuntu-vg/ubuntu-lv
+```
+
+Check the actual layout and available host capacity first; these commands are
+specific to Loupe's single-root-volume layout. Verify the virtual disk, LVM,
+mounted filesystem, boot ID, runner service and current worker afterward.
+Online growth does not require a VM reboot or runner-service restart. Never
+shrink an active disk or use `qemu-img resize` on an image opened by QEMU.
 
 ### Free-page reporting
 
@@ -148,10 +194,12 @@ An existing drain or quarantine prevents startup cleanup. A busy unmount or an
 uncertain lease release stops cleanup and preserves recovery state.
 
 The controller also removes unused volumes/networks and limits Docker builder
-cache to 4 GB. It retains `ghcr.io/gem5/*` images and the small health image, subject to a
-32 GiB conservative image-size cap and 20 GiB free-space floor. Shared layers
-are counted repeatedly, so the cap errs toward freeing space. Oldest-created
-images are evicted first when a limit is exceeded. Other images are removed.
+cache to 4 GB. It retains `ghcr.io/gem5/*` images and the small health image,
+subject to a 32 GiB total of Docker image-inspection sizes and a 20 GiB actual
+free-space floor. Shared layers are counted repeatedly, but that size metric
+can exclude unpacked containerd storage; it is not a physical disk-usage cap.
+Oldest-created images are evicted first when a limit is exceeded. Other images
+are removed.
 This deliberately avoids an age filter that would repeatedly delete an old but
 frequently pulled image. Recent diagnostic logs are retained for seven days.
 
