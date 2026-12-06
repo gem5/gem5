@@ -1540,6 +1540,28 @@ ${ident}_Controller::wakeup()
         code("""
         break;
     }
+""")
+        cycle_end_funcs = [
+            func
+            for func in self.functions
+            if func.pairs.get("run_on_input_cycle_end") == "yes"
+        ]
+        for func in cycle_end_funcs:
+            if "external" in func or len(func.param_types) != 0:
+                func.error(
+                    "run_on_input_cycle_end functions must be internal "
+                    "and take no parameters"
+                )
+        if cycle_end_funcs:
+            code("""
+    if (counter < m_transitions_per_cycle) {
+""")
+            for func in cycle_end_funcs:
+                code("        ${{func.c_name}}();")
+            code("""
+    }
+""")
+        code("""
 }
 
 } // namespace ${protocol}
