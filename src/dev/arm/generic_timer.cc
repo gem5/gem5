@@ -11,6 +11,9 @@
  * unmodified and in its entirety in all distributions of the software,
  * modified or unmodified, in source code or in binary form.
  *
+ * Copyright (c) 2026 Google LLC
+ * All rights reserved.
+ *
  * Redistribution and use in source and binary forms, with or without
  * modification, are permitted provided that the following conditions are
  * met: redistributions of source code must retain the above copyright
@@ -65,6 +68,20 @@ namespace gem5
 
 using namespace ArmISA;
 
+namespace
+{
+
+// Round to nearest (half away from zero) to match m5.ticks.fromSeconds()
+// (ROUND_HALF_UP) used by Frequency/Clock params and SrcClockDomain.
+Tick
+calcPeriod(uint32_t freq)
+{
+    return static_cast<Tick>(
+        std::round(static_cast<double>(sim_clock::Frequency) / freq));
+}
+
+} // anonymous namespace
+
 SystemCounter::SystemCounter(const SystemCounterParams &p)
     : SimObject(p),
       _enabled(true),
@@ -85,7 +102,7 @@ SystemCounter::SystemCounter(const SystemCounterParams &p)
         "frequency table entries, limit surpassed\n");
     // Set the active frequency to be the base
     _freq = _freqTable.front();
-    _period = (1.0 / _freq) * sim_clock::Frequency;
+    _period = calcPeriod(_freq);
 }
 
 void
@@ -198,7 +215,7 @@ SystemCounter::freqUpdateCallback()
     _activeFreqEntry = _nextFreqEntry;
     _freq = _freqTable[_activeFreqEntry];
     _increment = _freqTable[0] / _freq;
-    _period = (1.0 / _freq) * sim_clock::Frequency;
+    _period = calcPeriod(_freq);
     notifyListeners();
 }
 
@@ -255,7 +272,7 @@ SystemCounter::unserialize(CheckpointIn &cp)
     }
     UNSERIALIZE_SCALAR(_nextFreqEntry);
 
-    _period = (1.0 / _freq) * sim_clock::Frequency;
+    _period = calcPeriod(_freq);
 }
 
 ArchTimer::ArchTimer(const std::string &name,
@@ -383,6 +400,10 @@ void
 ArchTimer::unserialize(CheckpointIn &cp)
 {
     paramIn(cp, "control_serial", _control);
+    // Match ArchTimer::serialize() above so drainResume()->updateCounter()
+    // reschedules CNTV_CVAL_EL0 / CNTP_CVAL_EL0 against the saved comparator
+    // instead of a zero-initialized _counterLimit.
+    UNSERIALIZE_SCALAR(_counterLimit);
     // We didn't serialize an offset before we added support for the
     // virtual timer. Consider it optional to maintain backwards
     // compatibility.

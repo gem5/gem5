@@ -38,6 +38,8 @@
 #ifndef __ARCH_ARM_TLBI_HH__
 #define __ARCH_ARM_TLBI_HH__
 
+#include <optional>
+
 #include "arch/arm/system.hh"
 #include "arch/arm/tlb.hh"
 #include "cpu/thread_context.hh"
@@ -78,9 +80,12 @@ class TLBIOp
     void
     broadcast(ThreadContext *tc)
     {
+        captureIssuerContext(tc);
         for (auto *oc: tc->getSystemPtr()->threads)
             (*this)(oc);
     }
+
+    void captureIssuerContext(ThreadContext *tc);
 
     bool match(TlbEntry *entry, vmid_t curr_vmid) const;
 
@@ -111,6 +116,10 @@ class TLBIOp
     SecurityState ss;
     TranslationRegime targetRegime;
     Attr attr;
+    bool issuerCaptured = false;
+    bool el2Enabled = false;
+    ExceptionLevel currentEL = EL0;
+    std::optional<vmid_t> vmid;
 };
 
 /** TLB Invalidate All */
@@ -118,9 +127,8 @@ class TLBIALL : public TLBIOp
 {
   public:
     TLBIALL(TranslationRegime _target_regime, SecurityState _ss,
-            Attr _attr=Attr::None)
-      : TLBIOp(_target_regime, _ss, _attr), el2Enabled(false),
-        currentEL(EL0)
+            Attr _attr = Attr::None)
+        : TLBIOp(_target_regime, _ss, _attr)
     {}
 
     void operator()(ThreadContext* tc) override;
@@ -134,9 +142,6 @@ class TLBIALL : public TLBIOp
         // in hyp mode
         return currentEL == EL2;
     }
-
-    bool el2Enabled;
-    ExceptionLevel currentEL;
 };
 
 /** Instruction TLB Invalidate All */
@@ -190,10 +195,9 @@ class TLBIALLEL : public TLBIOp
 class TLBIVMALL : public TLBIOp
 {
   public:
-    TLBIVMALL(TranslationRegime _target_regime,
-              SecurityState _ss, bool _stage2, Attr _attr)
-      : TLBIOp(_target_regime, _ss, _attr), el2Enabled(false),
-        stage2(_stage2)
+    TLBIVMALL(TranslationRegime _target_regime, SecurityState _ss,
+              bool _stage2, Attr _attr)
+        : TLBIOp(_target_regime, _ss, _attr), stage2(_stage2)
     {}
 
     void operator()(ThreadContext* tc) override;
@@ -206,7 +210,6 @@ class TLBIVMALL : public TLBIOp
         return stage2;
     }
 
-    bool el2Enabled;
     bool stage2;
 };
 
@@ -215,9 +218,8 @@ class TLBIASID : public TLBIOp
 {
   public:
     TLBIASID(TranslationRegime _target_regime, SecurityState _ss,
-             uint16_t _asid, Attr _attr=Attr::None)
-      : TLBIOp(_target_regime, _ss, _attr), asid(_asid),
-        el2Enabled(false)
+             uint16_t _asid, Attr _attr = Attr::None)
+        : TLBIOp(_target_regime, _ss, _attr), asid(_asid)
     {}
 
     void operator()(ThreadContext* tc) override;
@@ -225,7 +227,6 @@ class TLBIASID : public TLBIOp
     bool matchEntry(TlbEntry *entry, vmid_t curr_vmid) const override;
 
     uint16_t asid;
-    bool el2Enabled;
 };
 
 /** Instruction TLB Invalidate by ASID match */

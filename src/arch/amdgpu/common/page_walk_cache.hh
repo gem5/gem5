@@ -1,4 +1,16 @@
 /*
+ * Copyright (c) 2026 Arm Limited
+ * All rights reserved
+ *
+ * The license below extends only to copyright in the software and shall
+ * not be construed as granting a license to any other intellectual
+ * property including but not limited to intellectual property relating
+ * to a hardware implementation of the functionality of the software
+ * licensed hereunder.  You may use the software subject to the license
+ * terms below provided that you ensure that this notice is replicated
+ * unmodified and in its entirety in all distributions of the software,
+ * modified or unmodified, in source code or in binary form.
+ *
  * Copyright (c) 2025 Jason Lowe-Power
  * All rights reserved.
  *
@@ -29,7 +41,7 @@
 #ifndef __ARCH_AMDGPU_VEGA_PAGE_WALK_CACHE_HH__
 #define __ARCH_AMDGPU_VEGA_PAGE_WALK_CACHE_HH__
 
-#include "arch/amdgpu/vega/pagetable.hh"
+#include "arch/amdgpu/common/pagetable.hh"
 #include "base/cache/associative_cache.hh"
 #include "mem/cache/replacement_policies/replaceable_entry.hh"
 #include "mem/cache/tags/indexing_policies/set_associative.hh"
@@ -38,7 +50,7 @@
 namespace gem5
 {
 
-namespace VegaISA
+namespace AMDGPU
 {
 
 // Page walk cache entry
@@ -111,20 +123,12 @@ class VegaPWCIndexingPolicy : public BaseIndexingPolicy
     /**
      * Destructor.
      */
-    ~VegaPWCIndexingPolicy(){};
+    ~VegaPWCIndexingPolicy() {};
 
     std::vector<ReplaceableEntry *>
     getPossibleEntries(const Addr &addr) const override
     {
         return sets[extractSet(addr)];
-    }
-
-    Addr
-    regenerateAddr(const Addr &tag,
-                   const ReplaceableEntry *entry) const override
-    {
-        panic("PWCSetAssociative::regenerateAddr() not implemented");
-        return 0;
     }
 };
 
@@ -164,7 +168,7 @@ class PageWalkCache : public AssociativeCache<PWCEntry>
     }
 };
 
-} // namespace VegaISA
+} // namespace AMDGPU
 } // namespace gem5
 
 #endif // __ARCH_AMDGPU_VEGA_PAGE_WALK_CACHE_HH__

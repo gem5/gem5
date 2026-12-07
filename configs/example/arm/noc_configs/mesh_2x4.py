@@ -33,6 +33,9 @@
 # (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+from gem5.components.cachehierarchies.address_hash import (
+    ConsecutiveAddressHash,
+)
 from gem5.components.cachehierarchies.chi.nodes.abstract_node import (
     CHI_NodeType,
     Node_Params,
@@ -49,7 +52,11 @@ from gem5.components.cachehierarchies.ruby.topologies.custom_mesh import (
 # 0 --- 1 --- 2 --- 3
 # |     |     |     |
 # 4 --- 5 --- 6 --- 7
-NoC_Params = CustomMeshNoC_Params(num_rows=2, num_cols=4)
+NoC_Params = CustomMeshNoC_Params(
+    num_rows=2,
+    num_cols=4,
+    hnf_hash=ConsecutiveAddressHash,
+)
 
 
 # 4 RNFs with dedicated router for the RNF

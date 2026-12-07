@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2012-2013, 2018-2019, 2023-2025 Arm Limited
+ * Copyright (c) 2012-2013, 2018-2019, 2023-2026 Arm Limited
  * All rights reserved.
  *
  * The license below extends only to copyright in the software and shall
@@ -188,11 +188,7 @@ BaseCache::CacheResponsePort::processSendRetry()
 Addr
 BaseCache::regenerateBlkAddr(CacheBlk* blk)
 {
-    if (blk != tempBlock) {
-        return tags->regenerateBlkAddr(blk);
-    } else {
-        return tempBlock->getAddr();
-    }
+    return tags->blkAlign(blk->getOriginalAddr());
 }
 
 void
@@ -1156,6 +1152,18 @@ BaseCache::satisfyRequest(PacketPtr pkt, CacheBlk *blk, bool, bool)
     // invalidate their blocks after receiving them.
     // assert(!pkt->needsWritable() || blk->isSet(CacheBlk::WritableBit));
     assert(pkt->getOffset(blkSize) + pkt->getSize() <= blkSize);
+
+    // Compressed data is only updated on writebacks (see
+    // updateCompressionData()), so writes and atomics satisfied here leave
+    // the block's compressed size and co-allocation state unchanged
+    if (compressor && pkt->isWrite() && blk != tempBlock) {
+        warn_once("%s: compressed cache directly satisfied a write or "
+                  "atomic request (%s). The block is not recompressed, so "
+                  "its compressed size may be stale. Cache compression is "
+                  "only supported in caches whose data is updated through "
+                  "writebacks (e.g., not first-level caches).",
+                  name(), pkt->cmdString());
+    }
 
     // Check RMW operations first since both isRead() and
     // isWrite() will be true for them

@@ -66,6 +66,7 @@ NetworkLink::regStats()
     ClockedObject::regStats();
 
     m_flits_per_vnet.name(name() + ".flits_per_vnet")
+        .unit(statistics::units::Count::get())
         .desc("Number of flits transmitted per virtual network")
         .flags(statistics::nozero | statistics::total)
         .init(m_virt_nets);
@@ -127,6 +128,8 @@ NetworkLink::wakeup()
 void
 NetworkLink::resetStats()
 {
+    // Reset the statistics groups of this object and its subclasses too.
+    ClockedObject::resetStats();
     for (int i = 0; i < m_vc_load.size(); i++) {
         m_vc_load[i] = 0;
     }

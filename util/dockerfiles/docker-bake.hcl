@@ -66,7 +66,6 @@ group "base-images" {
 # `docker buildx bake --push ubuntu-releases`.
 group "default" {
   targets=[
-    "qemu-riscv-env",
     "clang-compilers",
     "gcc-compilers",
     "ubuntu-releases",
@@ -76,16 +75,6 @@ group "default" {
     "devcontainer"
   ]
 }
-
-target "qemu-riscv-env" {
-    inherits = ["common"]
-    context = "qemu-riscv-env"
-    annotations = ["index,manifest:org.opencontainers.image.description=An image capable of running a RISC-V QEMU simulation. Used to build RISC-V disk images for gem5-resources."]
-    cache-from = ["${CACHE_PREFIX}/qemu-riscv-env:${CACHE_TAG}"]
-    cache-to = ["${CACHE_PREFIX}/qemu-riscv-env:${CACHE_TAG}"]
-    tags=["${IMAGE_URI}/qemu-riscv-env:${TAG}"]
-}
-
 
 group "clang-compilers" {
   targets = [
@@ -97,7 +86,8 @@ group "clang-compilers" {
     "clang-version-19",
     "clang-version-20",
     "clang-version-21",
-    "clang-version-22"
+    "clang-version-22",
+    "clang-version-23"
   ]
 }
 
@@ -176,12 +166,10 @@ target "clang-version-19" {
 target "clang-version-20" {
   inherits = ["common"]
   annotations = ["index,manifest:org.opencontainers.image.description=An image with all dependencies for building gem5 with a Clang v20 compiler."]
-  contexts = {
-    base = "target:gcc-version-16"
-  }
   args = {
-    base = "base"
+    base = "${IMAGE_URI}/ubuntu-26.04_all-dependencies:${TAG}"
     version = "20"
+    libstdcxx_version = "16"
   }
   context = "clang-compiler"
   cache-from = ["${CACHE_PREFIX}/clang-version-20:${CACHE_TAG}"]
@@ -192,12 +180,10 @@ target "clang-version-20" {
 target "clang-version-21" {
   inherits = ["common"]
   annotations = ["index,manifest:org.opencontainers.image.description=An image with all dependencies for building gem5 with a Clang v21 compiler."]
-  contexts = {
-    base = "target:gcc-version-16"
-  }
   args = {
-    base = "base"
+    base = "${IMAGE_URI}/ubuntu-26.04_all-dependencies:${TAG}"
     version = "21"
+    libstdcxx_version = "16"
   }
   context = "clang-compiler"
   cache-from = ["${CACHE_PREFIX}/clang-version-21:${CACHE_TAG}"]
@@ -208,17 +194,30 @@ target "clang-version-21" {
 target "clang-version-22" {
   inherits = ["common"]
   annotations = ["index,manifest:org.opencontainers.image.description=An image with all dependencies for building gem5 with a Clang v22 compiler."]
-  contexts = {
-    base = "target:gcc-version-16"
-  }
   args = {
-    base = "base"
+    base = "${IMAGE_URI}/ubuntu-26.04_all-dependencies:${TAG}"
     version = "22"
+    libstdcxx_version = "16"
   }
   context = "clang-compiler"
   cache-from = ["${CACHE_PREFIX}/clang-version-22:${CACHE_TAG}"]
   cache-to = ["${CACHE_PREFIX}/clang-version-22:${CACHE_TAG}"]
   tags = ["${IMAGE_URI}/clang-version-22:${TAG}"]
+}
+
+target "clang-version-23" {
+  inherits = ["common"]
+  annotations = ["index,manifest:org.opencontainers.image.description=An image with all dependencies for building gem5 with a Clang v23 compiler."]
+  args = {
+    base = "${IMAGE_URI}/ubuntu-26.04_all-dependencies:${TAG}"
+    version = "23"
+    libstdcxx_version = "16"
+    llvm_repository = "resolute"
+  }
+  context = "clang-compiler"
+  cache-from = ["${CACHE_PREFIX}/clang-version-23:${CACHE_TAG}"]
+  cache-to = ["${CACHE_PREFIX}/clang-version-23:${CACHE_TAG}"]
+  tags = ["${IMAGE_URI}/clang-version-23:${TAG}"]
 }
 
 group "gcc-compilers" {
@@ -389,6 +388,6 @@ target "devcontainer" {
   dependencies = ["devcontainer"]
   context = "devcontainer"
   cache-from = ["${CACHE_PREFIX}/devcontainer:${CACHE_TAG}"]
-  cache-to = ["${CACHE_PREFIX}/devcontainer:${CACHE_TAG}"]
+  cache-to = ["${CACHE_PREFIX}/devcontainer:${CACHE_TAG},mode=max"]
   tags = ["${IMAGE_URI}/devcontainer:${TAG}"]
 }
