@@ -225,7 +225,7 @@ _EXTENSION_REGISTRY = {
     "Zicbom": {"implemented": True},
     "Zicbop": {"implemented": True},
     "Zicboz": {"implemented": True},
-    "Ziccamoa": {"implemented": False},
+    "Ziccamoa": {"implemented": True},
     "Ziccamoc": {"implemented": False},
     "Ziccif": {"implemented": False},
     "Zicclsm": {"implemented": False},
