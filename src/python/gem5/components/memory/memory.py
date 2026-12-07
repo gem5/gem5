@@ -101,7 +101,10 @@ def _dram_interface_peak_bandwidth(dram: DRAMInterface) -> float:
     t_burst_min = _latency_seconds(dram, "tBURST_MIN")
     t_burst_max = _latency_seconds(dram, "tBURST_MAX")
 
-    if t_burst != t_burst_min:
+    from _m5 import core
+
+    freq = core.getClockFrequency()
+    if round(t_burst * freq) != round(t_burst_min * freq):
         burst_delay = t_burst_max / 2
     else:
         burst_delay = t_burst
