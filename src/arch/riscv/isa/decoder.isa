@@ -2117,6 +2117,20 @@ decode QUADRANT default Unknown::unknown() {
                                       *b = htole(new_data);
                                   });
                 }}, mem_flags=ATOMIC_RETURN_OP);
+                0x5: AtomicMemOp::amocas_b({{
+                    Rd_sd = Mem_sb;
+                }}, {{
+                    /* AMOCAS with RL semantics always run the pre-CAS fence,
+                       even if the comparison fails */
+                    TypedAtomicOpFunctor<uint8_t> *amo_op =
+                          new AtomicGeneric3Op<uint8_t>(Rd_sd, Rs2_ub,
+                                  [](uint8_t* b, uint8_t a, uint8_t c){
+                                      uint8_t mem_data = letoh(*b);
+                                      if (a == mem_data){
+                                          *b = htole(c);
+                                      }
+                                  });
+                }}, mem_flags=ATOMIC_RETURN_OP);
                 0x8: AtomicMemOp::amoor_b({{
                     Rd_sd = Mem_sb;
                 }}, {{
@@ -2212,6 +2226,20 @@ decode QUADRANT default Unknown::unknown() {
                                       uint16_t mem_data = letoh(*b);
                                       uint16_t new_data = mem_data ^ a;
                                       *b = htole(new_data);
+                                  });
+                }}, mem_flags=ATOMIC_RETURN_OP);
+                0x5: AtomicMemOp::amocas_h({{
+                    Rd_sd = Mem_sh;
+                }}, {{
+                    /* AMOCAS with RL semantics always run the pre-CAS fence,
+                       even if the comparison fails */
+                    TypedAtomicOpFunctor<uint16_t> *amo_op =
+                          new AtomicGeneric3Op<uint16_t>(Rd_sd, Rs2_uh,
+                                  [](uint16_t* b, uint16_t a, uint16_t c){
+                                      uint16_t mem_data = letoh(*b);
+                                      if (a == mem_data){
+                                          *b = htole(c);
+                                      }
                                   });
                 }}, mem_flags=ATOMIC_RETURN_OP);
                 0x8: AtomicMemOp::amoor_h({{
