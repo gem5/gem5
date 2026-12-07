@@ -41,6 +41,8 @@ def operand_types {{
     'sf' : 'float',
     'df' : 'double',
     'bl' : 'bool',
+    'tuw' : 'std::array<uint32_t, 2>',
+    'tud' : 'std::array<uint64_t, 2>',
 
     'vi'    : 'vi',
     'vu'    : 'vu',
@@ -62,8 +64,10 @@ let {{
 def operands {{
 #General Purpose Integer Reg Operands
     'Rd': IntReg('ud', 'RD', 'IsInteger', 1),
+    'Rd2': IntReg('ud', 'rd2', 'IsInteger', 1),
     'Rs1': IntReg('ud', 'RS1', 'IsInteger', 2),
     'Rs2': IntReg('ud', 'RS2', 'IsInteger', 3),
+    'Rs3': IntReg('ud', 'rs3', 'IsInteger', 3),
     'Rt': IntReg('ud', 'AMOTempReg', 'IsInteger', 4),
     'Rc1': IntReg('ud', 'RC1', 'IsInteger', 2),
     'Rc2': IntReg('ud', 'RC2', 'IsInteger', 3),

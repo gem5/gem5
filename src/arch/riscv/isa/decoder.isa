@@ -2401,6 +2401,37 @@ decode QUADRANT default Unknown::unknown() {
                 }}, mem_flags=ATOMIC_RETURN_OP);
             }
             0x3: decode RVTYPE {
+                0x0: decode AMOFUNCT {
+                    // RV32 amocas.d odd rd/rs2 are reserved
+                    0x5: decode RDLSB {
+                        0x0: decode RS2LSB {
+                            0x0: AtomicMemOpPair::amocas_d_rv32({{
+                                Rd_sd = (int32_t)Mem_tuw[0];
+                                Rd2_sd = (int32_t)Mem_tuw[1];
+                            }}, {{
+                                /* AMOCAS with RL semantics always run the
+                                   pre-CAS fence, even if the comparison
+                                   fails */
+                                std::array<uint32_t, 2> cmp_val =
+                                    {(uint32_t)Rd_sd, (uint32_t)Rd2_sd};
+                                std::array<uint32_t, 2> swap_val =
+                                    {Rs2_uw, Rs3_uw};
+                                TypedAtomicOpFunctor<uint32_t> *amo_op =
+                                  new AtomicGenericPair3Op<uint32_t>(
+                                    cmp_val, swap_val,
+                                    [](uint32_t* b,
+                                       std::array<uint32_t, 2>& a,
+                                       std::array<uint32_t, 2> c){
+                                        if (letoh(b[0]) == a[0] &&
+                                            letoh(b[1]) == a[1]) {
+                                            b[0] = htole(c[0]);
+                                            b[1] = htole(c[1]);
+                                        }
+                                    });
+                            }}, mem_flags=ATOMIC_RETURN_OP);
+                        }
+                    }
+                }
                 0x1: decode AMOFUNCT {
                     0x0: AtomicMemOp::amoadd_d({{
                         Rd_sd = Mem_sd;
@@ -2523,6 +2554,39 @@ decode QUADRANT default Unknown::unknown() {
                                 *b = htole(new_data);
                             });
                     }}, mem_flags=ATOMIC_RETURN_OP);
+                }
+            }
+            0x4: decode RVTYPE {
+                0x1: decode AMOFUNCT {
+                    // amocas.q odd rd/rs2 are reserved.
+                    0x5: decode RDLSB {
+                        0x0: decode RS2LSB {
+                            0x0: AtomicMemOpPair::amocas_q({{
+                                Rd_ud = Mem_tud[0];
+                                Rd2_ud = Mem_tud[1];
+                            }}, {{
+                                /* AMOCAS with RL semantics always run the
+                                   pre-CAS fence, even if the comparison
+                                   fails */
+                                std::array<uint64_t, 2> cmp_val =
+                                    {Rd_ud, Rd2_ud};
+                                std::array<uint64_t, 2> swap_val =
+                                    {Rs2_ud, Rs3_ud};
+                                TypedAtomicOpFunctor<uint64_t> *amo_op =
+                                  new AtomicGenericPair3Op<uint64_t>(
+                                    cmp_val, swap_val,
+                                    [](uint64_t* b,
+                                       std::array<uint64_t, 2>& a,
+                                       std::array<uint64_t, 2> c){
+                                        if (letoh(b[0]) == a[0] &&
+                                            letoh(b[1]) == a[1]) {
+                                            b[0] = htole(c[0]);
+                                            b[1] = htole(c[1]);
+                                        }
+                                    });
+                            }}, mem_flags=ATOMIC_RETURN_OP);
+                        }
+                    }
                 }
             }
         }
