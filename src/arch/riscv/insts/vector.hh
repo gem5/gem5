@@ -449,6 +449,11 @@ class VleMicroInst : public VectorMicroInst
         , trimVl(false), faultIdx(_microVl)
     {
         this->flags[IsLoad] = true;
+        // trimVl/faultIdx are shared by every copy of this instruction.
+        // Run fault-only-first loads one copy at a time on O3.
+        if (__opClass == SimdUnitStrideFaultOnlyFirstLoadOp) {
+            this->flags[IsNonSpeculative] = true;
+        }
     }
 
     std::string generateDisassembly(
@@ -803,6 +808,10 @@ class VlSegMicroInst : public VectorMicroInst
           numFields(_numFields)
     {
       this->flags[IsLoad] = true;
+      // See VleMicroInst.
+      if (__opClass == SimdUnitStrideSegmentedFaultOnlyFirstLoadOp) {
+          this->flags[IsNonSpeculative] = true;
+      }
     }
 
     std::string generateDisassembly(

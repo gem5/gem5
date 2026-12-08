@@ -166,6 +166,8 @@ Fault
 
     uint32_t mem_size = width_EEW(machInst.width) / 8 * this->microVl;
 
+    %(fault_reset_code)s;
+
     const std::vector<bool> byte_enable(mem_size, true);
     Fault fault = xc->readMem(EA, Mem.as<uint8_t>(), mem_size, memAccessFlags,
                               byte_enable);
@@ -210,6 +212,8 @@ Fault
     if (update_fault != NoFault) { return update_fault; }
 
     uint32_t mem_size = width_EEW(this->machInst.width) / 8 * this->microVl;
+
+    %(fault_reset_code)s;
 
     const std::vector<bool> byte_enable(mem_size, true);
     Fault fault = initiateMemRead(xc, EA, mem_size, memAccessFlags,
@@ -1529,6 +1533,8 @@ Fault
         v0 = tmp_v0.as<uint8_t>();
     }
 
+    %(fault_reset_code)s;
+
     const std::vector<bool> byte_enable(mem_size, true);
     Fault fault = xc->readMem(EA, Mem.as<uint8_t>(), mem_size, memAccessFlags,
                               byte_enable);
@@ -1572,6 +1578,8 @@ Fault
     bool check_vill = true;
     Fault update_fault = updateVPUStatus(xc, machInst, set_dirty, check_vill);
     if (update_fault != NoFault) { return update_fault; }
+
+    %(fault_reset_code)s;
 
     const std::vector<bool> byte_enable(mem_size, true);
     Fault fault = initiateMemRead(xc, EA, mem_size, memAccessFlags,
