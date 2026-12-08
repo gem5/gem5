@@ -529,7 +529,17 @@ BaseRemoteGDB::attach(int f)
 void
 BaseRemoteGDB::detach()
 {
+    // detach() can be reached twice for one disconnect, e.g. trap()
+    // catches BadClient while a disconnectEvent is still pending. Only
+    // the first call should tear the connection down.
+    if (!attached) {
+        return;
+    }
+
     attached = false;
+    // A hang-up during a thread switch must not leak into the next
+    // session.
+    threadSwitching = false;
     clearSingleStep();
     close(fd);
     fd = -1;
@@ -672,7 +682,11 @@ BaseRemoteGDB::incomingData(int revent)
 {
     if (revent & (POLLHUP | POLLERR | POLLNVAL)) {
         descheduleInstCommitEvent(&trapEvent);
-        scheduleInstCommitEvent(&disconnectEvent, 0);
+        // poll() keeps reporting the hang-up until the socket is closed,
+        // so this can run again before disconnectEvent fires.
+        if (!disconnectEvent.scheduled()) {
+            scheduleInstCommitEvent(&disconnectEvent, 0);
+        }
         return;
     }
 
