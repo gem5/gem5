@@ -202,6 +202,8 @@ class Flags
 template <typename T, std::size_t NUM> class BitsetFlag
 {
   private:
+    static constexpr size_t MAX_NUM = 1024;
+
     using IntType = std::underlying_type_t<T>;
 
     static_assert(std::is_enum_v<T>, "Flag type must be an enum");
@@ -211,6 +213,11 @@ template <typename T, std::size_t NUM> class BitsetFlag
                   "Flag enum must use an unsigned underlying type");
     static_assert(NUM <= std::numeric_limits<IntType>::digits,
                   "Not enough bits in bitset to store all enum values");
+    static_assert(
+        NUM <= MAX_NUM,
+        "We place an arbitrary yet reasonable max value for NUM. This is to"
+        " make sure BitsetFlag is not used with pow2 enums, where NUM grows"
+        " very quickly above MAX_NUM");
     static_assert(
         NUM > 0, "Negative number of bits in bitset to store all enum values");
 
