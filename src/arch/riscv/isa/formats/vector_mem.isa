@@ -39,12 +39,21 @@ def declareVMemTemplate(class_name):
     template class {class_name}<uint64_t>;
     '''
 
+def getInitFoFCode():
+    return '''
+    // Seed this micro-op's slot in VecFoFInternalReg before initiating the
+    // memory access so synchronous translation callbacks (TimingSimpleCPU in
+    // SE mode) can overwrite it with a trimmed count without being clobbered
+    // when initiateMemRead() returns NoFault.
+    initFoFSlot(xc);
+    '''
+
 def getFaultCode():
     return '''
     // Fault-only-first handling is shared with the asynchronous (timing)
     // delivery path through StaticInst::handleMemFault(); the actual trim
     // logic lives in VleMicroInst/VlSegMicroInst::handleMemFault().
-    fault = handleMemFault(fault, EA);
+    fault = handleMemFault(fault, EA, xc);
     '''
 
 def getTailMaskPolicyCode():
@@ -99,6 +108,7 @@ def VMemBase(name, Name, ea_code, memacc_code, mem_flags,
          'postacc_code': postacc_code,
          'set_vlenb': setVlenb(),
          'declare_vmem_template': declareVMemTemplate(Name + 'Micro'),
+         'init_fof_code': getInitFoFCode() if fault_only_first else '',
          'fault_code': getFaultCode() if fault_only_first else '',
          'tail_mask_policy_code': getTailMaskPolicyCode()},
         inst_flags)

@@ -76,7 +76,8 @@ def template VleConstructor {{
         this->microops.push_back(microop);
     }
     for (int i = 0; i < num_microops && micro_vl > 0; ++i) {
-        microop = new %(class_name)sMicro(_machInst, micro_vl, i, elen, vlen);
+        microop = new %(class_name)sMicro(_machInst, micro_vl, i,
+                                          num_microops, elen, vlen);
         microop->setFlag(IsLoad);
         this->microops.push_back(microop);
         micro_vl = std::min(remaining_vl -= micro_vlmax, micro_vlmax);
@@ -84,7 +85,7 @@ def template VleConstructor {{
 
     if (_opClass == SimdUnitStrideFaultOnlyFirstLoadOp) {
         microop = new VlFFTrimVlMicroOp(_machInst, this->vl, num_microops,
-                                        elen, vlen, microops);
+                                        elen, vlen);
         this->microops.push_back(microop);
     }
 
@@ -101,10 +102,11 @@ class %(class_name)s : public %(base_class)s
 {
 private:
     RegId srcRegIdxArr[3];
-    RegId destRegIdxArr[1];
+    RegId destRegIdxArr[2];
 public:
     %(class_name)s(ExtMachInst _machInst, uint32_t _microVl,
-        uint32_t _microIdx, uint32_t _elen, uint32_t _vlen);
+        uint32_t _microIdx, uint32_t _numMicroops, uint32_t _elen,
+        uint32_t _vlen);
 
     Fault execute(ExecContext *, trace::InstRecord *) const override;
     Fault initiateAcc(ExecContext *, trace::InstRecord *) const override;
@@ -119,8 +121,8 @@ public:
 def template VleMicroConstructor {{
 
 %(class_name)s::%(class_name)s(ExtMachInst _machInst, uint32_t _microVl,
-                               uint32_t _microIdx, uint32_t _elen,
-                               uint32_t _vlen)
+                               uint32_t _microIdx, uint32_t _numMicroops,
+                               uint32_t _elen, uint32_t _vlen)
   : %(base_class)s("%(mnemonic)s", _machInst, %(op_class)s, _microVl,
                    _microIdx, _elen, _vlen)
 {
@@ -129,6 +131,14 @@ def template VleMicroConstructor {{
     _numDestRegs = 0;
     setDestRegIdx(_numDestRegs++, vecRegClass[_machInst.vd + _microIdx]);
     _numTypedDestRegs[VecRegClass]++;
+    if (_opClass == SimdUnitStrideFaultOnlyFirstLoadOp) {
+        RegId fof_reg = vecRegClass[VecFoFInternalReg];
+        if (_microIdx == 0 && _numMicroops > 1) {
+            fof_reg.setNumPinnedWrites(_numMicroops - 1);
+        }
+        setDestRegIdx(_numDestRegs++, fof_reg);
+        _numTypedDestRegs[VecRegClass]++;
+    }
     setSrcRegIdx(_numSrcRegs++, intRegClass[_machInst.rs1]);
     if (!_machInst.vtype8.vta || (!_machInst.vm && !_machInst.vtype8.vma)) {
         setSrcRegIdx(_numSrcRegs++, vecRegClass[_machInst.vd + _microIdx]);
@@ -167,6 +177,7 @@ Fault
     uint32_t mem_size = width_EEW(machInst.width) / 8 * this->microVl;
 
     const std::vector<bool> byte_enable(mem_size, true);
+    %(init_fof_code)s;
     Fault fault = xc->readMem(EA, Mem.as<uint8_t>(), mem_size, memAccessFlags,
                               byte_enable);
 
@@ -177,6 +188,7 @@ Fault
     if (fault != NoFault)
         return fault;
 
+    [[maybe_unused]] const uint32_t fault_idx = readFoFFaultIdx(xc);
     size_t ei;
 
     for (size_t i = 0; i < micro_vlmax; i++) {
@@ -212,6 +224,7 @@ Fault
     uint32_t mem_size = width_EEW(this->machInst.width) / 8 * this->microVl;
 
     const std::vector<bool> byte_enable(mem_size, true);
+    %(init_fof_code)s;
     Fault fault = initiateMemRead(xc, EA, mem_size, memAccessFlags,
                                   byte_enable);
 
@@ -251,6 +264,7 @@ Fault
     }
 
     const size_t micro_vlmax = vlen / width_EEW(machInst.width);
+    [[maybe_unused]] const uint32_t fault_idx = readFoFFaultIdx(xc);
 
     size_t ei;
     for (size_t i = 0; i < micro_vlmax; i++) {
@@ -460,7 +474,7 @@ def template VlmConstructor {{
     if (micro_vl == 0) {
         microop = new VectorNopMicroInst(_machInst);
     } else {
-        microop = new Vle8_vMicro(_machInst, micro_vl, 0, elen, vlen);
+        microop = new Vle8_vMicro(_machInst, micro_vl, 0, 1, elen, vlen);
         microop->setFlag(IsLoad);
     }
     this->microops.push_back(microop);
@@ -1438,7 +1452,7 @@ def template VlSegConstructor {{
         if (_opClass == SimdUnitStrideSegmentedFaultOnlyFirstLoadOp) {
             microop = new VlFFTrimVlMicroOp(_machInst, this->vl,
                                             num_microops * NFIELDS,
-                                            elen, vlen, microops);
+                                            elen, vlen);
             this->microops.push_back(microop);
         }
     }
@@ -1457,7 +1471,7 @@ class %(class_name)s : public %(base_class)s
 private:
     // rs1, vd, vm
     RegId srcRegIdxArr[3];
-    RegId destRegIdxArr[1];
+    RegId destRegIdxArr[2];
     uint32_t field;
     uint32_t numMicroops;
 public:
@@ -1492,6 +1506,15 @@ def template VlSegMicroConstructor {{
     setDestRegIdx(_numDestRegs++, vecRegClass[VecMemInternalReg0 +
         (_microIdx * numFields) + field]);
     _numTypedDestRegs[VecRegClass]++;
+    if (_opClass == SimdUnitStrideSegmentedFaultOnlyFirstLoadOp) {
+        RegId fof_reg = vecRegClass[VecFoFInternalReg];
+        const uint32_t total_load_microops = numMicroops * numFields;
+        if (_microIdx == 0 && field == 0 && total_load_microops > 1) {
+            fof_reg.setNumPinnedWrites(total_load_microops - 1);
+        }
+        setDestRegIdx(_numDestRegs++, fof_reg);
+        _numTypedDestRegs[VecRegClass]++;
+    }
     setSrcRegIdx(_numSrcRegs++, intRegClass[_machInst.rs1]);
     if (!_machInst.vtype8.vta || (!_machInst.vm && !_machInst.vtype8.vma)) {
         setSrcRegIdx(_numSrcRegs++, vecRegClass[_machInst.vd + _microIdx
@@ -1530,6 +1553,7 @@ Fault
     }
 
     const std::vector<bool> byte_enable(mem_size, true);
+    %(init_fof_code)s;
     Fault fault = xc->readMem(EA, Mem.as<uint8_t>(), mem_size, memAccessFlags,
                               byte_enable);
 
@@ -1540,10 +1564,11 @@ Fault
 
     const size_t micro_vlmax = vlen / width_EEW(machInst.width);
     const size_t micro_elems = microVl;
+    const uint32_t fault_idx = readFoFFaultIdx(xc);
 
     size_t ei;
 
-    for (size_t i = 0; i < micro_elems && i < faultIdx; i++) {
+    for (size_t i = 0; i < micro_elems && i < fault_idx; i++) {
         ei = i + micro_vlmax * microIdx * numFields;
         %(memacc_code)s;
     }
@@ -1574,6 +1599,7 @@ Fault
     if (update_fault != NoFault) { return update_fault; }
 
     const std::vector<bool> byte_enable(mem_size, true);
+    %(init_fof_code)s;
     Fault fault = initiateMemRead(xc, EA, mem_size, memAccessFlags,
                                   byte_enable);
 
@@ -1616,9 +1642,10 @@ Fault
 
     const size_t micro_vlmax = vlen / width_EEW(machInst.width);
     const size_t micro_elems = microVl;
+    const uint32_t fault_idx = readFoFFaultIdx(xc);
 
     size_t ei;
-    for (size_t i = 0; i < micro_elems && i < faultIdx; i++) {
+    for (size_t i = 0; i < micro_elems && i < fault_idx; i++) {
         ei = i + micro_vlmax * microIdx * numFields;
         %(memacc_code)s;
     }

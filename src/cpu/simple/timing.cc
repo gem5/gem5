@@ -696,8 +696,8 @@ TimingSimpleCPU::finishTranslation(WholeTranslationState *state)
         // StaticInst::handleMemFault().
         Fault fault = state->getFault();
         if (fault != NoFault && curStaticInst) {
-            fault = curStaticInst->handleMemFault(fault,
-                                                  state->mainReq->getVaddr());
+            fault = curStaticInst->handleMemFault(
+                fault, state->mainReq->getVaddr(), threadInfo[curThread]);
         }
 
         // The instruction suppressed the fault (fault-only-first).  If the
