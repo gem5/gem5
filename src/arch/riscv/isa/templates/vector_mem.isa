@@ -1394,6 +1394,17 @@ def template VlSegConstructor {{
         return;
     }
 
+    if ((_machInst.vd + emul * NFIELDS) > 32) {
+        microop = new VectorNopMicroInst(_machInst,
+            std::make_shared<IllegalInstFault>("vd is illegal", _machInst));
+        this->microops.push_back(microop);
+        this->microops.front()->setFlag(IsFirstMicroop);
+        this->microops.back()->setFlag(IsLastMicroop);
+        this->setDelayedCommitExceptLast();
+        this->flags[IsVector] = true;
+        return;
+    }
+
     if (micro_vl == 0) {
         microop = new VectorNopMicroInst(_machInst);
         this->microops.push_back(microop);
@@ -1402,22 +1413,8 @@ def template VlSegConstructor {{
         // source-register groups.
         for (int i = 0; i < num_microops && micro_vl > 0; ++i) {
             for (int f = 0; f < NFIELDS; ++f) {
-                bool illegal = (_machInst.vd + i + (f * num_microops)) >= 32;
-                if (illegal) {
-                    microop = new VectorNopMicroInst(_machInst,
-                        std::make_shared<IllegalInstFault>("vd is illegal",
-                        _machInst));
-                    this->microops.push_back(microop);
-                    this->microops.front()->setFlag(IsFirstMicroop);
-                    this->microops.back()->setFlag(IsLastMicroop);
-                    this->setDelayedCommitExceptLast();
-                    this->flags[IsVector] = true;
-                    return;
-                }
-
                 microop = new %(class_name)sMicro(_machInst, micro_vl, i,
-                                                  num_microops, f, NFIELDS,
-                                                  elen, vlen);
+                                                  f, NFIELDS, elen, vlen);
                 microop->setFlag(IsLoad);
                 this->microops.push_back(microop);
             }
@@ -1428,8 +1425,8 @@ def template VlSegConstructor {{
             micro_vl = std::min(remaining_vl, micro_vlmax);
             for (int i = 0; i < num_microops && micro_vl > 0; ++i) {
                 microop = new VlSegDeIntrlvMicroInst(_machInst, micro_vl,
-                    _machInst.vd + i + (f * num_microops), NFIELDS, i,
-                    num_microops, f, elen, vlen, size_per_elem);
+                    _machInst.vd + i + (f * emul), NFIELDS, i, f, elen, vlen,
+                    size_per_elem);
                 this->microops.push_back(microop);
                 micro_vl = std::min(remaining_vl -= micro_vlmax, micro_vlmax);
             }
@@ -1455,14 +1452,13 @@ def template VlSegMicroDeclare {{
 class %(class_name)s : public %(base_class)s
 {
 private:
-    // rs1, vd, vm
-    RegId srcRegIdxArr[3];
+    // rs1, vm
+    RegId srcRegIdxArr[2];
     RegId destRegIdxArr[1];
     uint32_t field;
-    uint32_t numMicroops;
 public:
     %(class_name)s(ExtMachInst _machInst, uint32_t _microVl,
-                   uint32_t _microIdx, uint32_t _numMicroops, uint32_t _field,
+                   uint32_t _microIdx, uint32_t _field,
                    uint32_t _numFields, uint32_t _elen, uint32_t _vlen);
     Fault execute(ExecContext *, trace::InstRecord *) const override;
     Fault initiateAcc(ExecContext *, trace::InstRecord *) const override;
@@ -1476,27 +1472,21 @@ public:
 def template VlSegMicroConstructor {{
 
     %(class_name)s::%(class_name)s(ExtMachInst _machInst, uint32_t _microVl,
-                                   uint32_t _microIdx, uint32_t _numMicroops,
-                                   uint32_t _field, uint32_t _numFields,
-                                   uint32_t _elen, uint32_t _vlen)
+                                   uint32_t _microIdx, uint32_t _field,
+                                   uint32_t _numFields, uint32_t _elen,
+                                   uint32_t _vlen)
     : %(base_class)s("%(mnemonic)s", _machInst, %(op_class)s, _microVl,
-                     _microIdx , _numMicroops, _field, _numFields, _elen,
-                     _vlen)
+                     _microIdx, _field, _numFields, _elen, _vlen)
 {
     %(set_reg_idx_arr)s;
 
     _numSrcRegs = 0;
     _numDestRegs = 0;
     field = _field;
-    numMicroops = _numMicroops;
     setDestRegIdx(_numDestRegs++, vecRegClass[VecMemInternalReg0 +
         (_microIdx * numFields) + field]);
     _numTypedDestRegs[VecRegClass]++;
     setSrcRegIdx(_numSrcRegs++, intRegClass[_machInst.rs1]);
-    if (!_machInst.vtype8.vta || (!_machInst.vm && !_machInst.vtype8.vma)) {
-        setSrcRegIdx(_numSrcRegs++, vecRegClass[_machInst.vd + _microIdx
-                                                + (field * numMicroops)]);
-    }
     if (!_machInst.vm) {
         setSrcRegIdx(_numSrcRegs++, vecRegClass[0]);
     }
@@ -1598,9 +1588,6 @@ Fault
     Fault update_fault = updateVPUStatus(xc, machInst, set_dirty, check_vill);
     if (update_fault != NoFault) { return update_fault; }
 
-    // tail/mask policy: both undisturbed if one is, 1s if none
-    %(tail_mask_policy_code)s
-
     RiscvISA::vreg_t tmp_v0;
     uint8_t *v0;
     if(!machInst.vm) {
@@ -1661,45 +1648,40 @@ def template VsSegConstructor {{
         return;
     }
 
+    if ((_machInst.vs3 + emul * NFIELDS) > 32) {
+        microop = new VectorNopMicroInst(_machInst,
+            std::make_shared<IllegalInstFault>("vs3 is illegal", _machInst));
+        this->microops.push_back(microop);
+        this->microops.front()->setFlag(IsFirstMicroop);
+        this->microops.back()->setFlag(IsLastMicroop);
+        this->setDelayedCommitExceptLast();
+        this->flags[IsVector] = true;
+        return;
+    }
+
     if (micro_vl == 0) {
         microop = new VectorNopMicroInst(_machInst);
         this->microops.push_back(microop);
     } else {
-        for (int f = 0; f < NFIELDS; ++f) {
-            remaining_vl = this->vl;
-            micro_vl = std::min(remaining_vl, micro_vlmax);
-            for (int i = 0; i < num_microops && micro_vl > 0; ++i) {
-                bool illegal = (_machInst.vs3 + i + (f * num_microops)) >= 32;
-                if (illegal) {
-                    microop = new VectorNopMicroInst(_machInst,
-                        std::make_shared<IllegalInstFault>("vs3 is illegal",
-                        _machInst));
-                    this->microops.push_back(microop);
-                    this->microops.front()->setFlag(IsFirstMicroop);
-                    this->microops.back()->setFlag(IsLastMicroop);
-                    this->setDelayedCommitExceptLast();
-                    this->flags[IsVector] = true;
-                    return;
-                }
-
+        for (int i = 0; i < num_microops && micro_vl > 0; ++i) {
+            for (int f = 0; f < NFIELDS; ++f) {
                 microop = new VsSegIntrlvMicroInst(_machInst, micro_vl,
-                    _machInst.vs3, NFIELDS, i, num_microops, f, elen, vlen,
+                    _machInst.vs3, NFIELDS, i, emul, f, elen, vlen,
                     size_per_elem);
                 this->microops.push_back(microop);
-                micro_vl = std::min(remaining_vl -= micro_vlmax, micro_vlmax);
             }
+            micro_vl = std::min(remaining_vl -= micro_vlmax, micro_vlmax);
         }
-        for (int f = 0; f < NFIELDS; ++f) {
-            remaining_vl = this->vl;
-            micro_vl = std::min(remaining_vl, micro_vlmax);
-            for (int i = 0; i < num_microops && micro_vl > 0; ++i) {
+        remaining_vl = this->vl;
+        micro_vl = std::min(remaining_vl, micro_vlmax);
+        for (int i = 0; i < num_microops && micro_vl > 0; ++i) {
+            for (int f = 0; f < NFIELDS; ++f) {
                 microop = new %(class_name)sMicro(_machInst, micro_vl, i,
-                                                  num_microops, f, NFIELDS,
-                                                  elen, vlen);
+                                                  f, NFIELDS, elen, vlen);
                 microop->setFlag(IsStore);
                 this->microops.push_back(microop);
-                micro_vl = std::min(remaining_vl -= micro_vlmax, micro_vlmax);
             }
+            micro_vl = std::min(remaining_vl -= micro_vlmax, micro_vlmax);
         }
     }
 
@@ -1715,15 +1697,12 @@ def template VsSegMicroDeclare {{
 class %(class_name)s : public %(base_class)s
 {
 private:
-    // rs1, rs2, vd, vm
-    RegId srcRegIdxArr[4];
+    // rs1, vs, vm
+    RegId srcRegIdxArr[3];
     RegId destRegIdxArr[1];
-    uint32_t field;
-    uint32_t numFields;
-    uint32_t numMicroops;
 public:
     %(class_name)s(ExtMachInst _machInst, uint32_t _microVl,
-                   uint32_t _microIdx, uint32_t _numMicroops, uint32_t _field,
+                   uint32_t _microIdx, uint32_t _field,
                    uint32_t _numFields, uint32_t _elen, uint32_t _vlen);
     Fault execute(ExecContext *, trace::InstRecord *) const override;
     Fault initiateAcc(ExecContext *, trace::InstRecord *) const override;
@@ -1737,23 +1716,20 @@ public:
 def template VsSegMicroConstructor {{
 
     %(class_name)s::%(class_name)s(ExtMachInst _machInst, uint32_t _microVl,
-                                   uint32_t _microIdx, uint32_t _numMicroops,
-                                   uint32_t _field, uint32_t _numFields,
-                                   uint32_t _elen, uint32_t _vlen)
+                                   uint32_t _microIdx, uint32_t _field,
+                                   uint32_t _numFields, uint32_t _elen,
+                                   uint32_t _vlen)
     : %(base_class)s("%(mnemonic)s", _machInst, %(op_class)s, _microVl,
-                     _microIdx, _numMicroops, _field, _numFields, _elen, _vlen)
+                     _microIdx, _field, _numFields, _elen, _vlen)
 {
     %(set_reg_idx_arr)s;
 
     _numSrcRegs = 0;
     _numDestRegs = 0;
-    field = _field;
-    numFields = _numFields;
-    numMicroops = _numMicroops;
 
     setSrcRegIdx(_numSrcRegs++, intRegClass[_machInst.rs1]);
-    setSrcRegIdx(_numSrcRegs++, vecRegClass[VecMemInternalReg0 + _microIdx +
-            (field * numMicroops)]);
+    setSrcRegIdx(_numSrcRegs++, vecRegClass[VecMemInternalReg0 +
+            (_microIdx * numFields) + _field]);
 
     if (!_machInst.vm) {
         setSrcRegIdx(_numSrcRegs++, vecRegClass[0]);
@@ -1791,13 +1767,9 @@ Fault
     %(op_rd)s;
     %(ea_code)s;
 
-    const size_t micro_vlmax = vlen / width_EEW(machInst.width);
-
     std::vector<bool> byte_enable(mem_size, false);
-    size_t ei;
     for (size_t i = 0; i < microVl; i++) {
-        ei = i + micro_vlmax * microIdx;
-        if (machInst.vm || elem_mask_vseg(v0, ei + (field * microVl),
+        if (machInst.vm || elem_mask_vseg(v0, elemOffset + i,
             this->numFields)) {
             %(memacc_code)s;
             auto it = byte_enable.begin() + i * eewb;
@@ -1842,13 +1814,9 @@ Fault
     %(op_rd)s;
     %(ea_code)s;
 
-    const size_t micro_vlmax = vlen / width_EEW(machInst.width);
-
     std::vector<bool> byte_enable(mem_size, false);
-    size_t ei;
     for (size_t i = 0; i < microVl; i++) {
-        ei = i + micro_vlmax * microIdx;
-        if (machInst.vm || elem_mask_vseg(v0, ei + (field * microVl),
+        if (machInst.vm || elem_mask_vseg(v0, elemOffset + i,
             this->numFields)) {
             %(memacc_code)s;
             auto it = byte_enable.begin() + i * eewb;

@@ -647,8 +647,11 @@ VlFFTrimVlMicroOp::VlFFTrimVlMicroOp(ExtMachInst _machInst, uint32_t _microVl,
     );
 
     // Create data dependency with load micros
-    for (uint8_t i=0; i<microIdx; i++) {
-        setSrcRegIdx(_numSrcRegs++, vecRegClass[_machInst.vd + i]);
+    const bool is_seg = !microops.empty() &&
+        microops[0]->opClass() == SimdUnitStrideSegmentedFaultOnlyFirstLoadOp;
+    for (uint8_t i = 0; i < microIdx; i++) {
+        setSrcRegIdx(_numSrcRegs++, vecRegClass[
+            is_seg ? VecMemInternalReg0 + i : _machInst.vd + i]);
     }
 
     this->flags[IsControl] = true;
@@ -826,10 +829,7 @@ std::string VlSegMicroInst::generateDisassembly(Addr pc,
 {
     std::stringstream ss;
     ss << mnemonic << ' ' << registerName(destRegIdx(0)) << ", " <<
-        '(' << registerName(srcRegIdx(0)) << ')' <<
-        ", "<< registerName(srcRegIdx(1));
-    if (microIdx != 0 || machInst.vtype8.vma == 0 || machInst.vtype8.vta == 0)
-        ss << ", " << registerName(srcRegIdx(2));
+        '(' << registerName(srcRegIdx(0)) << ')';
     if (!machInst.vm)
         ss << ", v0.t";
     return ss.str();
@@ -838,7 +838,7 @@ std::string VlSegMicroInst::generateDisassembly(Addr pc,
 VlSegDeIntrlvMicroInst::VlSegDeIntrlvMicroInst(ExtMachInst extMachInst,
                         uint32_t _micro_vl, uint32_t _dstReg,
                         uint32_t _numSrcs, uint32_t _microIdx,
-                        uint32_t _numMicroops, uint32_t _field, uint32_t _elen,
+                        uint32_t _field, uint32_t _elen,
                         uint32_t _vlen, uint32_t _sizeOfElement)
     : VectorArithMicroInst("vlseg_deintrlv_micro", extMachInst,
                             SimdAddOp, 0, 0, _elen, _vlen)
@@ -852,7 +852,6 @@ VlSegDeIntrlvMicroInst::VlSegDeIntrlvMicroInst(ExtMachInst extMachInst,
     _numSrcRegs = 0;
     _numDestRegs = 0;
     numSrcs = _numSrcs;
-    numMicroops = _numMicroops;
     field =_field;
     sizeOfElement = _sizeOfElement;
     microIdx = _microIdx;
@@ -966,7 +965,7 @@ std::string VsSegMicroInst::generateDisassembly(Addr pc,
 VsSegIntrlvMicroInst::VsSegIntrlvMicroInst(ExtMachInst extMachInst,
                         uint32_t _micro_vl, uint32_t _dstReg,
                         uint32_t _numSrcs, uint32_t _microIdx,
-                        uint32_t _numMicroops, uint32_t _field, uint32_t _elen,
+                        uint32_t _emul, uint32_t _field, uint32_t _elen,
                         uint32_t _vlen, uint32_t _sizeOfElement)
     : VectorArithMicroInst("vsseg_reintrlv_micro", extMachInst,
                             SimdAddOp, 0, 0, _elen, _vlen)
@@ -980,7 +979,6 @@ VsSegIntrlvMicroInst::VsSegIntrlvMicroInst(ExtMachInst extMachInst,
     _numSrcRegs = 0;
     _numDestRegs = 0;
     numSrcs = _numSrcs;
-    numMicroops = _numMicroops;
     field =_field;
     sizeOfElement = _sizeOfElement;
     microIdx = _microIdx;
@@ -990,9 +988,9 @@ VsSegIntrlvMicroInst::VsSegIntrlvMicroInst(ExtMachInst extMachInst,
         (_microIdx * numSrcs)]);
 
     _numTypedDestRegs[VecRegClass]++;
-    for (uint8_t i=0; i<_numSrcs; i++) {
-        setSrcRegIdx(_numSrcRegs++, vecRegClass[_dstReg + (i * numMicroops) +
-            (microIdx)]);
+    for (uint8_t i = 0; i < _numSrcs; i++) {
+        setSrcRegIdx(_numSrcRegs++, vecRegClass[_dstReg + (i * _emul) +
+            microIdx]);
     }
 }
 
