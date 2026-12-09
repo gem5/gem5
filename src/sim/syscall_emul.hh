@@ -1066,6 +1066,77 @@ faccessatFunc(SyscallDesc *desc, ThreadContext *tc,
     return accessImpl(desc, tc, path, mode);
 }
 
+/// Target faccessat2() handler
+template <class OS>
+SyscallReturn
+faccessat2Func(SyscallDesc *desc, ThreadContext *tc, int dirfd,
+               VPtr<> pathname, int mode, int flags)
+{
+    constexpr int supportedFlags = OS::TGT_AT_EACCESS |
+                                   OS::TGT_AT_SYMLINK_NOFOLLOW |
+                                   OS::TGT_AT_EMPTY_PATH;
+
+    if (flags & ~supportedFlags) {
+        return -EINVAL;
+    }
+
+    int translatedFlags = 0;
+    if (flags & OS::TGT_AT_EACCESS) {
+        translatedFlags |= AT_EACCESS;
+    }
+
+    if (flags & OS::TGT_AT_SYMLINK_NOFOLLOW) {
+        translatedFlags |= AT_SYMLINK_NOFOLLOW;
+    }
+
+    if (mode & ~(R_OK | W_OK | X_OK)) {
+        return -EINVAL;
+    }
+
+    std::string path;
+    if (!SETranslatingPortProxy(tc).tryReadString(path, pathname)) {
+        return -EFAULT;
+    }
+
+    if (path.empty() && (flags & OS::TGT_AT_EMPTY_PATH) == 0) {
+        return -ENOENT;
+    }
+
+    auto *p = tc->getProcessPtr();
+    auto simFD = AT_FDCWD;
+
+    if (dirfd == OS::TGT_AT_FDCWD || startswith(path, "/")) {
+        path = p->checkPathRedirect(path.empty() ? "." : path);
+    } else {
+        if (dirfd < 0 || dirfd >= p->fds->getSize()) {
+            return -EBADF;
+        }
+
+        auto entry = (*p->fds)[dirfd];
+        if (!entry) {
+            return -EBADF;
+        }
+
+        auto hbfd = std::dynamic_pointer_cast<HBFDEntry>(entry);
+        if (!hbfd) {
+            return -EOPNOTSUPP;
+        }
+
+        simFD = hbfd->getSimFD();
+
+        if (path.empty()) {
+#ifdef AT_EMPTY_PATH
+            translatedFlags |= AT_EMPTY_PATH;
+#else
+            return -ENOSYS;
+#endif
+        }
+    }
+
+    auto result = ::faccessat(simFD, path.c_str(), mode, translatedFlags);
+    return result == -1 ? -errno : result;
+}
+
 /// Target readlinkat() handler
 template <class OS>
 SyscallReturn
