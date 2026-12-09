@@ -71,6 +71,7 @@ namespace gem5
 namespace RiscvISA
 {
 
+// clang-format off
 [[maybe_unused]]
 const std::array<const char *, NUM_MISCREGS> MiscRegNames = {{
     [MISCREG_PRV]           = "PRV",
@@ -284,9 +285,11 @@ const std::array<const char *, NUM_MISCREGS> MiscRegNames = {{
     [MISCREG_HPMCOUNTER31H]  = "HPMCOUNTER31H",
 
     [MISCREG_JVT] = "JVT",
+    [MISCREG_MENVCFG] = "MENVCFG",
 
     [MISCREG_FFLAGS_EXE]    = "FFLAGS_EXE",
 }};
+// clang-format on
 
 namespace
 {
@@ -469,6 +472,18 @@ void ISA::clear()
     miscRegFile[MISCREG_STATUS] = status;
     miscRegFile[MISCREG_MCOUNTEREN] = 0x7;
     miscRegFile[MISCREG_SCOUNTEREN] = 0x7;
+
+    // The specification does not define a reset value for these fields.
+    // Enable the cache-block instructions below M-mode, so that software
+    // that does not program menvcfg can use them as before.
+    MENVCFG menvcfg = 0;
+    if (reportsExtension("Zicbom")) {
+        menvcfg.cbie = 3;
+        menvcfg.cbcfe = 1;
+    }
+    menvcfg.cbze = reportsExtension("Zicboz");
+    miscRegFile[MISCREG_MENVCFG] = menvcfg;
+
     // don't set it to zero; software may try to determine the supported
     // triggers, starting at zero. simply set a different value here.
     miscRegFile[MISCREG_TSELECT] = 1;
@@ -975,6 +990,25 @@ ISA::setMiscReg(RegIndex idx, RegVal val)
                 setMiscRegNoEffect(idx, val & ~wpri_mask);
             }
             break;
+            case MISCREG_MENVCFG: {
+                MENVCFG cur_val = readMiscRegNoEffect(idx);
+                MENVCFG new_val = val & MENVCFG_MASK;
+
+                // CBIE is WARL. Keep the old value for the reserved
+                // encoding 0b10.
+                if (new_val.cbie == 2) {
+                    new_val.cbie = cur_val.cbie;
+                }
+                if (!reportsExtension("Zicbom")) {
+                    new_val.cbie = 0;
+                    new_val.cbcfe = 0;
+                }
+                if (!reportsExtension("Zicboz")) {
+                    new_val.cbze = 0;
+                }
+
+                setMiscRegNoEffect(idx, new_val);
+            } break;
           case MISCREG_HGATP:
             {
                 // TLB flush can be elided here
