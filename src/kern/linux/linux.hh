@@ -304,6 +304,8 @@ class Linux : public OperatingSystem
     static const int TGT_AT_SYMLINK_FOLLOW = 0x400;
     static const int TGT_AT_NO_AUTOMOUNT = 0x800;
     static const int TGT_AT_EMPTY_PATH = 0x1000;
+    static const int TGT_AT_SYMLINK_NOFOLLOW = 0x100;
+    static const int TGT_AT_EACCESS = 0x200;
 
     // for MREMAP
     static const unsigned TGT_MREMAP_MAYMOVE    = 0x1;
