@@ -647,8 +647,13 @@ VlFFTrimVlMicroOp::VlFFTrimVlMicroOp(ExtMachInst _machInst, uint32_t _microVl,
     );
 
     // Create data dependency with load micros
-    for (uint8_t i=0; i<microIdx; i++) {
-        setSrcRegIdx(_numSrcRegs++, vecRegClass[_machInst.vd + i]);
+    bool is_seg =
+        !microops.empty() &&
+        microops[0]->opClass() == SimdUnitStrideSegmentedFaultOnlyFirstLoadOp;
+    for (uint8_t i = 0; i < microIdx; i++) {
+        setSrcRegIdx(
+            _numSrcRegs++,
+            vecRegClass[(is_seg ? VecMemInternalReg0 : _machInst.vd) + i]);
     }
 
     this->flags[IsControl] = true;
@@ -963,13 +968,12 @@ std::string VsSegMicroInst::generateDisassembly(Addr pc,
     return ss.str();
 }
 
-VsSegIntrlvMicroInst::VsSegIntrlvMicroInst(ExtMachInst extMachInst,
-                        uint32_t _micro_vl, uint32_t _dstReg,
-                        uint32_t _numSrcs, uint32_t _microIdx,
-                        uint32_t _numMicroops, uint32_t _field, uint32_t _elen,
-                        uint32_t _vlen, uint32_t _sizeOfElement)
-    : VectorArithMicroInst("vsseg_reintrlv_micro", extMachInst,
-                            SimdAddOp, 0, 0, _elen, _vlen)
+VsSegIntrlvMicroInst::VsSegIntrlvMicroInst(
+    ExtMachInst extMachInst, uint32_t _micro_vl, uint32_t _dstReg,
+    uint32_t _numSrcs, uint32_t _microIdx, uint32_t _emul, uint32_t _field,
+    uint32_t _elen, uint32_t _vlen, uint32_t _sizeOfElement)
+    : VectorArithMicroInst("vsseg_reintrlv_micro", extMachInst, SimdAddOp, 0,
+                           0, _elen, _vlen)
 {
     setRegIdxArrays(
         reinterpret_cast<RegIdArrayPtr>(
@@ -980,7 +984,7 @@ VsSegIntrlvMicroInst::VsSegIntrlvMicroInst(ExtMachInst extMachInst,
     _numSrcRegs = 0;
     _numDestRegs = 0;
     numSrcs = _numSrcs;
-    numMicroops = _numMicroops;
+    emul = _emul;
     field =_field;
     sizeOfElement = _sizeOfElement;
     microIdx = _microIdx;
@@ -991,8 +995,8 @@ VsSegIntrlvMicroInst::VsSegIntrlvMicroInst(ExtMachInst extMachInst,
 
     _numTypedDestRegs[VecRegClass]++;
     for (uint8_t i=0; i<_numSrcs; i++) {
-        setSrcRegIdx(_numSrcRegs++, vecRegClass[_dstReg + (i * numMicroops) +
-            (microIdx)]);
+        setSrcRegIdx(_numSrcRegs++,
+                     vecRegClass[_dstReg + (i * emul) + microIdx]);
     }
 }
 
