@@ -39,3 +39,14 @@ Source('static_inst.cc', tags=['riscv isa'])
 Source('vector.cc', tags=['riscv isa'])
 Source('zcmp.cc', tags=['riscv isa'])
 Source('zcmt.cc', tags=['riscv isa'])
+
+GTest(
+    'vector.test',
+    'vector.test.cc',
+    'vector.cc',
+    'static_inst.cc',
+    '../../../cpu/reg_class.cc',
+    '../../../cpu/static_inst.cc',
+    '../../../sim/bufval.cc',
+    with_tag('gem5 serialize'),
+)
