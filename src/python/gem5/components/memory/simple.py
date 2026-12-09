@@ -118,6 +118,11 @@ class SingleChannelSimpleMemory(AbstractMemorySystem):
         return [self.module]
 
     @overrides(AbstractMemorySystem)
+    def get_peak_bandwidth(self) -> float | None:
+        bandwidth = float(self.module.bandwidth)
+        return None if bandwidth == 0 else bandwidth
+
+    @overrides(AbstractMemorySystem)
     def set_memory_range(self, ranges: list[AddrRange]) -> None:
         if len(ranges) != 1 or ranges[0].size() != self._size:
             raise Exception(
@@ -180,7 +185,7 @@ class MultiChannelSimpleMemory(AbstractMemorySystem):
         self.mem_ctrl = [
             SimpleMemory(
                 latency=latency,
-                latency_var=latency_var,
+                latency_dist_param=latency_var,
                 bandwidth=bandwidth,
             )
             for _ in range(num_channels)
@@ -240,3 +245,8 @@ class MultiChannelSimpleMemory(AbstractMemorySystem):
     @overrides(AbstractMemorySystem)
     def get_mem_interfaces(self) -> list[AbstractMemory]:
         return list(self.mem_ctrl)
+
+    @overrides(AbstractMemorySystem)
+    def get_peak_bandwidth(self) -> float | None:
+        bandwidth = sum(float(module.bandwidth) for module in self.mem_ctrl)
+        return None if bandwidth == 0 else bandwidth
