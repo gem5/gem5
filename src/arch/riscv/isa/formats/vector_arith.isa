@@ -192,7 +192,7 @@ let {{
             constraint_checks += checkOverlap("VS1", "vlmul")
         return constraint_checks + code
 
-    def narrowingOpRegisterConstraintChecks(code, src2_sew_mul, src1_is_vec):
+    def narrowingOpRegisterConstraintChecks(code, src2_sew_mul):
         def checkOverlap(vreg_name):
             check_code = '''
             if (({vreg_name} < VD) &&
@@ -220,8 +220,6 @@ let {{
             }
         ''' % src2_sew_mul_bits
         constraint_checks += checkOverlap("VS2")
-        if src1_is_vec:
-            constraint_checks += checkOverlap("VS1")
         return constraint_checks + code
 
     def fflags_wrapper(code):
@@ -687,8 +685,7 @@ def format VectorNarrowingFormat(code, category, *flags) {{
     set_src_reg_idx += setSrcVm()
 
     src2_sew_mul = 2
-    narrowing_checks = narrowingOpRegisterConstraintChecks("", src2_sew_mul,
-                                                           src1_is_vec)
+    narrowing_checks = narrowingOpRegisterConstraintChecks("", src2_sew_mul)
 
     get_vs2_regs = getRegOperandGroup("vs2_regs", "numVs2Regs", offset="0")
     copy_old_vd = "COPY_OLD_VD(oldDstIdx);"
