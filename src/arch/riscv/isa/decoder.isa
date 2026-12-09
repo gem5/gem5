@@ -4022,7 +4022,7 @@ decode QUADRANT default Unknown::unknown() {
                 0x0e: VectorGatherFormat::vrgatherei16_vv({{
                     uint32_t offset = microIdx*vd_elems % vs1_elems;
                     IndexType idx = vs1_regs[(i+offset)/vs1_elems]
-                                    .as<IndexType>()[i+offset];
+                                    .as<IndexType>()[(i+offset)%vs1_elems];
                 }}, OPIVV, SimdMiscOp);
                 format VectorIntFormat {
                     0x10: decode VM {
