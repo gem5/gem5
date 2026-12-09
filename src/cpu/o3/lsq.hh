@@ -438,6 +438,17 @@ class LSQRequest : public BaseMMU::Translation, public Packet::SenderState
     isPartialFault()
     { return _state == State::PartialFault; }
 
+    Fault
+    getFirstFault() const
+    {
+        for (const auto &f : _fault) {
+            if (f != NoFault) {
+                return f;
+            }
+        }
+        return NoFault;
+    }
+
     bool
     isMemAccessRequired()
     { return (_state == State::Request || (isPartialFault() && isLoad())); }
