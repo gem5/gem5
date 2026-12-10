@@ -5,9 +5,16 @@ exports a host directory directly to the guest and serializes the npfs state in
 gem5 checkpoints, which allows a 9P-mounted root filesystem to survive
 checkpoint and restore.
 
-Build npfs first, then pass its source directory to SCons:
+The backend is written against npfs revision
+`4a958e1f49cafac996ddc650ec6261d344d7966d`. Later revisions may change
+the `ufs_start` interface. Build the two libraries gem5 links against, then
+pass the npfs source directory to SCons:
 
 ```sh
+git clone https://github.com/lionkov/npfs.git /path/to/npfs
+git -C /path/to/npfs checkout 4a958e1f49cafac996ddc650ec6261d344d7966d
+make -C /path/to/npfs/libnpfs
+make -C /path/to/npfs/libufs
 scons -j8 build/ARM/gem5.opt NPFS_PATH=/path/to/npfs
 ```
 
@@ -36,3 +43,11 @@ to `/dev/root`, and adds the kernel arguments needed for a 9P root mount:
 Use `--vio-9p-root DIR` to export a directory without making it the guest root,
 and `--vio-9p-tag TAG` to override the mount tag. Pass
 `--debug-flags=VIO9PUfs` for verbose output from the embedded npfs/ufs server.
+
+By default the server resolves guest paths under the exported directory but
+does not stop a path, through `..` or a symlink, from naming a host file
+outside it. Set the device's `confine` parameter to make the exported
+directory the root directory of the server's worker threads. Confinement calls
+`unshare(CLONE_FS)` and `chroot`, so gem5 then needs `CAP_SYS_CHROOT` and, in
+a container, a seccomp profile that allows `unshare`; Docker's default profile
+does not. Without either, gem5 exits at startup.

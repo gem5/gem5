@@ -35,33 +35,19 @@
  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 
-#include <fcntl.h>
-#include <netdb.h>
-#include <netinet/in.h>
-#include <sys/socket.h>
-#include <sys/types.h>
-#include <sys/un.h>
-#include <sys/wait.h>
+#include "dev/virtio/fs9pufs.hh"
+
 #include <unistd.h>
 
-#include <csignal>
+#include <cerrno>
 #include <cstdlib>
 #include <cstring>
-#include <fstream>
 
-#include "base/callback.hh"
-#include "base/output.hh"
+#include "base/logging.hh"
+#include "base/trace.hh"
 #include "debug/VIO9P.hh"
-#include "debug/VIO9PData.hh"
 #include "debug/VIO9PUfs.hh"
-#include "params/VirtIO9PBase.hh"
-#include "params/VirtIO9PProxy.hh"
-#include "params/VirtIO9PSocket.hh"
 #include "params/VirtIO9PUfs.hh"
-#include "sim/core.hh"
-#include "sim/system.hh"
-
-#include "dev/virtio/fs9pufs.hh"
 
 namespace gem5
 {
@@ -96,11 +82,22 @@ VirtIO9PUfs::start()
         return;
     }
 
-    // The last argument is the server's maximum message size; 0 keeps the
-    // npfs default, which the guest then negotiates down.
+    // After the root come the npfs debug level, the number of worker
+    // threads, whether to serve every request as gem5's own user instead
+    // of switching to the user the guest attaches as (switching needs
+    // privilege that gem5 normally lacks), the maximum message size (0
+    // keeps the npfs default, which the guest then negotiates down), and
+    // whether to confine the server to the root. A confined server that
+    // cannot chroot to root does not start; there is deliberately no
+    // unconfined fallback.
     srv = ufs_start(const_cast<char *>(p.root.c_str()),
-                    debug::VIO9PUfs ? 1 : 0, 2, 1, 0);
-    panic_if(srv == nullptr, "Failed to start the 9P server");
+                    debug::VIO9PUfs ? 1 : 0, 2, 1, 0, p.confine);
+    // fatal_if fetches its logger before it evaluates the message
+    // arguments, and that can overwrite errno, so keep the cause first.
+    const int start_errno = errno;
+    fatal_if(srv == nullptr, "%s: failed to start the 9P server for %s%s: %s",
+             name(), p.root, p.confine ? " (confined)" : "",
+             std::strerror(start_errno));
 
     // A server can carry several connections; this device uses one, and
     // it is that connection, not the server, that holds the 9P state.
@@ -111,7 +108,9 @@ VirtIO9PUfs::start()
 ssize_t
 VirtIO9PUfs::read(uint8_t *data, size_t len)
 {
-    assert(fd_from_ufs != -1);
+    gem5_assert(fd_from_ufs >= 0,
+                "%s: cannot read %d bytes from UFS: invalid pipe fd %d",
+                name(), len, fd_from_ufs);
     const int ret(::read(fd_from_ufs, static_cast<void *>(data), len));
     return ret < 0 ? -errno : ret;
 }
@@ -119,7 +118,9 @@ VirtIO9PUfs::read(uint8_t *data, size_t len)
 ssize_t
 VirtIO9PUfs::write(const uint8_t *data, size_t len)
 {
-    assert(fd_to_ufs != -1);
+    gem5_assert(fd_to_ufs >= 0,
+                "%s: cannot write %d bytes to UFS: invalid pipe fd %d",
+                name(), len, fd_to_ufs);
     const int ret(::write(fd_to_ufs, static_cast<const void *>(data), len));
     return ret < 0 ? -errno : ret;
 }
@@ -128,19 +129,6 @@ void
 VirtIO9PUfs::UfsDataEvent::process(int revent)
 {
     parent.serverDataReady();
-}
-
-void
-VirtIO9PUfs::terminate()
-{
-    if (fd_to_ufs != -1) {
-        close(fd_to_ufs);
-        fd_to_ufs = -1;
-    }
-    if (fd_from_ufs != -1) {
-        close(fd_from_ufs);
-        fd_from_ufs = -1;
-    }
 }
 
 void
@@ -169,9 +157,8 @@ VirtIO9PUfs::unserialize(CheckpointIn &cp)
     UNSERIALIZE_SCALAR(datalen);
     data = static_cast<char *>(malloc(datalen));
     UNSERIALIZE_ARRAY(data, datalen);
-    if (ufs_restore(conn, data, datalen, err, sizeof(err)) < 0) {
-        warn("VirtIO9PUfs: restore failed: %s", err);
-    }
+    fatal_if(ufs_restore(conn, data, datalen, err, sizeof(err)) < 0,
+             "%s: failed to restore UFS connection: %s", name(), err);
     free(data);
 
     VirtIO9PBase::unserialize(cp);

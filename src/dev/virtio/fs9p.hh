@@ -116,7 +116,7 @@ class VirtIO9PBase : public VirtIODeviceBase
     VirtIO9PBase(const Params &params);
     virtual ~VirtIO9PBase();
 
-    void readConfig(PacketPtr pkt, Addr cfgOffset);
+    void readConfig(PacketPtr pkt, Addr cfgOffset) override;
 
   protected:
     /**
@@ -157,7 +157,7 @@ class VirtIO9PBase : public VirtIODeviceBase
             : VirtQueue(proxy, bo, size), parent(_parent) {}
         virtual ~FSQueue() {}
 
-        void onNotifyDescriptor(VirtDescriptor *desc);
+        void onNotifyDescriptor(VirtDescriptor *desc) override;
 
         std::string name() const { return parent.name() + ".queue"; }
 
