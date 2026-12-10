@@ -38,9 +38,7 @@
 #ifndef __DEV_VIRTIO_FSUFS_HH__
 #define __DEV_VIRTIO_FSUFS_HH__
 
-#include <map>
 #include <memory>
-#include <string>
 
 extern "C" {
 #include <npfs.h>
@@ -65,7 +63,7 @@ class VirtIO9PUfs : public VirtIO9PProxy
     VirtIO9PUfs(const Params &params);
     virtual ~VirtIO9PUfs();
 
-    void startup();
+    void startup() override;
     void serialize(CheckpointOut &cp) const override;
     void unserialize(CheckpointIn &cp) override;
 
@@ -75,9 +73,8 @@ class VirtIO9PUfs : public VirtIO9PProxy
      */
     void start();
 
-    ssize_t read(uint8_t *data, size_t len);
-    ssize_t write(const uint8_t *data, size_t len);
-    void terminate();
+    ssize_t read(uint8_t *data, size_t len) override;
+    ssize_t write(const uint8_t *data, size_t len) override;
 
   private:
     class UfsDataEvent : public PollEvent

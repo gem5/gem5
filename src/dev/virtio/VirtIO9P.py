@@ -82,3 +82,9 @@ class VirtIO9PUfs(VirtIO9PProxy):
     cxx_class = "gem5::VirtIO9PUfs"
 
     root = Param.String("Host directory to export through npfs/ufs")
+    confine = Param.Bool(
+        False,
+        "Make root the root directory of the server's worker threads, so "
+        "no path the guest sends can reach a host file outside it. This "
+        "needs the privilege to chroot; gem5 exits at startup without it.",
+    )
