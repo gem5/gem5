@@ -14,6 +14,12 @@ compatibility checks. Clang 14 through 16 also retain Ubuntu 24.04 bases because
 Ubuntu 26.04 does not package those compilers. The GPU application image uses
 Ubuntu 24.04 for its ROCm 7.0 repositories.
 
+Clang 17 through 19 use Ubuntu 24.04 to avoid selecting the incompatible GCC
+16 installation in Ubuntu 26.04. GCC 11 through 13 also use Ubuntu 24.04:
+their compiler packages provide an older C++ runtime that cannot link Ubuntu
+26.04's Protobuf library. The Ubuntu 26.04 all-dependencies image installs the
+Graphviz `neato` layout plugin used to render Ruby network diagrams.
+
 ## The Docker Registry
 
 We use the Github Container Registry to host the gem5 Docker images.
