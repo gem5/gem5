@@ -128,7 +128,7 @@ VirtIO9PUfs::write(const uint8_t *data, size_t len)
 void
 VirtIO9PUfs::UfsDataEvent::process(int revent)
 {
-    parent.serverDataReady();
+    parent.serverDataReady(pfd.fd);
 }
 
 void
