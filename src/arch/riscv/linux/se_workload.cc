@@ -451,6 +451,15 @@ hwprobe_one_pair(ThreadContext *tc, RiscvLinux::riscv_hwprobe *pair,
         if (isa->reportsExtension("Zawrs")) {
             ext->ZAWRS = 1;
         }
+        if (isa->reportsExtension("Zfbfmin")) {
+            ext->ZFBFMIN = 1;
+        }
+        if (isa->reportsExtension("Zvfbfmin")) {
+            ext->ZVFBFMIN = 1;
+        }
+        if (isa->reportsExtension("Zvfbfwma")) {
+            ext->ZVFBFWMA = 1;
+        }
     } break;
     case RiscvLinux::Cpuperf0:
     case RiscvLinux::MisalignedScalarPerf:
