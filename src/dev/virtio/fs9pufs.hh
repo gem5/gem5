@@ -76,6 +76,23 @@ class VirtIO9PUfs : public VirtIO9PProxy
     ssize_t read(uint8_t *data, size_t len) override;
     ssize_t write(const uint8_t *data, size_t len) override;
 
+    /**
+     * npfs answers a flushed request before its Rflush and drops a
+     * queued one with the Rflush alone. It interrupts a blocked request,
+     * which then fails with EINTR, from the npfs revision named in
+     * README.md on; an older npfs answers the flush only when the
+     * request completes, so a drain waits for it.
+     */
+    bool flushOnDrain() const override { return true; }
+
+    /**
+     * Wait for the server's next reply, warning every ten seconds until
+     * it arrives. npfs answers a drain flush within milliseconds, so a
+     * longer wait means a server thread is stuck where a signal cannot
+     * reach it, such as in a hung host file system.
+     */
+    void awaitReply() override;
+
   private:
     class UfsDataEvent : public PollEvent
     {
