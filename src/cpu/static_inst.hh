@@ -329,11 +329,12 @@ class StaticInst : public RefCounted, public StaticInstFlags
      *
      * @param fault The fault raised while translating/accessing the data.
      * @param vaddr The virtual address the access was initiated at.
+     * @param xc    The execution context for this dynamic instruction.
      * @return The fault that should actually be raised, or NoFault if the
      *         instruction suppressed it.
      */
     virtual Fault
-    handleMemFault(const Fault &fault, Addr vaddr) const
+    handleMemFault(const Fault &fault, Addr vaddr, ExecContext *xc) const
     {
         return fault;
     }

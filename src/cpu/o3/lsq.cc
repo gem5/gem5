@@ -857,9 +857,16 @@ LSQ::pushRequest(const DynInstPtr& inst, bool isLoad, uint8_t *data,
             // inst->getFault() may have the first-fault of a
             // multi-access split request at this point.
             // Overwrite that only if we got another type of fault
-            // (e.g. re-exec).
-            if (fault != NoFault)
+            // (e.g. re-exec).  If a previous attempt suppressed a partial
+            // translation fault (e.g. fault-only-first load) and the access
+            // is being retried after a cache block, restore the saved
+            // partial fault so the ISA handler observes it again.
+            if (fault != NoFault) {
                 inst->getFault() = fault;
+            } else if (inst->getFault() == NoFault &&
+                       request->isPartialFault()) {
+                inst->getFault() = request->getFirstFault();
+            }
         } else {
             inst->setMemAccPredicate(false);
             if (isLoad) {
