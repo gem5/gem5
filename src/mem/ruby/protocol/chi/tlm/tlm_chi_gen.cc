@@ -58,58 +58,54 @@ tlm_chi_generator_pybind(pybind11::module_ &m_tlm_chi)
 {
     auto tlm_chi_gen = m_tlm_chi.def_submodule("tlm_chi_gen");
 
-    using Action = tlm::chi::TlmGenerator::Transaction::Action;
-    using Expectation = tlm::chi::TlmGenerator::Transaction::Expectation;
-    using Assertion = tlm::chi::TlmGenerator::Transaction::Assertion;
+    using Transaction = tlm::chi::TlmGenerator::Transaction;
+    using Action = Transaction::Action;
+    using Expectation = Transaction::Expectation;
+    using Assertion = Transaction::Assertion;
     using Callback = Action::Callback;
-    py::class_<tlm::chi::TlmGenerator::Transaction>(tlm_chi_gen, "Transaction")
+    py::class_<Transaction>(tlm_chi_gen, "Transaction")
         .def(py::init<Payload *, Phase &>())
         .def("EXPECT_STR",
-             [](tlm::chi::TlmGenerator::Transaction &self, std::string name,
-                Callback cb) {
+             [](Transaction &self, std::string name, Callback cb) {
                  self.addCallback(std::make_unique<Expectation>(name, cb));
              })
         .def(
             "EXPECT",
-            [](tlm::chi::TlmGenerator::Transaction &self, py::function cb) {
+            [](Transaction &self, py::function cb) {
                 self.addCallback(std::make_unique<Expectation>(
                     cb.attr("__name__").cast<std::string>(),
                     cb.cast<Callback>()));
             })
         .def("ASSERT_STR",
-             [](tlm::chi::TlmGenerator::Transaction &self, std::string name,
-                Callback cb) {
+             [](Transaction &self, std::string name, Callback cb) {
                  self.addCallback(std::make_unique<Assertion>(name, cb));
              })
         .def("ASSERT",
-             [](tlm::chi::TlmGenerator::Transaction &self, py::function cb) {
+             [](Transaction &self, py::function cb) {
                  self.addCallback(std::make_unique<Assertion>(
                      cb.attr("__name__").cast<std::string>(),
                      cb.cast<Callback>()));
              })
         .def("DO",
-             [](tlm::chi::TlmGenerator::Transaction &self, Callback cb) {
+             [](Transaction &self, Callback cb) {
                  self.addCallback(std::make_unique<Action>(cb, false));
              })
         .def("DO_WAIT",
-             [](tlm::chi::TlmGenerator::Transaction &self, Callback cb) {
+             [](Transaction &self, Callback cb) {
                  self.addCallback(std::make_unique<Action>(cb, true));
              })
         .def("DO_WAIT_FOR",
-             [](tlm::chi::TlmGenerator::Transaction &self, Callback cb,
-                unsigned cycles) {
+             [](Transaction &self, Callback cb, unsigned cycles) {
                  self.addCallback(std::make_unique<Action>(cb, cycles));
              })
-        .def("send", &tlm::chi::TlmGenerator::Transaction::send)
-        .def_property("phase", &tlm::chi::TlmGenerator::Transaction::phase,
-                      &tlm::chi::TlmGenerator::Transaction::phase)
-        .def_property_readonly("payload",
-                               &tlm::chi::TlmGenerator::Transaction::payload)
-        .def_property_readonly("start",
-                               &tlm::chi::TlmGenerator::Transaction::start);
+        .def("send", &Transaction::send)
+        .def_property("phase", &Transaction::phase, &Transaction::phase)
+        .def_property_readonly("payload", &Transaction::payload)
+        .def_property_readonly("start", &Transaction::start)
+        .def_property_readonly("scheduled", &Transaction::scheduled);
 
-    py::class_<tlm::chi::SnoopResponse, tlm::chi::TlmGenerator::Transaction>(
-        tlm_chi_gen, "SnoopResponse")
+    py::class_<tlm::chi::SnoopResponse, Transaction>(tlm_chi_gen,
+                                                     "SnoopResponse")
         .def(py::init<Phase &>());
 }
 
