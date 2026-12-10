@@ -1,4 +1,5 @@
 # Copyright 2018 Google, Inc.
+# Copyright (c) 2026 Google LLC
 #
 # Redistribution and use in source and binary forms, with or without
 # modification, are permitted provided that the following conditions are
@@ -89,6 +90,14 @@ if env['CONF']['USE_SYSTEMC'] and GetOption('with_systemc_tests'):
 
         def declare(self, env):
             test_bin, _u = super().declare(env)
+            # Link against the shared gem5 library only so SCons does not
+            # also build the static libgem5_${ENV_LABEL}.a archive.
+            static_gem5 = env.File(
+                env.subst(
+                    '${BUILDDIR}/${LIBPREFIX}gem5_${ENV_LABEL}${LIBSUFFIX}'
+                )
+            )
+            env.Ignore(test_bin, static_gem5)
             test_dir = self.dir.Dir(self.reldir)
             for dep in self.test_deps:
                 env.Depends(test_bin, test_dir.File(dep))
