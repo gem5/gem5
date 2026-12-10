@@ -447,8 +447,8 @@ GicV2::readCpu(ContextID ctx, Addr daddr)
                     "CPU %d reading IAR.id=%d IAR.cpu=%d, iar=0x%x\n",
                     ctx, iar.ack_id, iar.cpu_id, iar);
             cpuHighestInt[ctx] = SPURIOUS_INT;
-            updateIntState(-1);
             clearInt(ctx, active_int);
+            updateIntState(-1);
             return iar;
         } else {
              return SPURIOUS_INT;
@@ -929,7 +929,7 @@ GicV2::updateIntState(int hint)
         cpuHighestInt[cpu] = highest_int;
 
         if (highest_int == SPURIOUS_INT) {
-            if (isLevelSensitive(cpu, prev_highest)) {
+            if (prev_highest != SPURIOUS_INT) {
 
                 DPRINTF(Interrupt, "Clear IRQ for cpu%d\n", cpu);
                 clearInt(cpu, prev_highest);
@@ -1046,7 +1046,17 @@ void
 GicV2::clearInt(ContextID ctx, uint32_t int_num)
 {
     auto tc = sys->threads[ctx];
-    if (isFiq(ctx, int_num)) {
+    const bool fiq = isFiq(ctx, int_num);
+    Event *post_event = fiq ? postFiqEvent[ctx] : postIntEvent[ctx];
+    if (post_event->scheduled()) {
+        eventq->deschedule(post_event);
+        --pendingDelayedInterrupts;
+        assert(pendingDelayedInterrupts >= 0);
+        if (pendingDelayedInterrupts == 0) {
+            signalDrainDone();
+        }
+    }
+    if (fiq) {
         tc->getCpuPtr()->clearInterrupt(tc->threadId(), ArmISA::INT_FIQ, 0);
     } else {
         tc->getCpuPtr()->clearInterrupt(tc->threadId(), ArmISA::INT_IRQ, 0);
