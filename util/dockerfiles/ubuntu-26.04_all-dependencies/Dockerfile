@@ -44,6 +44,7 @@ RUN apt -y update && apt -y upgrade && apt -y install \
     libboost-all-dev \
     libhdf5-dev \
     python3-pydot \
+    libgvplugin-neato-layout8 \
     python3-venv \
     python3-tk \
     mypy \
