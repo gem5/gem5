@@ -40,6 +40,7 @@
 #include <fcntl.h>
 #include <netdb.h>
 #include <netinet/in.h>
+#include <poll.h>
 #include <sys/socket.h>
 #include <sys/types.h>
 #include <sys/un.h>
@@ -273,7 +274,16 @@ VirtIO9PProxy::recvTMsg(const P9MsgHeader &header,
 }
 
 void
-VirtIO9PProxy::serverDataReady()
+VirtIO9PProxy::serverDataReady(int fd)
+{
+    pollfd pfd{fd, POLLIN, 0};
+    do {
+        readReply();
+    } while (poll(&pfd, 1, 0) > 0 && (pfd.revents & POLLIN));
+}
+
+void
+VirtIO9PProxy::readReply()
 {
     P9MsgHeader header;
     readAll((uint8_t *)&header, sizeof(header));
@@ -433,7 +443,7 @@ VirtIO9PDiod::write(const uint8_t *data, size_t len)
 void
 VirtIO9PDiod::DiodDataEvent::process(int revent)
 {
-    parent.serverDataReady();
+    parent.serverDataReady(pfd.fd);
 }
 
 void
@@ -561,7 +571,7 @@ VirtIO9PSocket::write(const uint8_t *data, size_t len)
 void
 VirtIO9PSocket::SocketDataEvent::process(int revent)
 {
-    parent.serverDataReady();
+    parent.serverDataReady(pfd.fd);
 }
 
 } // namespace gem5

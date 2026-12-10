@@ -229,8 +229,16 @@ class VirtIO9PProxy : public VirtIO9PBase
     void recvTMsg(const P9MsgHeader &header, const uint8_t *data,
                   size_t size) override;
 
-    /** Notification of pending data from server */
-    void serverDataReady();
+    /**
+     * Notification of pending data from the server on fd.
+     *
+     * Reads every reply already queued on fd: SIGIO is not queued, so a
+     * single poll event can stand for several replies, and one left
+     * unread would wait for the server's next message.
+     *
+     * @param fd Descriptor the server's replies arrive on.
+     */
+    void serverDataReady(int fd);
 
     /**
      * Read data from the server behind the proxy.
@@ -286,6 +294,10 @@ class VirtIO9PProxy : public VirtIO9PBase
      * host and guest.
      */
      bool deviceUsed;
+
+  private:
+    /** Read one reply from the server and hand it to sendRMsg() */
+    void readReply();
 };
 
 struct VirtIO9PDiodParams;
