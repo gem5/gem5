@@ -825,20 +825,19 @@ std::string VlSegMicroInst::generateDisassembly(Addr pc,
         const loader::SymbolTable *symtab) const
 {
     std::stringstream ss;
-    ss << mnemonic << ' ' << registerName(destRegIdx(0)) << ", " <<
-        '(' << registerName(srcRegIdx(0)) << ')';
+    ss << mnemonic << ' ' << registerName(destRegIdx(0)) << ", " << '('
+       << registerName(srcRegIdx(0)) << ')';
     if (!machInst.vm)
         ss << ", v0.t";
     return ss.str();
 }
 
-VlSegDeIntrlvMicroInst::VlSegDeIntrlvMicroInst(ExtMachInst extMachInst,
-                        uint32_t _micro_vl, uint32_t _dstReg,
-                        uint32_t _numSrcs, uint32_t _microIdx,
-                        uint32_t _field, uint32_t _elen,
-                        uint32_t _vlen, uint32_t _sizeOfElement)
-    : VectorArithMicroInst("vlseg_deintrlv_micro", extMachInst,
-                            SimdAddOp, 0, 0, _elen, _vlen)
+VlSegDeIntrlvMicroInst::VlSegDeIntrlvMicroInst(
+    ExtMachInst extMachInst, uint32_t _micro_vl, uint32_t _dstReg,
+    uint32_t _numSrcs, uint32_t _microIdx, uint32_t _field, uint32_t _elen,
+    uint32_t _vlen, uint32_t _sizeOfElement)
+    : VectorArithMicroInst("vlseg_deintrlv_micro", extMachInst, SimdAddOp, 0,
+                           0, _elen, _vlen)
 {
     setRegIdxArrays(
         reinterpret_cast<RegIdArrayPtr>(
@@ -959,13 +958,12 @@ std::string VsSegMicroInst::generateDisassembly(Addr pc,
     return ss.str();
 }
 
-VsSegIntrlvMicroInst::VsSegIntrlvMicroInst(ExtMachInst extMachInst,
-                        uint32_t _micro_vl, uint32_t _dstReg,
-                        uint32_t _numSrcs, uint32_t _microIdx,
-                        uint32_t _emul, uint32_t _field, uint32_t _elen,
-                        uint32_t _vlen, uint32_t _sizeOfElement)
-    : VectorArithMicroInst("vsseg_reintrlv_micro", extMachInst,
-                            SimdAddOp, 0, 0, _elen, _vlen)
+VsSegIntrlvMicroInst::VsSegIntrlvMicroInst(
+    ExtMachInst extMachInst, uint32_t _micro_vl, uint32_t _dstReg,
+    uint32_t _numSrcs, uint32_t _microIdx, uint32_t _emul, uint32_t _field,
+    uint32_t _elen, uint32_t _vlen, uint32_t _sizeOfElement)
+    : VectorArithMicroInst("vsseg_reintrlv_micro", extMachInst, SimdAddOp, 0,
+                           0, _elen, _vlen)
 {
     setRegIdxArrays(
         reinterpret_cast<RegIdArrayPtr>(
@@ -986,8 +984,8 @@ VsSegIntrlvMicroInst::VsSegIntrlvMicroInst(ExtMachInst extMachInst,
 
     _numTypedDestRegs[VecRegClass]++;
     for (uint8_t i = 0; i < _numSrcs; i++) {
-        setSrcRegIdx(_numSrcRegs++, vecRegClass[_dstReg + (i * _emul) +
-            microIdx]);
+        setSrcRegIdx(_numSrcRegs++,
+                     vecRegClass[_dstReg + (i * _emul) + microIdx]);
     }
 }
 

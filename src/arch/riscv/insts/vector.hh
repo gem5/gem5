@@ -820,10 +820,9 @@ class VlSegDeIntrlvMicroInst : public VectorArithMicroInst
 
   public:
     VlSegDeIntrlvMicroInst(ExtMachInst extMachInst, uint32_t _micro_vl,
-                            uint32_t _dstReg, uint32_t _numSrcs,
-                            uint32_t _microIdx, uint32_t _field,
-                            uint32_t _elen, uint32_t _vlen,
-                            uint32_t _sizeOfElement);
+                           uint32_t _dstReg, uint32_t _numSrcs,
+                           uint32_t _microIdx, uint32_t _field, uint32_t _elen,
+                           uint32_t _vlen, uint32_t _sizeOfElement);
 
     Fault execute(ExecContext *, trace::InstRecord *) const override;
 
@@ -851,12 +850,11 @@ class VsSegMicroInst : public VectorMicroInst
     const uint32_t elemOffset;
     const uint32_t numFields;
 
-    VsSegMicroInst(const char *mnem, ExtMachInst _machInst,
-                   OpClass __opClass, uint32_t _microVl,
-                   uint32_t _microIdx, uint32_t _field,
+    VsSegMicroInst(const char *mnem, ExtMachInst _machInst, OpClass __opClass,
+                   uint32_t _microVl, uint32_t _microIdx, uint32_t _field,
                    uint32_t _numFields, uint32_t _elen, uint32_t _vlen)
-        : VectorMicroInst(mnem, _machInst, __opClass, _microVl,
-                          _microIdx, _elen, _vlen),
+        : VectorMicroInst(mnem, _machInst, __opClass, _microVl, _microIdx,
+                          _elen, _vlen),
           elemOffset(_microIdx * (_vlen / width_EEW(_machInst.width)) *
                          _numFields +
                      _field * _microVl),
@@ -881,10 +879,10 @@ class VsSegIntrlvMicroInst : public VectorArithMicroInst
 
   public:
     VsSegIntrlvMicroInst(ExtMachInst extMachInst, uint32_t _micro_vl,
-                            uint32_t _dstReg, uint32_t _numSrcs,
-                            uint32_t _microIdx, uint32_t _emul,
-                            uint32_t _field, uint32_t _elen, uint32_t _vlen,
-                            uint32_t _sizeOfElement);
+                         uint32_t _dstReg, uint32_t _numSrcs,
+                         uint32_t _microIdx, uint32_t _emul, uint32_t _field,
+                         uint32_t _elen, uint32_t _vlen,
+                         uint32_t _sizeOfElement);
 
     Fault execute(ExecContext *, trace::InstRecord *) const override;
 
