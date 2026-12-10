@@ -762,16 +762,19 @@ namespace
  */
 Fault
 faultOnlyFirstTrim(const Fault &fault, Addr vaddr, uint32_t elem_offset,
-                   uint32_t micro_vl, uint64_t eew_bytes, uint32_t num_fields,
-                   bool &trim_vl, uint32_t &fault_idx)
+                   uint32_t micro_vl, uint32_t first_active_slot,
+                   uint64_t eew_bytes, uint32_t num_fields, bool &trim_vl,
+                   uint32_t &fault_idx)
 {
     Addr fault_addr;
     if (fault != NoFault && getFaultVAddr(fault, fault_addr)) {
         assert(fault_addr >= vaddr);
         // Clamp to this access's slot count so an out-of-range fault
-        // address cannot inflate vl.
-        fault_idx =
-            std::min<uint64_t>((fault_addr - vaddr) / eew_bytes, micro_vl);
+        // address cannot inflate vl.  vaddr is the EA of first_active_slot
+        // (leading masked-off slots were skipped before issuing the read).
+        uint64_t rel_idx = std::min<uint64_t>((fault_addr - vaddr) / eew_bytes,
+                                              micro_vl - first_active_slot);
+        fault_idx = first_active_slot + rel_idx;
         // All fields of a segment belong to the same architectural element.
         if ((elem_offset + fault_idx) / num_fields != 0) {
             trim_vl = true;
@@ -794,7 +797,7 @@ VleMicroInst::handleMemFault(const Fault &fault, Addr vaddr) const
 
     return faultOnlyFirstTrim(
         fault, vaddr, microIdx * (vlen / width_EEW(machInst.width)), microVl,
-        width_EEW(machInst.width) / 8, 1, trimVl, faultIdx);
+        firstActiveSlot, width_EEW(machInst.width) / 8, 1, trimVl, faultIdx);
 }
 
 Fault
@@ -805,8 +808,8 @@ VlSegMicroInst::handleMemFault(const Fault &fault, Addr vaddr) const
     }
 
     return faultOnlyFirstTrim(fault, vaddr, elemOffset, microVl,
-                              width_EEW(machInst.width) / 8, numFields, trimVl,
-                              faultIdx);
+                              firstActiveSlot, width_EEW(machInst.width) / 8,
+                              numFields, trimVl, faultIdx);
 }
 
 std::string VlSegMacroInst::generateDisassembly(Addr pc,

@@ -433,6 +433,7 @@ class VleMicroInst : public VectorMicroInst
   public:
     mutable bool trimVl;
     mutable uint32_t faultIdx;
+    mutable uint32_t firstActiveSlot;
 
     // Fault-only-first loads (vle*ff) suppress a fault on any element but
     // the first and trim vl instead; see handleMemFault() in vector.cc.
@@ -441,12 +442,14 @@ class VleMicroInst : public VectorMicroInst
   protected:
     Request::Flags memAccessFlags;
 
-    VleMicroInst(const char *mnem, ExtMachInst _machInst,OpClass __opClass,
+    VleMicroInst(const char *mnem, ExtMachInst _machInst, OpClass __opClass,
                  uint32_t _microVl, uint32_t _microIdx, uint32_t _elen,
                  uint32_t _vlen)
         : VectorMicroInst(mnem, _machInst, __opClass, _microVl, _microIdx,
-                          _elen, _vlen)
-        , trimVl(false), faultIdx(_microVl)
+                          _elen, _vlen),
+          trimVl(false),
+          faultIdx(_microVl),
+          firstActiveSlot(0)
     {
         this->flags[IsLoad] = true;
     }
@@ -781,6 +784,7 @@ class VlSegMicroInst : public VectorMicroInst
     // faultIdx counts raw EEW slots; the trim microop converts to segments.
     mutable bool trimVl;
     mutable uint32_t faultIdx;
+    mutable uint32_t firstActiveSlot;
     Fault handleMemFault(const Fault &fault, Addr vaddr) const override;
 
   protected:
@@ -797,6 +801,7 @@ class VlSegMicroInst : public VectorMicroInst
                           _elen, _vlen),
           trimVl(false),
           faultIdx(_microVl),
+          firstActiveSlot(0),
           elemOffset(_microIdx * (_vlen / width_EEW(_machInst.width)) *
                          _numFields +
                      _field * _microVl),

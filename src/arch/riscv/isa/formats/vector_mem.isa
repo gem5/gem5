@@ -44,7 +44,7 @@ def getFaultCode():
     // Fault-only-first handling is shared with the asynchronous (timing)
     // delivery path through StaticInst::handleMemFault(); the actual trim
     // logic lives in VleMicroInst/VlSegMicroInst::handleMemFault().
-    fault = handleMemFault(fault, EA);
+    fault = handleMemFault(fault, req_ea);
     '''
 
 def getTailMaskPolicyCode():

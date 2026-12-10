@@ -152,27 +152,57 @@ Fault
     %(ea_code)s;
 
     RiscvISA::vreg_t tmp_v0;
-    uint8_t *v0;
+    uint8_t *v0 = nullptr;
 
     bool set_dirty = true;
     bool check_vill = true;
     Fault update_fault = updateVPUStatus(xc, machInst, set_dirty, check_vill);
     if (update_fault != NoFault) { return update_fault; }
 
-    if(!machInst.vm) {
+    if (!machInst.vm) {
         xc->getRegOperand(this, _numSrcRegs - 1, &tmp_v0);
         v0 = tmp_v0.as<uint8_t>();
     }
 
-    uint32_t mem_size = width_EEW(machInst.width) / 8 * this->microVl;
-
-    const std::vector<bool> byte_enable(mem_size, true);
-    Fault fault = xc->readMem(EA, Mem.as<uint8_t>(), mem_size, memAccessFlags,
-                              byte_enable);
-
-    %(fault_code)s;
-
     const size_t micro_vlmax = vlen / width_EEW(machInst.width);
+    const size_t eewb = width_EEW(machInst.width) / 8;
+    const uint32_t mem_size = eewb * this->microVl;
+
+    this->trimVl = false;
+    this->faultIdx = this->microVl;
+    this->firstActiveSlot = 0;
+
+    std::vector<bool> byte_enable(mem_size, machInst.vm);
+    uint32_t first_active = 0;
+    uint32_t last_active = this->microVl;
+    if (!machInst.vm) {
+        first_active = this->microVl;
+        last_active = 0;
+        for (uint32_t i = 0; i < this->microVl; i++) {
+            size_t ei = i + micro_vlmax * microIdx;
+            if (elem_mask(v0, ei)) {
+                if (first_active == this->microVl) {
+                    first_active = i;
+                }
+                last_active = i + 1;
+                auto it = byte_enable.begin() + i * eewb;
+                std::fill(it, it + eewb, true);
+            }
+        }
+    }
+    this->firstActiveSlot = first_active;
+
+    Fault fault = NoFault;
+    if (first_active < this->microVl) {
+        Addr req_ea = EA + first_active * eewb;
+        uint32_t req_size = (last_active - first_active) * eewb;
+        std::vector<bool> req_be(
+            byte_enable.begin() + first_active * eewb,
+            byte_enable.begin() + last_active * eewb);
+        fault = xc->readMem(req_ea, Mem.as<uint8_t>() + first_active * eewb,
+                            req_size, memAccessFlags, req_be);
+        %(fault_code)s;
+    }
 
     if (fault != NoFault)
         return fault;
@@ -209,11 +239,53 @@ Fault
     Fault update_fault = updateVPUStatus(xc, machInst, set_dirty, check_vill);
     if (update_fault != NoFault) { return update_fault; }
 
-    uint32_t mem_size = width_EEW(this->machInst.width) / 8 * this->microVl;
+    RiscvISA::vreg_t tmp_v0;
+    uint8_t *v0 = nullptr;
+    if (!machInst.vm) {
+        xc->getRegOperand(this, _numSrcRegs - 1, &tmp_v0);
+        v0 = tmp_v0.as<uint8_t>();
+    }
 
-    const std::vector<bool> byte_enable(mem_size, true);
-    Fault fault = initiateMemRead(xc, EA, mem_size, memAccessFlags,
-                                  byte_enable);
+    const size_t micro_vlmax = vlen / width_EEW(this->machInst.width);
+    const size_t eewb = width_EEW(this->machInst.width) / 8;
+    const uint32_t mem_size = eewb * this->microVl;
+
+    this->trimVl = false;
+    this->faultIdx = this->microVl;
+    this->firstActiveSlot = 0;
+
+    std::vector<bool> byte_enable(mem_size, machInst.vm);
+    uint32_t first_active = 0;
+    uint32_t last_active = this->microVl;
+    if (!machInst.vm) {
+        first_active = this->microVl;
+        last_active = 0;
+        for (uint32_t i = 0; i < this->microVl; i++) {
+            size_t ei = i + micro_vlmax * microIdx;
+            if (elem_mask(v0, ei)) {
+                if (first_active == this->microVl) {
+                    first_active = i;
+                }
+                last_active = i + 1;
+                auto it = byte_enable.begin() + i * eewb;
+                std::fill(it, it + eewb, true);
+            }
+        }
+    }
+    this->firstActiveSlot = first_active;
+
+    Addr req_ea = EA;
+    uint32_t req_size = mem_size;
+    std::vector<bool> req_be = byte_enable;
+    if (first_active < this->microVl) {
+        req_ea = EA + first_active * eewb;
+        req_size = (last_active - first_active) * eewb;
+        req_be.assign(byte_enable.begin() + first_active * eewb,
+                      byte_enable.begin() + last_active * eewb);
+    }
+
+    Fault fault = initiateMemRead(xc, req_ea, req_size, memAccessFlags,
+                                  req_be);
 
     %(fault_code)s;
 
@@ -246,11 +318,24 @@ Fault
         v0 = tmp_v0.as<uint8_t>();
     }
 
-    if (xc->readMemAccPredicate()) {
-        memcpy(Mem.as<uint8_t>(), pkt->getPtr<uint8_t>(), pkt->getSize());
+    const size_t micro_vlmax = vlen / width_EEW(machInst.width);
+    const size_t eewb = width_EEW(machInst.width) / 8;
+
+    uint32_t first_active = 0;
+    if (!machInst.vm) {
+        first_active = this->microVl;
+        for (uint32_t i = 0; i < this->microVl; i++) {
+            if (elem_mask(v0, i + micro_vlmax * microIdx)) {
+                first_active = i;
+                break;
+            }
+        }
     }
 
-    const size_t micro_vlmax = vlen / width_EEW(machInst.width);
+    if (first_active < this->microVl && xc->readMemAccPredicate()) {
+        memcpy(Mem.as<uint8_t>() + first_active * eewb,
+               pkt->getPtr<uint8_t>(), pkt->getSize());
+    }
 
     size_t ei;
     for (size_t i = 0; i < micro_vlmax; i++) {
@@ -1510,30 +1595,60 @@ Fault
 %(class_name)s::execute(ExecContext *xc, trace::InstRecord *traceData) const
 {
     Addr EA;
-    uint32_t mem_size = width_EEW(machInst.width) / 8 * microVl;
+    const size_t eewb = width_EEW(machInst.width) / 8;
+    const uint32_t mem_size = eewb * microVl;
 
     %(op_decl)s;
     %(op_rd)s;
     %(ea_code)s;
 
     RiscvISA::vreg_t tmp_v0;
-    uint8_t *v0;
+    uint8_t *v0 = nullptr;
 
     bool set_dirty = true;
     bool check_vill = true;
     Fault update_fault = updateVPUStatus(xc, machInst, set_dirty, check_vill);
     if (update_fault != NoFault) { return update_fault; }
 
-    if(!machInst.vm) {
+    if (!machInst.vm) {
         xc->getRegOperand(this, _numSrcRegs - 1, &tmp_v0);
         v0 = tmp_v0.as<uint8_t>();
     }
 
-    const std::vector<bool> byte_enable(mem_size, true);
-    Fault fault = xc->readMem(EA, Mem.as<uint8_t>(), mem_size, memAccessFlags,
-                              byte_enable);
+    this->trimVl = false;
+    this->faultIdx = this->microVl;
+    this->firstActiveSlot = 0;
 
-    %(fault_code)s;
+    std::vector<bool> byte_enable(mem_size, machInst.vm);
+    uint32_t first_active = 0;
+    uint32_t last_active = this->microVl;
+    if (!machInst.vm) {
+        first_active = this->microVl;
+        last_active = 0;
+        for (uint32_t i = 0; i < this->microVl; i++) {
+            if (elem_mask_vseg(v0, i + elemOffset, this->numFields)) {
+                if (first_active == this->microVl) {
+                    first_active = i;
+                }
+                last_active = i + 1;
+                auto it = byte_enable.begin() + i * eewb;
+                std::fill(it, it + eewb, true);
+            }
+        }
+    }
+    this->firstActiveSlot = first_active;
+
+    Fault fault = NoFault;
+    if (first_active < this->microVl) {
+        Addr req_ea = EA + first_active * eewb;
+        uint32_t req_size = (last_active - first_active) * eewb;
+        std::vector<bool> req_be(
+            byte_enable.begin() + first_active * eewb,
+            byte_enable.begin() + last_active * eewb);
+        fault = xc->readMem(req_ea, Mem.as<uint8_t>() + first_active * eewb,
+                            req_size, memAccessFlags, req_be);
+        %(fault_code)s;
+    }
 
     if (fault != NoFault)
         return fault;
@@ -1562,7 +1677,8 @@ Fault
 {
 
     Addr EA;
-    uint32_t mem_size = width_EEW(this->machInst.width) / 8 * this->microVl;
+    const size_t eewb = width_EEW(this->machInst.width) / 8;
+    const uint32_t mem_size = eewb * this->microVl;
 
     %(op_decl)s;
     %(op_rd)s;
@@ -1573,9 +1689,48 @@ Fault
     Fault update_fault = updateVPUStatus(xc, machInst, set_dirty, check_vill);
     if (update_fault != NoFault) { return update_fault; }
 
-    const std::vector<bool> byte_enable(mem_size, true);
-    Fault fault = initiateMemRead(xc, EA, mem_size, memAccessFlags,
-                                  byte_enable);
+    RiscvISA::vreg_t tmp_v0;
+    uint8_t *v0 = nullptr;
+    if (!machInst.vm) {
+        xc->getRegOperand(this, _numSrcRegs - 1, &tmp_v0);
+        v0 = tmp_v0.as<uint8_t>();
+    }
+
+    this->trimVl = false;
+    this->faultIdx = this->microVl;
+    this->firstActiveSlot = 0;
+
+    std::vector<bool> byte_enable(mem_size, machInst.vm);
+    uint32_t first_active = 0;
+    uint32_t last_active = this->microVl;
+    if (!machInst.vm) {
+        first_active = this->microVl;
+        last_active = 0;
+        for (uint32_t i = 0; i < this->microVl; i++) {
+            if (elem_mask_vseg(v0, i + elemOffset, this->numFields)) {
+                if (first_active == this->microVl) {
+                    first_active = i;
+                }
+                last_active = i + 1;
+                auto it = byte_enable.begin() + i * eewb;
+                std::fill(it, it + eewb, true);
+            }
+        }
+    }
+    this->firstActiveSlot = first_active;
+
+    Addr req_ea = EA;
+    uint32_t req_size = mem_size;
+    std::vector<bool> req_be = byte_enable;
+    if (first_active < this->microVl) {
+        req_ea = EA + first_active * eewb;
+        req_size = (last_active - first_active) * eewb;
+        req_be.assign(byte_enable.begin() + first_active * eewb,
+                      byte_enable.begin() + last_active * eewb);
+    }
+
+    Fault fault = initiateMemRead(xc, req_ea, req_size, memAccessFlags,
+                                  req_be);
 
     %(fault_code)s;
 
@@ -1608,10 +1763,23 @@ Fault
         v0 = tmp_v0.as<uint8_t>();
     }
 
+    const size_t eewb = width_EEW(machInst.width) / 8;
+    uint32_t first_active = 0;
+    if (!machInst.vm) {
+        first_active = this->microVl;
+        for (uint32_t i = 0; i < this->microVl; i++) {
+            if (elem_mask_vseg(v0, i + elemOffset, this->numFields)) {
+                first_active = i;
+                break;
+            }
+        }
+    }
+
     // A fully suppressed access has no packet, as in the unit-stride
     // fault-only-first completion path.
-    if (xc->readMemAccPredicate()) {
-        memcpy(Mem.as<uint8_t>(), pkt->getPtr<uint8_t>(), pkt->getSize());
+    if (first_active < this->microVl && xc->readMemAccPredicate()) {
+        memcpy(Mem.as<uint8_t>() + first_active * eewb,
+               pkt->getPtr<uint8_t>(), pkt->getSize());
     }
 
     const size_t micro_vlmax = vlen / width_EEW(machInst.width);
