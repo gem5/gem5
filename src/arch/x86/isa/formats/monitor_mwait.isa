@@ -63,7 +63,7 @@ def template MwaitInitiateAcc {{
             trace::InstRecord * traceData) const
     {
         unsigned s = 0x8;        //size
-        unsigned f = 0;          //flags
+        Request::Flags f;        //flags
         if (!xc->getAddrMonitor()->armed) {
             // An unarmed MWAIT does not issue a memory request.
             // Complete it without waiting for a response packet.
