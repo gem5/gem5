@@ -647,11 +647,8 @@ VlFFTrimVlMicroOp::VlFFTrimVlMicroOp(ExtMachInst _machInst, uint32_t _microVl,
     );
 
     // Create data dependency with load micros
-    const bool is_seg = !microops.empty() &&
-        microops[0]->opClass() == SimdUnitStrideSegmentedFaultOnlyFirstLoadOp;
-    for (uint8_t i = 0; i < microIdx; i++) {
-        setSrcRegIdx(_numSrcRegs++, vecRegClass[
-            is_seg ? VecMemInternalReg0 + i : _machInst.vd + i]);
+    for (uint8_t i=0; i<microIdx; i++) {
+        setSrcRegIdx(_numSrcRegs++, vecRegClass[_machInst.vd + i]);
     }
 
     this->flags[IsControl] = true;
