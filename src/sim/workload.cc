@@ -106,6 +106,10 @@ Workload::startup()
 {
     SimObject::startup();
 
+    if (gdb && numMainEventQueues > 1) {
+        warn(
+            "Remote GDB may not work as expected with multiple event queues.");
+    }
     // Now that we're about to start simulation, wait for GDB connections if
     // requested.
     if (gdb && waitForRemoteGDB) {
