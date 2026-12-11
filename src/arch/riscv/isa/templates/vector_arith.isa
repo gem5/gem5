@@ -636,6 +636,10 @@ Fault
 
     %(fflags_pre)s
 
+    if (isFirstMicroop() && vxsatptr) {
+        *vxsatptr = false;
+    }
+
     for (uint32_t i = 0; i < this->microVl; i++) {
         uint32_t ei = i + micro_vlmax * this->microIdx;
         if (this->vm || elem_mask(v0, ei)) {

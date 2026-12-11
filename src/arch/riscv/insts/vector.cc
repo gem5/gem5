@@ -620,6 +620,7 @@ VxsatMicroInst::execute(ExecContext* xc, trace::InstRecord* traceData) const
         xc->setMiscReg(MISCREG_VXSAT, *vxsat);
         auto vcsr = xc->readMiscReg(MISCREG_VCSR);
         xc->setMiscReg(MISCREG_VCSR, ((vcsr & ~1) | *vxsat));
+        *vxsat = false;
     }
     return NoFault;
 }

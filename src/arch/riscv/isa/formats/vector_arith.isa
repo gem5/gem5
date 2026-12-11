@@ -1592,6 +1592,7 @@ def format VectorIntVxsatFormat(code, category, *flags) {{
     code = maskCondWrapper(code)
     code = eiDeclarePrefix(code)
     code = loopWrapper(code)
+    code = "if (isFirstMicroop()) { *vxsatptr = false; }\n" + code
 
     microiop = InstObjParams(name + "_micro",
         Name + "Micro",
