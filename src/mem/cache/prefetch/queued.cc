@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2014-2015, 2022-2023 Arm Limited
+ * Copyright (c) 2026 Google LLC
  * All rights reserved
  *
  * The license below extends only to copyright in the software and shall
@@ -94,7 +95,7 @@ Queued::DeferredPacket::finish(const Fault &fault,
     assert(ongoingTranslation);
     ongoingTranslation = false;
     bool failed = (fault != NoFault);
-    owner->translationComplete(this, failed, *cache);
+    owner->translationComplete(this, failed);
 }
 
 Queued::Queued(const QueuedPrefetcherParams &p)
@@ -205,7 +206,7 @@ Queued::notify(const CacheAccessProbeArg &acc, const PrefetchInfo &pfi)
 
     // Calculate prefetches given this access
     std::vector<AddrPriority> addresses;
-    calculatePrefetch(pfi, addresses, cache);
+    calculatePrefetch(pfi, addresses);
 
     // Get the maximu number of prefetches that we are allowed to generate
     size_t max_pfs = getMaxPermittedPrefetches(addresses.size());
@@ -232,7 +233,7 @@ Queued::notify(const CacheAccessProbeArg &acc, const PrefetchInfo &pfi)
             DPRINTF(HWPrefetch, "Found a pf candidate addr: %#x, "
                     "inserting into prefetch queue.\n", new_pfi.getAddr());
             // Create and insert the request
-            insert(pkt, new_pfi, addr_prio.second, cache);
+            insert(pkt, new_pfi, addr_prio.second);
             num_pfs += 1;
             if (num_pfs == max_pfs) {
                 break;
@@ -311,8 +312,7 @@ Queued::processMissingTranslations(unsigned max)
 }
 
 void
-Queued::translationComplete(DeferredPacket *dp, bool failed,
-                            const CacheAccessor &cache)
+Queued::translationComplete(DeferredPacket *dp, bool failed)
 {
     auto it = pfqMissingTranslation.begin();
     while (it != pfqMissingTranslation.end()) {
@@ -329,9 +329,15 @@ Queued::translationComplete(DeferredPacket *dp, bool failed,
                 it->translationRequest->getPaddr());
         Addr target_paddr = it->translationRequest->getPaddr();
         // check if this prefetch is already redundant
-        if (cacheSnoop &&
-                (cache.inCache(target_paddr, it->pfInfo.isSecure()) ||
-                 cache.inMissQueue(target_paddr, it->pfInfo.isSecure()))) {
+        bool in_cache = false;
+        if (cacheSnoop) {
+            gem5_assert(cacheAccessor != nullptr);
+            in_cache =
+                cacheAccessor->inCache(target_paddr, it->pfInfo.isSecure()) ||
+                cacheAccessor->inMissQueue(target_paddr,
+                                           it->pfInfo.isSecure());
+        }
+        if (in_cache) {
             statsQueued.pfInCache++;
             DPRINTF(HWPrefetch, "Dropping redundant in "
                     "cache/MSHR prefetch addr:%#x\n", target_paddr);
@@ -396,8 +402,7 @@ Queued::createPrefetchRequest(Addr addr, PrefetchInfo const &pfi,
 }
 
 void
-Queued::insert(const PacketPtr &pkt, PrefetchInfo &new_pfi,
-               int32_t priority, const CacheAccessor &cache)
+Queued::insert(const PacketPtr &pkt, PrefetchInfo &new_pfi, int32_t priority)
 {
     if (queueFilter) {
         if (alreadyInQueue(pfq, new_pfi, priority)) {
@@ -465,17 +470,21 @@ Queued::insert(const PacketPtr &pkt, PrefetchInfo &new_pfi,
             return;
         }
     }
-    if (has_target_pa && cacheSnoop &&
-            (cache.inCache(target_paddr, new_pfi.isSecure()) ||
-             cache.inMissQueue(target_paddr, new_pfi.isSecure()))) {
-        statsQueued.pfInCache++;
-        DPRINTF(HWPrefetch, "Dropping redundant in "
-                "cache/MSHR prefetch addr:%#x\n", target_paddr);
-        return;
+    if (has_target_pa && cacheSnoop) {
+        gem5_assert(cacheAccessor != nullptr);
+        if (cacheAccessor->inCache(target_paddr, new_pfi.isSecure()) ||
+            cacheAccessor->inMissQueue(target_paddr, new_pfi.isSecure())) {
+            statsQueued.pfInCache++;
+            DPRINTF(HWPrefetch,
+                    "Dropping redundant in "
+                    "cache/MSHR prefetch addr:%#x\n",
+                    target_paddr);
+            return;
+        }
     }
 
     /* Create the packet and find the spot to insert it */
-    DeferredPacket dpp(this, new_pfi, 0, priority, cache);
+    DeferredPacket dpp(this, new_pfi, 0, priority);
     if (has_target_pa) {
         Tick pf_time = curTick() + clockPeriod() * latency;
         dpp.createPkt(target_paddr, blkSize, requestorId, tagPrefetch,
