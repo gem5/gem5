@@ -1678,6 +1678,8 @@ const RegVal VSI_MASK[enums::Num_PrivilegeModeSet] = {
 const RegVal FFLAGS_MASK = (1 << FRM_OFFSET) - 1;
 const RegVal FRM_MASK = 0x7;
 
+const RegVal COUNTEREN_MASK = mask(32);
+
 const RegVal CAUSE_INTERRUPT_MASKS[enums::Num_RiscvType] = {
     [RV32] = (1ULL << 31),
     [RV64] = (1ULL << 63),
@@ -1744,6 +1746,7 @@ CSRMasks[enums::Num_RiscvType][enums::Num_PrivilegeModeSet] = {
             {CSR_MSTATUS, MSTATUS_MASKS[RV64][enums::M]},
             {CSR_MISA, MISA_MASKS[RV64]},
             {CSR_MIE, MI_MASK[enums::M]},
+            {CSR_MCOUNTEREN, COUNTEREN_MASK},
             {CSR_MIP, MI_MASK[enums::M]},
         },
         [enums::MU] = {
@@ -1756,6 +1759,7 @@ CSRMasks[enums::Num_RiscvType][enums::Num_PrivilegeModeSet] = {
             {CSR_MSTATUS, MSTATUS_MASKS[RV64][enums::MU]},
             {CSR_MISA, MISA_MASKS[RV64]},
             {CSR_MIE, MI_MASK[enums::MU]},
+            {CSR_MCOUNTEREN, COUNTEREN_MASK},
             {CSR_MIP, MI_MASK[enums::MU]},
         },
         [enums::MSU] = {
@@ -1768,6 +1772,8 @@ CSRMasks[enums::Num_RiscvType][enums::Num_PrivilegeModeSet] = {
             {CSR_MSTATUS, MSTATUS_MASKS[RV64][enums::MSU]},
             {CSR_MISA, MISA_MASKS[RV64]},
             {CSR_MIE, MI_MASK[enums::MSU]},
+            {CSR_MCOUNTEREN, COUNTEREN_MASK},
+            {CSR_SCOUNTEREN, COUNTEREN_MASK},
             {CSR_MIP, MI_MASK[enums::MSU]},
         },
         [enums::MHSU] = {
@@ -1787,6 +1793,9 @@ CSRMasks[enums::Num_RiscvType][enums::Num_PrivilegeModeSet] = {
             {CSR_MSTATUS, MSTATUS_MASKS[RV64][enums::MHSU]},
             {CSR_MISA, MISA_MASKS[RV64]},
             {CSR_MIE, MI_MASK[enums::MHSU]},
+            {CSR_MCOUNTEREN, COUNTEREN_MASK},
+            {CSR_SCOUNTEREN, COUNTEREN_MASK},
+            {CSR_HCOUNTEREN, COUNTEREN_MASK},
             {CSR_MIP, MI_MASK[enums::MHSU]},
         },
     },
