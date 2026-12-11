@@ -358,6 +358,27 @@ ISA::hasVectorExtension() const
            reportsExtension("Zve64f") || reportsExtension("Zve64d");
 }
 
+void
+ISA::setThreadContext(ThreadContext *_tc)
+{
+    BaseISA::setThreadContext(_tc);
+    // Za64rs limits reservation sets to 64 bytes. Since gem5 tracks
+    // reservations at cache-line granularity, larger lines may violate
+    // this limit. Za128rs always holds, as System limits lines to 128 bytes.
+    if (!reportsExtension("Za64rs")) {
+        return;
+    }
+
+    const Addr line_size = _tc->getSystemPtr()->cacheLineSize();
+    if (line_size > 64) {
+        warn_once("Za64rs is reported but the cache line size is %d "
+                  "bytes: reservation sets are tracked per cache line and "
+                  "may exceed 64 bytes. Use a profile that requires "
+                  "Za128rs (e.g. RVA20*) with this line size.\n",
+                  line_size);
+    }
+}
+
 bool ISA::inUserMode() const
 {
     return miscRegFile[MISCREG_PRV] == PRV_U;
