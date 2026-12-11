@@ -30,6 +30,7 @@ import sys
 import m5
 from m5.objects import (
     AddrRange,
+    BadAddr,
     Bridge,
     DDR3_1600_8x8,
     HiFive,
@@ -79,6 +80,8 @@ system.workload = RiscvBareMetal(
 
 system.iobus = IOXBar()
 system.membus = SystemXBar()
+system.membus.badaddr_responder = BadAddr()
+system.membus.default = system.membus.badaddr_responder.pio
 system.system_port = system.membus.cpu_side_ports
 
 system.platform = HiFive()
