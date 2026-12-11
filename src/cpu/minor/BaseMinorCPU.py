@@ -268,6 +268,11 @@ class MinorDefaultMemFU(MinorFU):
             "SimdUnitStrideFaultOnlyFirstLoad",
             "SimdWholeRegisterLoad",
             "SimdWholeRegisterStore",
+            "SimdUnitStrideSegmentedLoad",
+            "SimdUnitStrideSegmentedStore",
+            "SimdUnitStrideSegmentedFaultOnlyFirstLoad",
+            "SimdStrideSegmentedLoad",
+            "SimdStrideSegmentedStore",
         ]
     )
     timings = [
