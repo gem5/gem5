@@ -30,11 +30,13 @@
 require "json"
 require "shellwords"
 
-RUNNER_IDS = [] # Set explicit VM IDs, e.g., (1..12).to_a + [14] on Loupe.
+RUNNER_IDS = [] # Set explicit VM IDs, e.g., (1..13).to_a on Loupe.
 PERSONAL_ACCESS_TOKEN = "<PERSONAL ACCESS TOKEN>"
 GITHUB_ORG = "<GITHUB_ORG>"
 HOSTNAME = "<VM NAME>"
 RESOURCE_CACHE = File.expand_path("gem5-resource-cache", __dir__)
+PROTECTED_RESOURCE_CACHE = File.expand_path("gem5-protected-resources", __dir__)
+CACHE_TOOLS = File.expand_path("loupe-resource-cache", __dir__)
 settings_file = File.join(__dir__, "runner-settings.json")
 settings = File.exist?(settings_file) ? JSON.parse(File.read(settings_file)) : {}
 
@@ -47,9 +49,23 @@ Vagrant.configure("2") do |config|
       mount_opts: "cache=none,msize=1048576"
   end
 
+  if File.directory?(PROTECTED_RESOURCE_CACHE)
+    # readonly:true creates libvirt <readonly/>, not only a guest mount flag.
+    config.vm.synced_folder PROTECTED_RESOURCE_CACHE, "/mnt/gem5-resource-master",
+      type: "9p", accessmode: "mapped", access: "any", readonly: true,
+      mount_opts: "ro,cache=loose,msize=1048576"
+  end
+
   RUNNER_IDS.each do |i|
     name = "#{HOSTNAME}-#{i}"
     options = settings.fetch(name, {})
+    enrollment = File.join(CACHE_TOOLS, "control", "enrollment", "#{name}.json")
+    if File.directory?(PROTECTED_RESOURCE_CACHE)
+      unless File.file?(enrollment) && !File.symlink?(enrollment) &&
+             (File.stat(enrollment).mode & 0o077).zero?
+        raise "Protected resources require a private enrollment payload for #{name}"
+      end
+    end
     config.vm.define name do |runner|
       runner.vm.hostname = name
       runner.vm.box = options.fetch("box", "generic/ubuntu2204")
@@ -61,7 +77,7 @@ Vagrant.configure("2") do |config|
         # Return unused guest RAM to the host on every current/future runner.
         lv.qemuargs :value => "-global"
         lv.qemuargs :value => "virtio-balloon-pci.free-page-reporting=on"
-        lv.machine_virtual_size = 128
+        lv.machine_virtual_size = 256
         lv.storage_pool_name = options.fetch("storage_pool", "default")
         if options.key?("disk_cache")
           lv.disk_driver cache: options.fetch("disk_cache"), discard: "unmap"
@@ -81,14 +97,21 @@ Vagrant.configure("2") do |config|
         runner.vm.provision :shell, path: "provision_root.sh"
         runner.vm.provision :reload
       end
-      %w[action-run.sh runner-health.sh runner-cleanup.py provision_runner.sh
-         gem5-runner.service install-runner-service.sh].each do |file|
+      runner_files = %w[action-run.sh runner-health.sh runner-cleanup.py
+                        provision_runner.sh gem5-runner.service
+                        install-runner-service.sh]
+      # The protected installer must capture original controllers before it
+      # replaces them; its private payload includes the reviewed new versions.
+      if File.directory?(PROTECTED_RESOURCE_CACHE)
+        runner_files -= %w[action-run.sh runner-cleanup.py]
+      end
+      runner_files.each do |file|
         runner.vm.provision "file", source: File.join(__dir__, file),
           destination: "/tmp/gem5-runner-#{file}", run: "always"
       end
       runner.vm.provision :shell, run: "always", inline: <<-SHELL
         set -eu
-        for file in action-run.sh runner-health.sh runner-cleanup.py provision_runner.sh gem5-runner.service install-runner-service.sh; do
+        for file in #{runner_files.map { |file| Shellwords.escape(file) }.join(" ")}; do
           install -o vagrant -g vagrant -m 0755 "/tmp/gem5-runner-$file" "/home/vagrant/$file"
         done
       SHELL
@@ -96,6 +119,51 @@ Vagrant.configure("2") do |config|
         cd /home/vagrant
         ./provision_runner.sh
       SHELL
+      if File.directory?(PROTECTED_RESOURCE_CACHE)
+        # The file uploader runs as vagrant. Its staging directory is private
+        # before credentials arrive, including when the upload is interrupted.
+        runner.vm.provision :shell, run: "always", inline: <<-SHELL
+          set -eu
+          install -d -o vagrant -g vagrant -m 0700 /home/vagrant/.gem5-resource-enrollment
+        SHELL
+        runner.vm.provision "file", source: enrollment,
+          destination: "/home/vagrant/.gem5-resource-enrollment/payload.json", run: "always"
+        runner.vm.provision "file", source: File.join(CACHE_TOOLS, "install_guest.py"),
+          destination: "/tmp/gem5-resource-install.py", run: "always"
+        runner.vm.provision :shell, run: "always", inline: <<-SHELL
+          set -eu
+          payload=/home/vagrant/.gem5-resource-enrollment/payload.json
+          installer=/tmp/gem5-resource-install.py
+          trap 'rm -f -- "$payload" "$installer"' EXIT
+          chmod 0600 "$payload"
+          install -d -o vagrant -g vagrant -m 0755 /home/vagrant/runner-state
+          drain=/home/vagrant/runner-state/drain
+          created_drain=no
+          marker=gem5-resource-cache-rollout-20261202
+          if [ ! -e "$drain" ]; then
+            printf '%s\\n' "$marker" > "$drain"
+            chown vagrant:vagrant "$drain"
+            created_drain=yes
+          fi
+          tag=$(findmnt -rn -t 9p -o SOURCE --target /mnt/gem5-resource-master)
+          python3 - "$payload" "$drain" "$tag" "$installer" <<'PYTHON'
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+payload, drain, tag, installer = sys.argv[1:]
+value = json.loads(Path(payload).read_text())
+value["master_tag"] = tag
+value["expected_drain_marker"] = Path(drain).read_text().strip()
+subprocess.run(["python3", installer], input=json.dumps(value).encode(), check=True)
+PYTHON
+          # Retain a preexisting drain, and retain any drain after a failure.
+          if [ "$created_drain" = yes ] && [ "$(cat "$drain")" = "$marker" ]; then
+            rm -- "$drain"
+          fi
+        SHELL
+      end
       # The service starts only after provisioning and group membership pass.
       env = {
         "PERSONAL_ACCESS_TOKEN" => PERSONAL_ACCESS_TOKEN,

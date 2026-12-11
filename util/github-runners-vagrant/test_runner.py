@@ -178,6 +178,46 @@ class ControllerTest(unittest.TestCase):
             self.assertEqual(self.run_controller().returncode, 0)
         self.assertEqual(self.calls(), [])
 
+    def enable_resource_helper(self):
+        self.script("resource-view", "exit 0")
+        controller = self.root / "action-run.sh"
+        controller.write_text(
+            controller.read_text().replace(
+                "/usr/local/sbin/gem5-resource-view",
+                str(self.root / "resource-view"),
+            )
+        )
+
+    def test_resource_startup_recovers_before_registration(self):
+        self.enable_resource_helper()
+        result = self.run_controller()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            self.calls(),
+            [
+                "cleanup",
+                "health",
+                "curl",
+                "config",
+                "run",
+                "cleanup",
+                "health",
+            ],
+        )
+
+    def test_resource_startup_respects_existing_drain(self):
+        self.enable_resource_helper()
+        (self.root / "runner-state/drain").touch()
+        self.assertEqual(self.run_controller().returncode, 0)
+        self.assertEqual(self.calls(), [])
+
+    def test_resource_startup_failure_prevents_registration(self):
+        self.enable_resource_helper()
+        self.script("runner-cleanup.py", "echo cleanup >> calls; exit 1")
+        result = self.run_controller()
+        self.assertEqual(result.returncode, 78, result.stderr)
+        self.assertEqual(self.calls(), ["cleanup"])
+
 
 class CleanupTest(unittest.TestCase):
     def setUp(self):
@@ -288,7 +328,67 @@ class CleanupTest(unittest.TestCase):
         ]
         with self.assertRaises(subprocess.CalledProcessError):
             self.module.cleanup()
-        self.assertEqual(self.commands, [])
+        self.assertEqual(
+            self.commands, [("ps", "-aq"), ("rm", "-f", "container")]
+        )
+
+    def test_containers_are_removed_before_view_then_checkout(self):
+        from unittest.mock import patch
+
+        order = []
+        original_docker = self.module.docker
+        original_exists = self.module.Path.exists
+
+        def observed_docker(*args):
+            order.append(("docker", *args))
+            return original_docker(*args)
+
+        def observed_run(args, **kwargs):
+            order.append(tuple(args))
+            return type("Result", (), {"returncode": 1})()
+
+        with (
+            patch.object(self.module, "docker", observed_docker),
+            patch.object(
+                self.module.Path,
+                "exists",
+                lambda path: str(path) == "/usr/local/sbin/gem5-resource-view"
+                or original_exists(path),
+            ),
+        ):
+            self.run.side_effect = observed_run
+            self.module.cleanup()
+        remove = order.index(("docker", "rm", "-f", "container"))
+        release = order.index(
+            ("sudo", "-n", "/usr/local/sbin/gem5-resource-view", "cleanup-all")
+        )
+        checkout = order.index(("sudo", "-n", "rm", "-rf", "--", "_work"))
+        self.assertLess(remove, release)
+        self.assertLess(release, checkout)
+
+    def test_view_cleanup_failure_preserves_checkout_and_stops_pruning(self):
+        from unittest.mock import patch
+
+        original_exists = self.module.Path.exists
+        self.run.side_effect = [
+            type("Result", (), {"returncode": 1})(),
+            subprocess.CalledProcessError(1, "resource-view"),
+        ]
+        with (
+            patch.object(
+                self.module.Path,
+                "exists",
+                lambda path: str(path) == "/usr/local/sbin/gem5-resource-view"
+                or original_exists(path),
+            ),
+            self.assertRaises(subprocess.CalledProcessError),
+        ):
+            self.module.cleanup()
+        self.assertEqual(
+            self.commands, [("ps", "-aq"), ("rm", "-f", "container")]
+        )
+        self.assertEqual(self.run.call_count, 2)
+        self.assertEqual(self.run.call_args.args[0][-1], "cleanup-all")
 
 
 class MigrationTest(unittest.TestCase):

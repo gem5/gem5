@@ -28,7 +28,7 @@
         "box": "gem5/runner-ubuntu2204",
         "box_version": "2026.9.8.2",
         "prebuilt": true,
-        "storage_pool": "loupe-ssd",
+        "storage_pool": "default",
         "disk_cache": "none"
     },
     "loupe-7": {
@@ -40,7 +40,7 @@
         "box": "gem5/runner-ubuntu2204",
         "box_version": "2026.9.8.2",
         "prebuilt": true,
-        "storage_pool": "loupe-ssd",
+        "storage_pool": "default",
         "disk_cache": "none"
     },
     "loupe-9": {
@@ -67,7 +67,7 @@
         "box_version": "2026.9.8.2",
         "prebuilt": true
     },
-    "loupe-14": {
+    "loupe-13": {
         "box": "gem5/runner-ubuntu2204",
         "box_version": "2026.9.8.2",
         "prebuilt": true,

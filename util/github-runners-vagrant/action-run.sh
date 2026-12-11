@@ -79,6 +79,17 @@ healthy() {
     return 1
 }
 
+# A deliberate drain preserves maintenance state until an operator resumes.
+if [[ -e "$state_dir/drain" ]]; then
+    state drained
+    exit 0
+fi
+
+# Recover orphaned private views/leases after crashes before registering.
+if [[ -x /usr/local/sbin/gem5-resource-view ]]; then
+    timeout 900 ./runner-cleanup.py || quarantine "startup resource cleanup failed"
+fi
+
 failures=0
 while true; do
     if [[ -e "$state_dir/drain" ]]; then
