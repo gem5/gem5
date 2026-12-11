@@ -1367,87 +1367,83 @@ decode QUADRANT default Unknown::unknown() {
             0x2: decode RD {
                 0x0: decode FUNCT12 {
                     format CBMOp {
+                        // menvcfg controls the cache-block instructions in
+                        // modes below M. senvcfg also controls them in
+                        // U-mode when S-mode exists. henvcfg is not checked.
                         0x0: cbo_inval({{
+                            MENVCFG menvcfg = xc->readMiscReg(MISCREG_MENVCFG);
                             SENVCFG senvcfg = xc->readMiscReg(MISCREG_SENVCFG);
+                            MISA misa = xc->readMiscReg(MISCREG_ISA);
                             auto pm = (PrivilegeMode)xc->readMiscReg(
                                     MISCREG_PRV);
 
-                            if (pm == PRV_U) {
-                                if (senvcfg.cbie == 0) {
-                                    return std::make_shared<IllegalInstFault>(
-                                            "Can't execute cbo.clean in current"
-                                            " privilege mode!", machInst);
-                                }
-                                else if (senvcfg.cbie == 1){ //flush
-                                    Mem = 0;
-                                }
-                                else if (senvcfg.cbie == 3) { // invalidate
-                                    Mem = 0;
-                                } else { //sebvcfg.cbie == 2, reserved
-                                    return std::make_shared<IllegalInstFault>(
+                            if ((pm != PRV_M && menvcfg.cbie == 0) ||
+                                (pm == PRV_U && misa.rvs &&
+                                 senvcfg.cbie == 0)) {
+                                return std::make_shared<IllegalInstFault>(
+                                            "Can't execute cbo.inval in "
+                                            "current privilege mode!",
+                                            machInst);
+                            }
+                            if (pm == PRV_U && misa.rvs && senvcfg.cbie == 2) {
+                                return std::make_shared<IllegalInstFault>(
                                             "Invalid value for senvcfg.cbie!",
                                             machInst);
-                                }
-                            } else if (pm == PRV_M){ // all invalidate
-                                Mem = 0;
-                            } else if (pm == PRV_S) {
-                                // whether it's a flush or invalidate depends
-                                // on menvcfg (01 and 11 respectively)
-                                Mem = 0;
                             }
+                            // When menvcfg.cbie or senvcfg.cbie is 0b01,
+                            // cbo.inval should perform a flush, but it always
+                            // invalidates here.
+                            Mem = 0;
                         }}, mem_flags = [INVALIDATE, DST_POC]);
                             // mem_flags might need a conditional to add CLEAN
                             // in certain cases; unsure of syntax for that
 
                         0x1: cbo_clean({{
+                            MENVCFG menvcfg = xc->readMiscReg(MISCREG_MENVCFG);
                             SENVCFG senvcfg = xc->readMiscReg(MISCREG_SENVCFG);
+                            MISA misa = xc->readMiscReg(MISCREG_ISA);
                             auto pm = (PrivilegeMode)xc->readMiscReg(
                                     MISCREG_PRV);
 
-                            if (pm == PRV_U && !senvcfg.cbcfe){
+                            if ((pm != PRV_M && !menvcfg.cbcfe) ||
+                                (pm == PRV_U && misa.rvs && !senvcfg.cbcfe)) {
                                 return std::make_shared<IllegalInstFault>(
                                             "Can't execute cbo.clean in "
                                             "current privilege mode!",
                                             machInst);
-                            // the specification has more conditions/privilege
-                            // modes to check, but menvcfg and henvcfg are not
-                            // implemented
-                            } else {
-                                Mem = 0;
                             }
+                            Mem = 0;
                         }}, mem_flags=[CLEAN, DST_POC]);
                         0x2: cbo_flush({{
+                            MENVCFG menvcfg = xc->readMiscReg(MISCREG_MENVCFG);
                             SENVCFG senvcfg = xc->readMiscReg(MISCREG_SENVCFG);
+                            MISA misa = xc->readMiscReg(MISCREG_ISA);
                             auto pm = (PrivilegeMode)xc->readMiscReg(
                                     MISCREG_PRV);
 
-                            if (pm == PRV_U && !senvcfg.cbcfe){
+                            if ((pm != PRV_M && !menvcfg.cbcfe) ||
+                                (pm == PRV_U && misa.rvs && !senvcfg.cbcfe)) {
                                 return std::make_shared<IllegalInstFault>(
                                             "Can't execute cbo.flush in "
                                             "current privilege mode!",
                                             machInst);
-                            // the specification has more conditions/privilege
-                            // modes to check, but menvcfg and henvcfg are not
-                            // implemented
-                            } else {
-                                Mem = 0;
                             }
+                            Mem = 0;
                         }}, mem_flags=[CLEAN, INVALIDATE, DST_POC]);
                         0x4: cbo_zero({{
+                            MENVCFG menvcfg = xc->readMiscReg(MISCREG_MENVCFG);
                             SENVCFG senvcfg = xc->readMiscReg(MISCREG_SENVCFG);
+                            MISA misa = xc->readMiscReg(MISCREG_ISA);
                             auto pm = (PrivilegeMode)xc->readMiscReg(
                                     MISCREG_PRV);
 
-                            if (pm == PRV_U && !senvcfg.cbze){
+                            if ((pm != PRV_M && !menvcfg.cbze) ||
+                                (pm == PRV_U && misa.rvs && !senvcfg.cbze)) {
                                 return std::make_shared<IllegalInstFault>(
                                             "Can't execute cbo.zero in current"
                                             " privilege mode!", machInst);
-                            // the specification has more conditions/privilege
-                            // modes to check, but menvcfg and henvcfg are not
-                            // implemented
-                            } else {
-                                Mem = 0;
                             }
+                            Mem = 0;
                         }}, mem_flags=[CACHE_BLOCK_ZERO]);
                     }
                 }
