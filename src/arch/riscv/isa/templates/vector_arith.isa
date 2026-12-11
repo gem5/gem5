@@ -1953,11 +1953,10 @@ Fault
 
         %(code)s
 
-        const IndexType vs2_reg_idx = idx / vs2_elems;
-        const IndexType elem_offset = idx - vs2_reg_idx*vs2_elems;
-
         ElemType elem = 0;
         if (idx < vlmax) {
+            const uint32_t vs2_reg_idx = idx / vs2_elems;
+            const uint32_t elem_offset = idx - vs2_reg_idx * vs2_elems;
             const RiscvISA::vreg_t& vs2 = vs2_regs[vs2_reg_idx % numVs2Regs];
             elem = vs2.as<ElemType>()[elem_offset];
         }

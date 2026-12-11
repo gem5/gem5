@@ -1665,7 +1665,9 @@ def format VectorSlideFormat(category, *flags) {{
         offset = "int offset = SIMM5;"
     else:
         offset = '''
-            int offset = (Rs1_vu > RVV_MAX_VLMAX) ? RVV_MAX_VLMAX : Rs1_vu;
+            uint64_t raw_offset = rvZext(Rs1);
+            int offset = (raw_offset > RVV_MAX_VLMAX)
+                             ? RVV_MAX_VLMAX : raw_offset;
         '''
 
     if is_slide1:

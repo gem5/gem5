@@ -5318,7 +5318,7 @@ decode QUADRANT default Unknown::unknown() {
                 0x0e: VectorSlideFormat::vslideup_vx(OPIVX, SimdMiscOp);
                 0x0f: VectorSlideFormat::vslidedown_vx(OPIVX, SimdMiscOp);
                 0x0c: VectorGatherFormat::vrgather_vx({{
-                    IndexType idx = rvZext(rs1);
+                    uint64_t idx = rvZext(rs1);
                 }}, OPIVX, SimdMiscOp);
                 format VectorIntFormat {
                     0x10: decode VM {
