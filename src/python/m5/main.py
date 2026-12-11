@@ -65,7 +65,10 @@ def _stats_help(option, opt, value, parser):
 
 
 def parse_options():
-    from .options import OptionParser
+    from .options import (
+        DEFAULT_CITATIONS_BIB,
+        OptionParser,
+    )
 
     options = OptionParser(usage=usage, description=brief_copyright)
     option = options.add_option
@@ -254,6 +257,12 @@ def parse_options():
         metavar="FILE",
         default="config.dot",
         help="Create DOT & pdf outputs of the configuration [Default: %default]",
+    )
+    option(
+        "--citations-bib",
+        metavar="FILE",
+        default=DEFAULT_CITATIONS_BIB,
+        help="Create BibTeX citations output file [Default: %default]",
     )
     option(
         "--dot-dvfs-config",
