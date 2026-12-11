@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2022-2023 The University of Edinburgh
+ * Copyright (c) 2026 Google LLC
  * All rights reserved
  *
  * The license below extends only to copyright in the software and shall
@@ -109,6 +110,8 @@ BAC::BAC(CPU *_cpu, const BaseO3CPUParams &params)
              "More than 1 thread has not been tested with the decoupled "
              "front end");
     fatal_if(bpu == nullptr, "Branch predictor not configured");
+    fatal_if(decoupledFrontEnd && (fetchToBacDelay == 0),
+             "Decoupled front end requires fetchToBacDelay >= 1");
 
     for (int i = 0; i < MaxThreads; i++) {
         bacPC[i].reset(params.isa[0]->newPCState());
@@ -888,10 +891,25 @@ BAC::updatePreDecode(ThreadID tid, const InstSeqNum seqNum,
 
     // Normal case --------------------------------------------------
     // Check if we have a valid history. If not we need to create one.
-    if (hist == nullptr) {
+    const bool btb_miss = (hist == nullptr);
+    if (btb_miss) {
         DPRINTF(BAC, "[tid:%i, sn:%llu] No branch history for PC:%#x\n", tid,
                 seqNum, pc.instAddr());
         stats.noHistByType[brType]++;
+
+        // Unconditional calls, returns, and indirect branches that missed in
+        // the BTB update the RAS or query the indirect predictor during
+        // predecode. Squash speculative FTQ BPU histories first so predictor
+        // state matches this instruction's program order, and lock the FTQ so
+        // fetch triggers a BAC resteer after this instruction.
+        const bool predecode_uncond =
+            inst->isUncondCtrl() &&
+            (inst->isCall() || inst->isReturn() ||
+             (bpu->hasIndirectPred() && inst->isIndirectCtrl()));
+        if (predecode_uncond) {
+            squashBpuHistories(tid);
+            ftq->lock(tid);
+        }
 
         // The branch was not detected by the BAC stage in the first place
         // because the BTB did not had an entry for this PC. It can happen
@@ -910,6 +928,10 @@ BAC::updatePreDecode(ThreadID tid, const InstSeqNum seqNum,
 
         set(hist->target, std::unique_ptr<PCStateBase>(pc.clone()));
         inst->advancePC(*hist->target);
+
+        if (predecode_uncond) {
+            bpu->handleBTBMissUncond(tid, pc, hist);
+        }
     }
 
     assert(hist != nullptr);
@@ -921,11 +943,11 @@ BAC::updatePreDecode(ThreadID tid, const InstSeqNum seqNum,
     bpu->insertPredictorHistory(tid, hist);
 
     // Finally update the current fetch PC if not already done.
-    // For taken branches the target is stored in the FTQ. For not taken
-    // branches we need to advance the PC.
+    // For taken branches the target is stored in the FTQ, unless this branch
+    // missed in the BTB and was predicted taken during predecode.
     if (!target_set) {
         if (hist->predTaken) {
-            set(pc, ft->readPredTarg());
+            set(pc, btb_miss ? *hist->target : ft->readPredTarg());
         } else {
             inst->advancePC(pc);
         }
@@ -994,7 +1016,8 @@ BAC::updatePC(const DynInstPtr &inst, PCStateBase &fetch_pc,
         // to be a branch.
         // If the instruction is micro coded check if its the last uOp.
         // Also remove the fetch target if the FTQ became invalid.
-        if ((ft->isExitInst(inst->pcState().instAddr()) &&
+        if (((ft->isExitInst(inst->pcState().instAddr()) ||
+              ftq->isLocked(tid)) &&
              (!inst->isMicroop() || inst->isLastMicroop())) ||
             !ftq->isReady(tid)) {
 
