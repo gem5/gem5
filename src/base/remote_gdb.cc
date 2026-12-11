@@ -529,7 +529,17 @@ BaseRemoteGDB::attach(int f)
 void
 BaseRemoteGDB::detach()
 {
+    // detach() can be reached twice for one disconnect, e.g. trap()
+    // catches BadClient while a disconnectEvent is still pending. Only
+    // the first call should tear the connection down.
+    if (!attached) {
+        return;
+    }
+
     attached = false;
+    // A hang-up during a thread switch must not leak into the next
+    // session.
+    threadSwitching = false;
     clearSingleStep();
     close(fd);
     fd = -1;
@@ -613,16 +623,24 @@ BaseRemoteGDB::trap(ContextID id, GDBSignal sig,const std::string& stopReason)
     DPRINTF(GDBMisc, "trap: PC=%s\n", tc->pcState());
 
     clearSingleStep();
-    if (stopReason=="monitor_return"){
-        //should wnot send any Tpacket here
-        send("OK");
-    }else if (threadSwitching) {
-        threadSwitching = false;
-        // Tell GDB the thread switch has completed.
-        send("OK");
-    } else {
-        // Tell remote host that an exception has occurred.
-        sendTPacket(sig,id,stopReason);
+    try {
+        if (stopReason == "monitor_return") {
+            // should wnot send any Tpacket here
+            send("OK");
+        } else if (threadSwitching) {
+            threadSwitching = false;
+            // Tell GDB the thread switch has completed.
+            send("OK");
+        } else {
+            // Tell remote host that an exception has occurred.
+            sendTPacket(sig, id, stopReason);
+        }
+    } catch (BadClient &e) {
+        if (e.warning) {
+            warn(e.warning);
+        }
+        detach();
+        return;
     }
 
     processCommands(sig);
@@ -634,7 +652,15 @@ BaseRemoteGDB::sendMessage(std::string message)
     if (!attached)
         return false;
     DPRINTF(GDBMisc, "passing message %s\n", message);
-    sendOPacket(message);
+    try {
+        sendOPacket(message);
+    } catch (BadClient &e) {
+        if (e.warning) {
+            warn(e.warning);
+        }
+        detach();
+        return false;
+    }
     return true;
 }
 
@@ -654,16 +680,23 @@ BaseRemoteGDB::incomingConnection(int revent)
 void
 BaseRemoteGDB::incomingData(int revent)
 {
+    if (revent & (POLLHUP | POLLERR | POLLNVAL)) {
+        descheduleInstCommitEvent(&trapEvent);
+        // poll() keeps reporting the hang-up until the socket is closed,
+        // so this can run again before disconnectEvent fires.
+        if (!disconnectEvent.scheduled()) {
+            scheduleInstCommitEvent(&disconnectEvent, 0);
+        }
+        return;
+    }
+
     if (trapEvent.scheduled()) {
         warn("GDB trap event has already been scheduled!");
         return;
     }
 
     if (revent & POLLIN) {
-        scheduleTrapEvent(tc->contextId(),GDBSignal::ILL,0,"");
-    } else if (revent & POLLNVAL) {
-        descheduleInstCommitEvent(&trapEvent);
-        scheduleInstCommitEvent(&disconnectEvent, 0);
+        scheduleTrapEvent(tc->contextId(), GDBSignal::ILL, 0, "");
     }
 }
 
@@ -683,23 +716,24 @@ BaseRemoteGDB::try_getbyte(uint8_t* c,int timeout_ms)
     int res,retval;
     //Allow read to fail if it was interrupted by a signal (EINTR).
     errno = 0;
-    //preparing fd_sets
-    fd_set rfds;
-    FD_ZERO(&rfds);
-    FD_SET(fd, &rfds);
 
-    //setting up a timeout if timeout_ms is positive
-    struct timeval tv;struct timeval* tv_ptr;
-    if (timeout_ms >= 0){
-        tv.tv_sec = timeout_ms/1000;
-        tv.tv_usec = timeout_ms%1000;
-        tv_ptr = &tv;
-    }else{
-        tv_ptr = NULL;
-    }
     //Using select to check if the FD is ready to be read.
     while(true){
+        fd_set rfds;
+        struct timeval tv;
+        struct timeval *tv_ptr;
+
         do {
+            FD_ZERO(&rfds);
+            FD_SET(fd, &rfds);
+            if (timeout_ms >= 0) {
+                tv.tv_sec = timeout_ms / 1000;
+                tv.tv_usec = (timeout_ms % 1000) * 1000;
+                tv_ptr = &tv;
+            } else {
+                tv_ptr = NULL;
+            }
+
             errno = 0;
             retval = ::select(fd + 1, &rfds, NULL, NULL, tv_ptr);
             if (retval < 0 && errno != EINTR){//error
@@ -716,7 +750,13 @@ BaseRemoteGDB::try_getbyte(uint8_t* c,int timeout_ms)
         res = ::read(fd, c, sizeof(*c));
         if (res == sizeof(*c))
             return true;//read successfully
-        //read failed (?) retrying select
+        if (res == 0) {
+            throw BadClient("Client disconnected.");
+        }
+        if (res < 0 && errno != EINTR) {
+            throw BadClient("Couldn't read data from debugger.");
+        }
+        // read failed with EINTR, retrying select
     }
 }
 void
@@ -826,34 +866,38 @@ BaseRemoteGDB::processCommands(GDBSignal sig)
 
     for (;;) {
         try {
-            recv(data);
-            if (data.size() == 1)
-                throw BadClient();
-            cmd_ctx.cmdByte = data[0];
-            cmd_ctx.data = data.data() + 1;
-            // One for sentinel, one for cmdByte.
-            cmd_ctx.len = data.size() - 2;
+            try {
+                recv(data);
+                if (data.size() == 1) {
+                    throw BadClient();
+                }
+                cmd_ctx.cmdByte = data[0];
+                cmd_ctx.data = data.data() + 1;
+                // One for sentinel, one for cmdByte.
+                cmd_ctx.len = data.size() - 2;
 
-            auto cmd_it = commandMap.find(cmd_ctx.cmdByte);
-            if (cmd_it == commandMap.end()) {
-                DPRINTF(GDBMisc, "Unknown command: %c(%#x)\n",
-                        cmd_ctx.cmdByte, cmd_ctx.cmdByte);
-                throw Unsupported();
+                auto cmd_it = commandMap.find(cmd_ctx.cmdByte);
+                if (cmd_it == commandMap.end()) {
+                    DPRINTF(GDBMisc, "Unknown command: %c(%#x)\n",
+                            cmd_ctx.cmdByte, cmd_ctx.cmdByte);
+                    throw Unsupported();
+                }
+                cmd_ctx.cmd = &(cmd_it->second);
+
+                if (!(this->*(cmd_ctx.cmd->func))(cmd_ctx)) {
+                    break;
+                }
+
+            } catch (Unsupported &e) {
+                send("");
+            } catch (CmdError &e) {
+                send(e.error);
             }
-            cmd_ctx.cmd = &(cmd_it->second);
-
-            if (!(this->*(cmd_ctx.cmd->func))(cmd_ctx))
-                break;
-
         } catch (BadClient &e) {
             if (e.warning)
                 warn(e.warning);
             detach();
             break;
-        } catch (Unsupported &e) {
-            send("");
-        } catch (CmdError &e) {
-            send(e.error);
         } catch (std::exception &e) {
             panic("Unrecognized GDB exception: %s", e.what());
         } catch (...) {
