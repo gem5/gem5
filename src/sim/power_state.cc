@@ -79,6 +79,7 @@ PowerState::serialize(CheckpointOut &cp) const
 
     SERIALIZE_SCALAR(currState);
     SERIALIZE_SCALAR(prvEvalTick);
+    SERIALIZE_SCALAR(lastStateChangeTick);
 }
 
 void
@@ -88,6 +89,11 @@ PowerState::unserialize(CheckpointIn &cp)
 
     UNSERIALIZE_SCALAR(currState);
     UNSERIALIZE_SCALAR(prvEvalTick);
+    // Checkpoints taken before lastStateChangeTick existed: keep the
+    // previous behavior, which compared against prvEvalTick.
+    if (!optParamIn(cp, "lastStateChangeTick", lastStateChangeTick, false)) {
+        lastStateChangeTick = prvEvalTick;
+    }
 
     _currState = enums::PwrState(currState);
 }
@@ -113,8 +119,9 @@ PowerState::set(enums::PwrState p)
     // migrate state but decides to reverts back to the original state in the
     // same tick if other conditions are not met elsewhere.
     // Any state change related stats would have been recorded on previous call
-    // to this function.
-    if (prvEvalTick == curTick() && curTick() != 0) {
+    // to this function. Stats dumps and resets in this tick do not count
+    // here, as they are not state changes.
+    if (lastStateChangeTick == curTick() && curTick() != 0) {
         warn("PowerState: More than one power state change request "
              "encountered within the same simulation tick");
         _currState = p;
@@ -125,6 +132,7 @@ PowerState::set(enums::PwrState p)
     computeStats();
 
     _currState = p;
+    lastStateChangeTick = curTick();
 
     stats.numTransitions++;
 
@@ -280,6 +288,17 @@ PowerState::PowerStateStats::preDumpStats()
      * perturbing the distribution stats).
      */
     powerState.computeStats();
+}
+
+void
+PowerState::PowerStateStats::resetStats()
+{
+    statistics::Group::resetStats();
+
+    // The new stats window starts now. Without this, a reset that is not
+    // preceded by a dump would add the time since the last power state
+    // change or dump to the residency of the new window.
+    powerState.prvEvalTick = curTick();
 }
 
 } // namespace gem5
