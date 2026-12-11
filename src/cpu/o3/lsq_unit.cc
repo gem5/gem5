@@ -1225,6 +1225,14 @@ LSQUnit::writeback(const DynInstPtr &inst, PacketPtr pkt)
     iewStage->checkMisprediction(inst);
 }
 
+bool
+LSQUnit::isStoreCanWB(InstSeqNum seq_num)
+{
+    return !storeQueue.empty() && storeQueue.front().valid() &&
+           storeQueue.front().instruction()->seqNum == seq_num &&
+           storeQueue.front().canWB();
+}
+
 void
 LSQUnit::completeStore(typename StoreQueue::iterator store_idx)
 {
