@@ -135,6 +135,7 @@ class PMAChecker : public BasePMAChecker
 
     AddrRangeList uncacheable;
     AddrRangeMap<bool, 3> misaligned;
+    bool cacheableMisaligned;
 };
 
 } // namespace RiscvISA
