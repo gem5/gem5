@@ -87,6 +87,7 @@ class MemInterface(AbstractMemory):
 
     # the base clock period of the memory
     tCK = Param.Latency("Clock period")
+    command_rate = Param.Unsigned(1, "Clock cycles per C/A cycle (1N/2N)")
 
     # time to complete a burst transfer, typically the burst length
     # divided by two due to the DDR bus, but by making it a parameter
