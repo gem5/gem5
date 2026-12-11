@@ -790,9 +790,9 @@ class VlSegMicroInst : public VectorMicroInst
     const uint32_t numFields;
 
     VlSegMicroInst(const char *mnem, ExtMachInst _machInst, OpClass __opClass,
-                   uint32_t _microVl, uint32_t _microIdx,
-                   uint32_t _numMicroops, uint32_t _field, uint32_t _numFields,
-                   uint32_t _elen, uint32_t _vlen)
+                   uint32_t _microVl, uint32_t _microIdx, uint32_t _emul,
+                   uint32_t _field, uint32_t _numFields, uint32_t _elen,
+                   uint32_t _vlen)
         : VectorMicroInst(mnem, _machInst, __opClass, _microVl, _microIdx,
                           _elen, _vlen),
           trimVl(false),
@@ -850,14 +850,17 @@ class VsSegMicroInst : public VectorMicroInst
   protected:
     Request::Flags memAccessFlags;
     uint8_t regIdx;
+    const uint32_t elemOffset;
 
-    VsSegMicroInst(const char *mnem, ExtMachInst _machInst,
-                   OpClass __opClass, uint32_t _microVl,
-                   uint32_t _microIdx, uint32_t _numMicroops,
-                   uint32_t _field, uint32_t _numFields,
+    VsSegMicroInst(const char *mnem, ExtMachInst _machInst, OpClass __opClass,
+                   uint32_t _microVl, uint32_t _microIdx,
+                   uint32_t _numMicroops, uint32_t _field, uint32_t _numFields,
                    uint32_t _elen, uint32_t _vlen)
-        : VectorMicroInst(mnem, _machInst, __opClass, _microVl,
-                          _microIdx, _elen, _vlen)
+        : VectorMicroInst(mnem, _machInst, __opClass, _microVl, _microIdx,
+                          _elen, _vlen),
+          elemOffset(_microIdx * (_vlen / width_EEW(_machInst.width)) *
+                         _numFields +
+                     _field * _microVl)
     {
       this->flags[IsStore] = true;
     }
@@ -872,17 +875,17 @@ class VsSegIntrlvMicroInst : public VectorArithMicroInst
     RegId srcRegIdxArr[NumVecInternalRegs];
     RegId destRegIdxArr[1];
     uint32_t numSrcs;
-    uint32_t numMicroops;
+    uint32_t emul;
     uint32_t field;
     uint32_t sizeOfElement;
     uint32_t micro_vl;
 
   public:
     VsSegIntrlvMicroInst(ExtMachInst extMachInst, uint32_t _micro_vl,
-                            uint32_t _dstReg, uint32_t _numSrcs,
-                            uint32_t _microIdx, uint32_t _numMicroops,
-                            uint32_t _field, uint32_t _elen, uint32_t _vlen,
-                            uint32_t _sizeOfElement);
+                         uint32_t _dstReg, uint32_t _numSrcs,
+                         uint32_t _microIdx, uint32_t _emul, uint32_t _field,
+                         uint32_t _elen, uint32_t _vlen,
+                         uint32_t _sizeOfElement);
 
     Fault execute(ExecContext *, trace::InstRecord *) const override;
 
