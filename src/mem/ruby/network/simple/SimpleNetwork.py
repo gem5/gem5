@@ -1,4 +1,4 @@
-# Copyright (c) 2021 ARM Limited
+# Copyright (c) 2021, 2026 Arm Limited
 # All rights reserved.
 #
 # The license below extends only to copyright in the software and shall
@@ -58,16 +58,25 @@ class SimpleNetwork(RubyNetwork):
     endpoint_bandwidth = Param.Int(1000, "bandwidth adjustment factor")
     trace_routes = Param.Bool(False, "Generate trace with all used routes")
 
-    physical_vnets_channels = VectorParam.Int(
+    physical_vnets_int_channels = VectorParam.Int(
         [],
-        "Set to emulate multiple channels for each vnet."
-        "If not set, all vnets share the same physical channel.",
+        "Set to use multiple channels for each vnet."
+        "If not set, all vnets share the same physical channel."
+        "This applies only to links internal router-to-router links",
+    )
+
+    # Applies to ports connecting routers to devices and routers used to
+    # to multiplex access to the same port
+    physical_vnets_ext_channels = VectorParam.Int(
+        [],
+        "See physical_vnets_int_channels."
+        "This applies only to external links",
     )
 
     physical_vnets_bandwidth = VectorParam.Int(
         [],
-        "Assign a different link bandwidth factor for each vnet channels."
-        "Only valid when physical_vnets_channels is set. This overrides the"
+        "Assign a different link bandwidth factor for each vnet channel."
+        "Only valid when physical_vnets_*_channels is set. This overrides the"
         "bandwidth_factor parameter set for the  individual links.",
     )
 
@@ -75,8 +84,8 @@ class SimpleNetwork(RubyNetwork):
         # Setup internal buffers for links and routers
         for link in self.int_links:
             link.setup_buffers(self)
-        for router in self.routers:
-            router.setup_buffers(self)
+        for link in self.ext_links:
+            link.setup_buffers(self)
 
 
 class BaseRoutingUnit(SimObject):
@@ -117,52 +126,6 @@ class Switch(BasicRouter):
         BasicRouter.latency, "Routing latency to external links"
     )
 
-    # Internal port buffers used between the PerfectSwitch and
-    # Throttle objects. There is one buffer per virtual network
-    # and per output port.
-    # These are created by setup_buffers and the user should not
-    # set these manually.
-    port_buffers = VectorParam.MessageBuffer([], "Port buffers")
-
     routing_unit = Param.BaseRoutingUnit(
         WeightBased(adaptive_routing=False), "Routing strategy to be used"
     )
-
-    def setup_buffers(self, network):
-        def vnet_buffer_size(vnet):
-            """
-            Gets the size of the message buffers associated to a vnet
-            If physical_vnets_channels is set we just multiply the size of the
-            buffers as SimpleNetwork does not actually creates multiple phy
-            channels per vnet.
-            """
-            if len(network.physical_vnets_channels) == 0:
-                return network.buffer_size
-            else:
-                return (
-                    network.buffer_size * network.physical_vnets_channels[vnet]
-                )
-
-        if len(self.port_buffers) > 0:
-            fatal("User should not manually set routers' port_buffers")
-
-        router_buffers = []
-        # Add message buffers to routers at the end of each
-        # unidirectional internal link
-        for link in network.int_links:
-            if link.dst_node == self:
-                for i in range(int(network.number_of_virtual_networks)):
-                    router_buffers.append(
-                        SwitchPortBuffer(buffer_size=vnet_buffer_size(i))
-                    )
-
-        # Add message buffers to routers for each external link connection
-        for link in network.ext_links:
-            # Routers can only be int_nodes on ext_links
-            if link.int_node == self:
-                for i in range(int(network.number_of_virtual_networks)):
-                    router_buffers.append(
-                        SwitchPortBuffer(buffer_size=vnet_buffer_size(i))
-                    )
-
-        self.port_buffers = router_buffers

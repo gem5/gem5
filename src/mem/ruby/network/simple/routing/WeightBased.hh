@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021 ARM Limited
+ * Copyright (c) 2021, 2026 Arm Limited
  * All rights reserved.
  *
  * The license below extends only to copyright in the software and shall
@@ -59,22 +59,21 @@ class WeightBased : public BaseRoutingUnit
     WeightBased(const Params &p);
 
     void addOutPort(LinkID link_id,
-                    const std::vector<MessageBuffer*>& m_out_buffer,
-                    const NetDest& routing_table_entry,
-                    const PortDirection &direction,
+                    const std::vector<VNetBuffers> &m_out_buffer,
+                    const NetDest &routing_table_entry,
+                    const PortDirection &dst_inport,
+                    const PortDirection &src_outport,
                     int link_weight) override;
 
-    void route(const Message &msg,
-                int vnet,
-                bool deterministic,
-                std::vector<RouteInfo> &out_links) override;
+    void route(const PortDirection &inport, const Message &msg, int vnet,
+               bool deterministic, std::vector<RouteInfo> &out_links) override;
 
   private:
 
     struct LinkInfo {
         const LinkID m_link_id;
         const NetDest m_routing_entry;
-        const std::vector<MessageBuffer*> m_out_buffers;
+        const std::vector<VNetBuffers> m_out_buffers;
         int m_order;
         int m_weight;
     };

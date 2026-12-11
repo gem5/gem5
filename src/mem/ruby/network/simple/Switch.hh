@@ -75,6 +75,8 @@ namespace ruby
 class MessageBuffer;
 class NetDest;
 class SimpleNetwork;
+class SimpleExtLink;
+class SimpleIntLink;
 
 class Switch : public BasicRouter
 {
@@ -90,13 +92,30 @@ class Switch : public BasicRouter
     ~Switch() = default;
     void init();
 
-    void addInPort(const std::vector<MessageBuffer*>& in);
-    void addOutPort(std::string switch_name,
-                    const std::vector<MessageBuffer*>& out,
-                    const NetDest& routing_table_entry,
-                    Cycles link_latency, int link_weight, int bw_multiplier,
-                    bool is_external,
-                    PortDirection dst_inport = "");
+    typedef std::vector<MessageBuffer *> VNetBuffers;
+
+    void addIntInPort(SimpleIntLink *link, PortDirection dst_inport = "");
+    void addExtInPort(SimpleExtLink *link,
+                      const std::vector<MessageBuffer *> &ext_buffers,
+                      PortDirection dst_inport = "");
+    void addIntOutPort(SimpleIntLink *link, const NetDest &routing_table_entry,
+                       PortDirection dst_inport = "",
+                       PortDirection src_outport = "");
+    void addExtOutPort(SimpleExtLink *link,
+                       const std::vector<MessageBuffer *> &ext_buffers,
+                       const NetDest &routing_table_entry,
+                       PortDirection dst_inport = "",
+                       PortDirection src_outport = "");
+
+    void addOutPort(std::string link_name,
+                    const std::vector<MessageBuffer *> &flat_out_buffers,
+                    const std::vector<MessageBuffer *> &flat_port_buffers,
+                    const NetDest &routing_table_entry, Cycles link_latency,
+                    int link_weight, int link_bandwidth_multiplier,
+                    const std::vector<int> &physical_vnets_channels,
+                    const std::vector<int> &physical_vnets_bandwidth,
+                    bool shared_channel, bool is_external,
+                    PortDirection dst_inport, PortDirection src_outport);
 
     const statistics::Formula & getMsgCount(unsigned int type) const
     { return *(switchStats.m_msg_counts[type]); }
@@ -104,10 +123,6 @@ class Switch : public BasicRouter
     void print(std::ostream& out) const;
     void init_net_ptr(SimpleNetwork* net_ptr) { m_network_ptr = net_ptr; }
     SimpleNetwork* getNetPtr() const { return m_network_ptr; }
-
-    bool functionalRead(Packet *);
-    bool functionalRead(Packet *, WriteMask&);
-    uint32_t functionalWrite(Packet *);
 
     BaseRoutingUnit& getRoutingUnit() { return m_routing_unit; }
 
@@ -124,10 +139,6 @@ class Switch : public BasicRouter
     const Cycles m_ext_routing_latency;
 
     BaseRoutingUnit &m_routing_unit;
-
-    unsigned m_num_connected_buffers;
-    std::vector<MessageBuffer*> m_port_buffers;
-
 
   public:
     struct SwitchStats : public statistics::Group

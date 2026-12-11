@@ -158,11 +158,18 @@ class PrivateL1PrivateL2MeshCacheHierarchy(
             noc_params=self._noc_params,
         )
 
-        self.ruby_system.network.physical_vnets_channels = [
+        self.ruby_system.network.physical_vnets_int_channels = [
             self._noc_params.req_int_channels,
             self._noc_params.snp_int_channels,
             self._noc_params.rsp_int_channels,
             self._noc_params.dat_int_channels,
+        ]
+
+        self.ruby_system.network.physical_vnets_ext_channels = [
+            self._noc_params.req_ext_channels,
+            self._noc_params.snp_ext_channels,
+            self._noc_params.rsp_ext_channels,
+            self._noc_params.dat_ext_channels,
         ]
 
         self.ruby_system.network.physical_vnets_bandwidth = [

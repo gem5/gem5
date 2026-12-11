@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021 ARM Limited
+ * Copyright (c) 2021, 2026 Arm Limited
  * All rights reserved.
  *
  * The license below extends only to copyright in the software and shall
@@ -57,10 +57,10 @@ WeightBased::WeightBased(const Params &p)
 
 void
 WeightBased::addOutPort(LinkID link_id,
-                    const std::vector<MessageBuffer*>& m_out_buffer,
-                    const NetDest& routing_table_entry,
-                    const PortDirection &direction,
-                    int link_weight)
+                        const std::vector<VNetBuffers> &m_out_buffer,
+                        const NetDest &routing_table_entry,
+                        const PortDirection &dst_inport,
+                        const PortDirection &src_outport, int link_weight)
 {
     gem5_assert(link_id == m_links.size(), "WeightBased::addOutPort");
     m_links.emplace_back(new LinkInfo{link_id,
@@ -71,10 +71,8 @@ WeightBased::addOutPort(LinkID link_id,
 }
 
 void
-WeightBased::route(const Message &msg,
-                   int vnet,
-                   bool deterministic,
-                   std::vector<RouteInfo> &out_links)
+WeightBased::route(const PortDirection &inport, const Message &msg, int vnet,
+                   bool deterministic, std::vector<RouteInfo> &out_links)
 {
     // Makes sure ordering was reset adaptive option was set
     if (params().adaptive_routing) {
@@ -88,8 +86,10 @@ WeightBased::route(const Message &msg,
             for (auto &link : m_links) {
                 int out_queue_length = 0;
                 Tick current_time = m_parent_switch->clockEdge();
-                for (auto buffer : link->m_out_buffers) {
-                    out_queue_length += buffer->getSize(current_time);
+                for (auto &buffers : link->m_out_buffers) {
+                    for (auto buffer : buffers) {
+                        out_queue_length += buffer->getSize(current_time);
+                    }
                 }
                 // improve load distribution by randomizing order of links
                 // with the same queue length
