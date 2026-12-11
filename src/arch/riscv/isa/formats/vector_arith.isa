@@ -1317,6 +1317,12 @@ def format Vector1Vs1VdMaskFormat(code, category, *flags){{
     src2_reg_id = "vecRegClass[_machInst.vs2]"
     set_src_reg_idx = ""
     set_src_reg_idx += setSrcWrapper(src2_reg_id)
+    set_src_reg_idx += (
+        "if (_machInst.vl == 0 || "
+        "(!_machInst.vm && !_machInst.vtype8.vma)) {\n"
+        + setSrcWrapper(dest_reg_id)
+        + "}\n"
+    )
     set_dest_reg_idx = setDestWrapper(dest_reg_id)
     vm_decl_rd = vmDeclAndReadData()
     set_vm_idx = setSrcVm()
