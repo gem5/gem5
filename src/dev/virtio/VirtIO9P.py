@@ -74,3 +74,17 @@ class VirtIO9PSocket(VirtIO9PProxy):
 
     server = Param.String("127.0.0.1", "9P server address or host name")
     port = Param.String("564", "9P server port")
+
+
+class VirtIO9PUfs(VirtIO9PProxy):
+    type = "VirtIO9PUfs"
+    cxx_header = "dev/virtio/fs9pufs.hh"
+    cxx_class = "gem5::VirtIO9PUfs"
+
+    root = Param.String("Host directory to export through npfs/ufs")
+    confine = Param.Bool(
+        False,
+        "Make root the root directory of the server's worker threads, so "
+        "no path the guest sends can reach a host file outside it. This "
+        "needs the privilege to chroot; gem5 exits at startup without it.",
+    )
