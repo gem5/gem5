@@ -42,7 +42,7 @@
 #include "base/flags.hh"
 #include "base/types.hh"
 #include "dev/amdgpu/amdgpu_device.hh"
-#include "dev/dma_device.hh"
+#include "dev/dma_virt_device.hh"
 #include "params/AMDGPUInterruptHandler.hh"
 
 namespace gem5
@@ -64,11 +64,17 @@ enum soc15_ih_clientid
     SOC15_IH_CLIENTID_SDMA5 = 0x11,
     SOC15_IH_CLIENTID_SDMA6 = 0x13,
     SOC15_IH_CLIENTID_SDMA7 = 0x18,
-    SOC15_IH_CLIENTID_GRBM_CP = 0x14
+    SOC15_IH_CLIENTID_GRBM_CP = 0x14,
+};
+
+enum soc21_ih_clientid
+{
+    SOC21_IH_CLIENTID_GFX = 0x0a
 };
 
 enum ihSourceId
 {
+    GFX_11_0_0__SRCID__SDMA_TRAP = 49,
     CP_EOP = 181,
     TRAP_ID = 224
 };
@@ -129,7 +135,7 @@ typedef struct
     uint32_t IH_Doorbell;
 } AMDGPUIHRegs;
 
-class AMDGPUInterruptHandler : public DmaDevice
+class AMDGPUInterruptHandler : public DmaVirtDevice
 {
   public:
     class DmaEvent : public Event
@@ -202,6 +208,15 @@ class AMDGPUInterruptHandler : public DmaDevice
     void submitWritePointer();
     void intrPost();
 
+    void completeWptr(uint8_t *dataptr);
+    void completeSubmit(uint8_t *dataptr);
+
+    /**
+     * Methods for translation.
+     */
+    Addr getGARTAddr(Addr addr) const;
+    TranslationGenPtr translate(Addr vaddr, Addr size) override;
+
     /**
      * Methods for setting the values of interrupt handler MMIO registers.
      */
@@ -227,6 +242,9 @@ class AMDGPUInterruptHandler : public DmaDevice
     AMDGPUIHRegs regs;
     std::queue<AMDGPUInterruptCookie *> interruptQueue;
     AMDGPUInterruptHandler::DmaEvent *dmaEvent;
+
+    void writeMMIOGfx9(PacketPtr pkt, Addr mmio_offset);
+    void writeMMIOGfx12(PacketPtr pkt, Addr mmio_offset);
 };
 
 } // namespace gem5

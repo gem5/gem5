@@ -46,7 +46,8 @@ enum QueueType
     SDMAPage,
     ComputeAQL,
     InterruptHandler,
-    RLC
+    RLC,
+    Sdma
 };
 
 /*
