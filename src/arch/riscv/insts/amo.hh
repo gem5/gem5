@@ -118,6 +118,24 @@ class AtomicMemOpMicro : public RiscvMicroInst
 };
 
 /**
+ * A generic atomic op pair class.
+ * If a pair is x0, both of its halves are x0.
+ */
+class AtomicMemOpPairMicro : public AtomicMemOpMicro
+{
+  protected:
+    RegIndex rd2;
+    RegIndex rs3;
+
+    AtomicMemOpPairMicro(const char *mnem, ExtMachInst _machInst,
+                         OpClass __opClass)
+        : AtomicMemOpMicro(mnem, _machInst, __opClass),
+          rd2(_machInst.rd ? _machInst.rd + 1 : 0),
+          rs3(_machInst.rs2 ? _machInst.rs2 + 1 : 0)
+    {}
+};
+
+/**
  * A generic atomic op class
  */
 
