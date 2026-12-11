@@ -39,6 +39,15 @@ def declareVMemTemplate(class_name):
     template class {class_name}<uint64_t>;
     '''
 
+def getFaultResetCode():
+    return '''
+    // trimVl/faultIdx are kept on the StaticInst: clear the last run's
+    // result.  Do it before the access, as the timing CPU can call
+    // handleMemFault() from inside initiateMemRead().
+    trimVl = false;
+    faultIdx = microVl;
+    '''
+
 def getFaultCode():
     return '''
     // Fault-only-first handling is shared with the asynchronous (timing)
@@ -100,6 +109,7 @@ def VMemBase(name, Name, ea_code, memacc_code, mem_flags,
          'set_vlenb': setVlenb(),
          'declare_vmem_template': declareVMemTemplate(Name + 'Micro'),
          'fault_code': getFaultCode() if fault_only_first else '',
+         'fault_reset_code': getFaultResetCode() if fault_only_first else '',
          'tail_mask_policy_code': getTailMaskPolicyCode()},
         inst_flags)
 
