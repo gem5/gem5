@@ -887,6 +887,7 @@ BaseCache::cmpAndSwap(CacheBlk *blk, PacketPtr pkt)
 
     if (overwrite_mem) {
         std::memcpy(blk_data, &overwrite_val, pkt->getSize());
+        blk->clearLoadLocks(pkt->req);
         blk->setCoherenceBits(CacheBlk::DirtyBit);
 
         if (ppDataUpdate->hasListeners()) {
@@ -1187,6 +1188,7 @@ BaseCache::satisfyRequest(PacketPtr pkt, CacheBlk *blk, bool, bool)
 
             // execute AMO operation
             (*(pkt->getAtomicOp()))(blk_data);
+            blk->clearLoadLocks(pkt->req);
 
             // Inform of this block's data contents update
             if (ppDataUpdate->hasListeners()) {
