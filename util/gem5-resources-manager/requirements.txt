@@ -25,4 +25,4 @@ requests==2.33.0
 sentinels==1.0.0
 urllib3==2.8.0
 Werkzeug==3.1.6
-zipp==3.19.1
+zipp==4.1.2
