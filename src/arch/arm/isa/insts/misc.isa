@@ -1,6 +1,7 @@
 // -*- mode:c++ -*-
 
 // Copyright (c) 2010-2013,2017-2021,2023,2026 Arm Limited
+// Copyright 2026 Google LLC
 // All rights reserved
 //
 // The license below extends only to copyright in the software and shall
@@ -786,12 +787,16 @@ let {{
     decoder_output += BasicConstructor64.subst(wfe64Iop)
     exec_output += BasicExecute.subst(wfe64Iop)
 
-    wfetCode = wfeCode % {
+    wfetCode = '''
+    if (!HaveExt(xc->tcBase(), ArmExtension::FEAT_WFxT)) {
+        return std::make_shared<UndefinedInstruction>(machInst, true);
+    }
+    ''' + wfeCode % {
         "type" : "Type::Wfet",
         "no_sleep_cond" : '''
             tc->getCpuPtr()->getInterruptController(
                 tc->threadId())->checkInterrupts() ||
-            (localTimeout(xc->tcBase(), LocalTime) >= localTimeout(xc->tcBase(), XOp1))
+            localTimeoutExpired(xc->tcBase(), XOp1)
         ''',
         "sleep" : """
             tc->quiesceTick(
@@ -861,11 +866,15 @@ let {{
     decoder_output += BasicConstructor64.subst(wfi64Iop)
     exec_output += BasicExecute.subst(wfi64Iop)
 
-    wfitCode = wfiCode % {
+    wfitCode = '''
+    if (!HaveExt(xc->tcBase(), ArmExtension::FEAT_WFxT)) {
+        return std::make_shared<UndefinedInstruction>(machInst, true);
+    }
+    ''' + wfiCode % {
         "type" : "Type::Wfit",
         "no_sleep_cond" : '''
             ic->checkWfiWake(hcr, cpsr, scr) ||
-            (localTimeout(xc->tcBase(), LocalTime) >= localTimeout(xc->tcBase(), XOp1))
+            localTimeoutExpired(xc->tcBase(), XOp1)
         ''',
         "sleep" : '''
             tc->quiesceTick(

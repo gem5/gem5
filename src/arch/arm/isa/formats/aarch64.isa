@@ -207,11 +207,12 @@ namespace Aarch64
     StaticInstPtr
     decodeSysInstsWithRegArg(ExtMachInst machInst)
     {
+        uint8_t op1 = bits(machInst, 18, 16);
         uint8_t crm = bits(machInst, 11, 8);
         uint8_t op2 = bits(machInst, 7, 5);
         uint8_t rt = bits(machInst, 4, 0);
 
-        if (crm != 0) {
+        if (op1 != 0b011 || crm != 0) {
             return new Unknown64(machInst);
         }
 
