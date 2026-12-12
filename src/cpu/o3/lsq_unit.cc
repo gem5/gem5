@@ -1,6 +1,7 @@
 /*
  * Copyright (c) 2010-2014, 2017-2021, 2025 Arm Limited
  * Copyright (c) 2013 Advanced Micro Devices, Inc.
+ * Copyright 2026 Google LLC
  * All rights reserved
  *
  * The license below extends only to copyright in the software and shall
@@ -1693,6 +1694,9 @@ LSQUnit::read(LSQRequest *request, ssize_t load_idx)
     }
 
     // Check the SQ for any previous stores that might lead to forwarding
+    assert(load_inst->effAddrValid());
+    const Addr req_s = load_inst->effAddr;
+    const Addr req_e = req_s + request->mainReq()->getSize();
     auto store_it = load_inst->sqIt;
     assert (store_it >= storeWBIt);
     // End once we've reached the top of the LSQ
@@ -1713,8 +1717,6 @@ LSQUnit::read(LSQRequest *request, ssize_t load_idx)
 
             // Check if the store data is within the lower and upper bounds of
             // addresses that the request needs.
-            auto req_s = request->mainReq()->getVaddr();
-            auto req_e = req_s + request->mainReq()->getSize();
             auto st_s = store_it->instruction()->effAddr;
             auto st_e = st_s + store_size;
 
@@ -1785,10 +1787,6 @@ LSQUnit::read(LSQRequest *request, ssize_t load_idx)
             }
 
             if (coverage == AddrRangeCoverage::FullAddrRangeCoverage) {
-                // Get shift amount for offset into the store's data.
-                int shift_amt = request->mainReq()->getVaddr() -
-                    store_it->instruction()->effAddr;
-
                 // Allocate memory if this is the first time a load is issued.
                 if (!load_inst->memData) {
                     load_inst->memData =
@@ -1801,6 +1799,8 @@ LSQUnit::read(LSQRequest *request, ssize_t load_idx)
                     memset(load_inst->memData, 0,
                            request->mainReq()->getSize());
                 } else {
+                    // Get shift amount for offset into the store's data.
+                    int shift_amt = req_s - st_s;
                     memcpy(load_inst->memData, store_it->data() + shift_amt,
                            request->mainReq()->getSize());
                 }
@@ -1865,8 +1865,8 @@ LSQUnit::read(LSQRequest *request, ssize_t load_idx)
                 ++stats.forwLoads;
 
                 return NoFault;
-            } else if (
-                    coverage == AddrRangeCoverage::PartialAddrRangeCoverage) {
+            } else if (coverage ==
+                       AddrRangeCoverage::PartialAddrRangeCoverage) {
                 // If it's already been written back, then don't worry about
                 // stalling on it.
                 if (store_it->completed()) {

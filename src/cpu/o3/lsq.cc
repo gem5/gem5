@@ -1,6 +1,7 @@
 /*
  * Copyright (c) 2011-2012, 2014, 2017-2019, 2021 ARM Limited
  * Copyright (c) 2013 Advanced Micro Devices, Inc.
+ * Copyright 2026 Google LLC
  * All rights reserved
  *
  * The license below extends only to copyright in the software and shall
@@ -1004,7 +1005,9 @@ LSQ::pushRequest(const DynInstPtr &inst, LSQRequest *request, bool isLoad,
                 inst->effSize =
                     nc_request->spanEnd() - nc_request->spanStart();
             } else {
-                inst->effAddr = request->getVaddr();
+                inst->effAddr = cpu->mmu->getValidAddr(
+                    request->mainReq()->getVaddr(), inst->thread->getTC(),
+                    isLoad ? BaseMMU::Read : BaseMMU::Write);
                 inst->effSize = size;
             }
             inst->effAddrValid(true);

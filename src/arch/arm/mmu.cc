@@ -370,14 +370,21 @@ Addr
 MMU::getValidAddr(Addr vaddr, ThreadContext *tc, Mode mode)
 {
     auto& state = updateMiscReg(tc, NormalTran, false);
-    Addr purified_vaddr = 0;
-    if (state.aarch64) {
-        purified_vaddr = purifyTaggedAddr(vaddr, tc, state.exceptionLevel,
-            static_cast<TCR>(state.ttbcr), mode==Execute, state);
-    } else {
-        purified_vaddr = vaddr;
+    if (!state.aarch64) {
+        return vaddr;
     }
-    return purified_vaddr;
+    // Fast path: in an AArch64 Stage-1 regime, computeAddrTop returns 55 or
+    // 63, so canonical addresses with bits [63:55] all zero (or all ones at
+    // EL0/EL1) are unchanged by maskTaggedAddr and skip the Memoizer lookup
+    // in purifyTaggedAddr.
+    const Addr top9 = vaddr >> 55;
+    if (!state.isStage2 &&
+        (top9 == 0 || (state.exceptionLevel <= EL1 && top9 == 0x1ff))) {
+        return vaddr;
+    }
+    return purifyTaggedAddr(vaddr, tc, state.exceptionLevel,
+                            static_cast<TCR>(state.ttbcr), mode == Execute,
+                            state);
 }
 
 Fault
