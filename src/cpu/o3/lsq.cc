@@ -1008,7 +1008,7 @@ LSQ::pushRequest(const DynInstPtr &inst, LSQRequest *request, bool isLoad,
                 inst->effAddr = cpu->mmu->getValidAddr(
                     request->mainReq()->getVaddr(), inst->thread->getTC(),
                     isLoad ? BaseMMU::Read : BaseMMU::Write);
-                inst->effSize = size;
+                inst->effSize = request->mainReq()->getSize();
             }
             inst->effAddrValid(true);
 
