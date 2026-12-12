@@ -60,6 +60,7 @@
 #include "cpu/o3/dyn_inst_ptr.hh"
 #include "cpu/o3/limits.hh"
 #include "cpu/o3/lsq.hh"
+#include "cpu/utils.hh"
 #include "debug/HtmCpu.hh"
 #include "debug/LSQOccupancy.hh"
 #include "debug/LSQUnit.hh"
@@ -1141,6 +1142,15 @@ LSQUnit::writebackStores()
         }
 
         storeWBIt->committed() = true;
+
+        if (request->mainReq()->isAtomic() &&
+            !request->mainReq()->getFlags().isSet(Request::NO_ACCESS) &&
+            transferNeedsBurst(request->mainReq()->getPaddr(),
+                               request->mainReq()->getSize(),
+                               cacheLineSize())) {
+            panic("AMO requests should not access across a cache line "
+                  "boundary\n");
+        }
 
         assert(!inst->memData);
         inst->memData = new uint8_t[request->_size];

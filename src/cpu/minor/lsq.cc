@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2013-2014,2017-2018,2020-2021 Arm Limited
+ * Copyright 2026 Google LLC
  * All rights reserved
  *
  * The license below extends only to copyright in the software and shall
@@ -1154,6 +1155,13 @@ LSQ::tryToSendToTransfers(LSQRequestPtr request)
             return;
         }
 
+        if (is_atomic &&
+            !request->request->getFlags().isSet(Request::NO_ACCESS) &&
+            transferNeedsBurst(request->request->getPaddr(),
+                               request->request->getSize(), lineWidth)) {
+            panic("Do not expect cross-cache-line atomic memory request\n");
+        }
+
         /* Remember if this is an access which can't be idly
          *  discarded by an interrupt */
         if (!bufferable && !request->issuedToMemory) {
@@ -1593,17 +1601,6 @@ LSQ::pushRequest(MinorDynInstPtr inst, bool isLoad, uint8_t *data,
 
     bool needs_burst = transferNeedsBurst(addr, size, lineWidth);
 
-    if (needs_burst && inst->staticInst->isAtomic()) {
-        // AMO requests that access across a cache line boundary are not
-        // allowed since the cache does not guarantee AMO ops to be executed
-        // atomically in two cache lines
-        // For ISAs such as x86 that requires AMO operations to work on
-        // accesses that cross cache-line boundaries, the cache needs to be
-        // modified to support locking both cache lines to guarantee the
-        // atomicity.
-        panic("Do not expect cross-cache-line atomic memory request\n");
-    }
-
     LSQRequestPtr request;
 
     /* Copy given data into the request.  The request will pass this to the
@@ -1628,7 +1625,7 @@ LSQ::pushRequest(MinorDynInstPtr inst, bool isLoad, uint8_t *data,
         }
     }
 
-    if (needs_burst) {
+    if (needs_burst && !inst->staticInst->isAtomic()) {
         request = new SplitDataRequest(
             *this, inst, isLoad, request_data, res);
     } else {
