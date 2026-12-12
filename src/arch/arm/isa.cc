@@ -727,6 +727,11 @@ ISA::readMiscReg(RegIndex idx)
       case MISCREG_CNTFRQ ... MISCREG_CNTVOFF:
       case MISCREG_CNTFRQ_EL0 ... MISCREG_CNTVOFF_EL2:
           if (FullSystem) {
+              if ((!system || !system->getGenericTimer()) &&
+                  (idx == MISCREG_CNTKCTL || idx == MISCREG_CNTKCTL_EL1 ||
+                   idx == MISCREG_CNTHCTL || idx == MISCREG_CNTHCTL_EL2)) {
+                  return readMiscRegNoEffect(idx) & 0x00000000ffffffffULL;
+              }
               return getGenericTimer().readMiscReg(idx);
           } else {
               // Intercept specific timer reads for SE mode
@@ -1394,6 +1399,11 @@ ISA::setMiscReg(RegIndex idx, RegVal val)
           // Generic Timer registers
           case MISCREG_CNTFRQ ... MISCREG_CNTVOFF:
           case MISCREG_CNTFRQ_EL0 ... MISCREG_CNTVOFF_EL2:
+              if (FullSystem && (!system || !system->getGenericTimer()) &&
+                  (idx == MISCREG_CNTKCTL || idx == MISCREG_CNTKCTL_EL1 ||
+                   idx == MISCREG_CNTHCTL || idx == MISCREG_CNTHCTL_EL2)) {
+                  break;
+              }
             getGenericTimer().setMiscReg(idx, newVal);
             break;
           case MISCREG_ICC_AP0R0 ... MISCREG_ICH_LRC15:
