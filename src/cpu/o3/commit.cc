@@ -1168,7 +1168,9 @@ Commit::commitHead(const DynInstPtr &head_inst, unsigned inst_num)
     // hardware transactional memory
     // if a fault occurred within a HTM transaction
     // ensure that the transaction aborts
-    if (inst_fault != NoFault && head_inst->inHtmTransactionalState()) {
+    if (inst_fault != NoFault && head_inst->inHtmTransactionalState() &&
+        !(head_inst->isHtmStart() &&
+          head_inst->getHtmTransactionalDepth() == 1)) {
         // There exists a generic HTM fault common to all ISAs
         if (!std::dynamic_pointer_cast<GenericHtmFailureFault>(inst_fault)) {
             DPRINTF(HtmCpu, "%s - fault (%s) encountered within transaction"
