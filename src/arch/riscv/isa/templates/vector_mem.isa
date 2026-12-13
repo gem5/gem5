@@ -937,21 +937,38 @@ template<typename ElemType>
     int32_t remaining_vl = this->vl;
     int32_t micro_vl = std::min(remaining_vl, micro_vlmax);
     StaticInstPtr microop;
+    const uint32_t vs2_vlmax = vlenb / vs2_eewb;
+    const uint32_t num_cpyvs_microops = ceil((float) this->vl / vs2_vlmax);
+    const uint32_t vd_vlmax = vlenb / vd_eewb;
+    const uint32_t num_pinvd_microops = ceil((float) this->vl / vd_vlmax);
+    const uint32_t num_vregs = RiscvISA::NumVecStandardRegs;
+    const uint32_t num_tmp_vregs = RiscvISA::NumVecInternalRegs;
+
+    if (num_cpyvs_microops > num_tmp_vregs ||
+        machInst.vs2 + num_cpyvs_microops > num_vregs ||
+        machInst.vd + num_pinvd_microops > num_vregs ||
+        (!machInst.vm && machInst.vd == 0)) {
+        microop = new VectorNopMicroInst(
+            _machInst,
+            std::make_shared<IllegalInstFault>(
+                "Illegal indexed load vector register group", machInst));
+        this->microops.push_back(microop);
+        this->microops.front()->setFlag(IsFirstMicroop);
+        this->microops.back()->setFlag(IsLastMicroop);
+        this->setDelayedCommitExceptLast();
+        this->flags[IsVector] = true;
+        return;
+    }
 
     if (micro_vl == 0) {
         microop = new VectorNopMicroInst(_machInst);
         this->microops.push_back(microop);
     }
 
-    const uint32_t vs2_vlmax = vlenb / vs2_eewb;
-    const uint8_t num_cpyvs_microops = ceil((float) this->vl/vs2_vlmax);
     for (uint32_t i = 0; i < num_cpyvs_microops; i++) {
         microop = new VCpyVsMicroInst(machInst, i, machInst.vs2, elen, vlen);
         this->microops.push_back(microop);
     }
-
-    const uint32_t vd_vlmax = vlenb / vd_eewb;
-    const uint8_t num_pinvd_microops = ceil((float) this->vl/vd_vlmax);
     for (uint32_t i = 0; i < num_pinvd_microops; i++) {
         uint32_t vdNumElems = (vl >= vd_vlmax*(i+1)) ? vd_vlmax:vl-vd_vlmax*i;
 
