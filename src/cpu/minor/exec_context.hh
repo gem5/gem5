@@ -208,6 +208,18 @@ class ExecContext : public gem5::ExecContext
         thread.getReg(si->srcRegIdx(idx), val);
     }
 
+    void
+    setMemFaultResult(uint64_t val) override
+    {
+        inst->memFaultResult = val;
+    }
+
+    uint64_t
+    getMemFaultResult() const override
+    {
+        return inst->memFaultResult;
+    }
+
     void *
     getWritableRegOperand(const StaticInst *si, int idx) override
     {

@@ -475,8 +475,12 @@ Execute::executeMemRefInst(MinorDynInstPtr inst, BranchData &branch,
                 // Translation faults are dealt with in handleMemResponse()
                 init_fault = NoFault;
             } else {
-                // If we have a translation fault then it got suppressed  by
-                // initateAcc()
+                // If we have a translation fault then it got suppressed by
+                // initiateAcc(). Mark memAccPredicate false so
+                // handleMemResponse() still runs completeAcc(nullptr).
+                if (inst->translationFault != NoFault) {
+                    context.setMemAccPredicate(false);
+                }
                 inst->translationFault = NoFault;
             }
         }

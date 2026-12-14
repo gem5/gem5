@@ -338,7 +338,8 @@ class StaticInst : public RefCounted, public StaticInstFlags
      *         instruction suppressed it.
      */
     virtual Fault
-    handleMemFault(const Fault &fault, Addr vaddr) const
+    handleMemFault(const Fault &fault, Addr vaddr, size_t req_size,
+                   ExecContext *xc) const
     {
         return fault;
     }

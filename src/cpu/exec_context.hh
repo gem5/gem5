@@ -206,6 +206,20 @@ class ExecContext
     virtual bool readMemAccPredicate() const = 0;
     virtual void setMemAccPredicate(bool val) = 0;
 
+    /**
+     * Per-dynamic-instruction payload written by StaticInst::handleMemFault()
+     * (e.g. RISC-V fault-only-first load trim state) and consumed by the same
+     * dynamic instruction's execute() / completeAcc().
+     */
+    virtual void
+    setMemFaultResult(uint64_t val)
+    {}
+    virtual uint64_t
+    getMemFaultResult() const
+    {
+        return 0;
+    }
+
     // hardware transactional memory
     virtual uint64_t newHtmTransactionUid() const = 0;
     virtual uint64_t getHtmTransactionUid() const = 0;

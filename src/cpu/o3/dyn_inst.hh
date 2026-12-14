@@ -941,6 +941,19 @@ class DynInst : public ExecContext, public RefCounted
         instFlags[MemAccPredicate] = val;
     }
 
+    uint64_t memFaultResult = 0;
+
+    void
+    setMemFaultResult(uint64_t val) override
+    {
+        memFaultResult = val;
+    }
+    uint64_t
+    getMemFaultResult() const override
+    {
+        return memFaultResult;
+    }
+
     /** Sets the thread id. */
     void setTid(ThreadID tid) { threadNumber = tid; }
 

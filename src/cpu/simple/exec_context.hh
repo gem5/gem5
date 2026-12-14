@@ -294,6 +294,19 @@ class SimpleExecContext : public ExecContext
         thread->pcState(val);
     }
 
+    uint64_t memFaultResult = 0;
+
+    void
+    setMemFaultResult(uint64_t val) override
+    {
+        memFaultResult = val;
+    }
+    uint64_t
+    getMemFaultResult() const override
+    {
+        return memFaultResult;
+    }
+
     Fault
     readMem(Addr addr, uint8_t *data, unsigned int size,
             Request::Flags flags,

@@ -696,8 +696,9 @@ TimingSimpleCPU::finishTranslation(WholeTranslationState *state)
         // StaticInst::handleMemFault().
         Fault fault = state->getFault();
         if (fault != NoFault && curStaticInst) {
-            fault = curStaticInst->handleMemFault(fault,
-                                                  state->mainReq->getVaddr());
+            fault = curStaticInst->handleMemFault(
+                fault, state->mainReq->getVaddr(), state->mainReq->getSize(),
+                threadInfo[curThread]);
         }
 
         // The instruction suppressed the fault (fault-only-first).  If the
@@ -715,15 +716,23 @@ TimingSimpleCPU::finishTranslation(WholeTranslationState *state)
             return;
         }
 
-        // The fault was suppressed but the whole access faulted, so unlike
-        // the split case above it never reaches completeDataAccess().  The
-        // instruction still commits, so count it here to keep simOps in step
-        // with AtomicSimpleCPU.  This must run before translationFault():
+        // The fault was suppressed and the whole access faulted, so unlike
+        // the split case above it never reaches completeDataAccess().  Run
+        // completeAcc() with memAccPredicate=false so any non-memory
+        // destination registers (e.g. fault-only-first trim status) are
+        // written, and count the instruction to keep simOps in step with
+        // AtomicSimpleCPU.  This must run before translationFault():
         // advanceInst() may execute the next micro-op synchronously and
         // change curStaticInst, and isPrefetch() reads mainReq, which
         // deleteReqs() is about to free.  Prefetches keep their existing
         // behaviour and are not counted.
         if (fault == NoFault && !state->isPrefetch()) {
+            if (state->getFault() != NoFault && curStaticInst &&
+                state->mode == BaseMMU::Read) {
+                threadInfo[curThread]->setMemAccPredicate(false);
+                curStaticInst->completeAcc(nullptr, threadInfo[curThread],
+                                           traceData);
+            }
             countInst();
         }
 
