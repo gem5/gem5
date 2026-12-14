@@ -27,15 +27,18 @@
 
 def upgrader(cpt):
     """
-    Update RISC-V PLIC checkpoints to the input-queue and per-source
-    claim model.
+    Update RISC-V PLIC checkpoints to the input-queue, per-source claim
+    and level-sensitive gateway model.
 
     The PLIC used to delay its output by output_latency and track one
     claimed interrupt per context (lastID). It now delays interrupt
-    source inputs and tracks claimed interrupts per source in a bitmask
-    (claimedInt).
+    source inputs, tracks claimed interrupts per source in a bitmask
+    (claimedInt), and tracks the level of each source (srcLevel).
 
     - Convert each non-zero lastID entry to a bit in claimedInt.
+    - Set srcLevel from the pending bits: the old model cleared a
+      pending bit when its source was cleared, so a set pending bit
+      means the source is still asserted.
     - Drop the queued outputs (n_outputs and output_*). The PLIC
       recomputes its output from the restored state on unserialize.
     - Start with an empty input queue (n_inputs = 0).
@@ -57,6 +60,9 @@ def upgrader(cpt):
                 claimed[src_id >> 5] |= 1 << (src_id & 0x1F)
         cpt.set(sec, "claimedInt", " ".join(str(x) for x in claimed))
         cpt.remove_option(sec, "lastID")
+
+        level = [int(cpt.get(sec, f"pending{i}")) for i in range(n_src32)]
+        cpt.set(sec, "srcLevel", " ".join(str(x) for x in level))
 
         for i in range(int(cpt.get(sec, "n_outputs"))):
             for key in ("output_tick", "output_id", "output_pri"):

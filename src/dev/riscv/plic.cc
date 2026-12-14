@@ -95,6 +95,27 @@ Plic::post(int src_id)
 void
 Plic::postImpl(int src_id)
 {
+    int src_index = src_id >> 5;
+    int src_offset = src_id & 0x1F;
+
+    srcLevel[src_index] |= (1U << src_offset);
+
+    // The gateway does not forward a new request until the in-flight
+    // request from the same source is completed. The request is
+    // forwarded on completion if the source is still asserted.
+    if (bits(claimedInt[src_index], src_offset)) {
+        DPRINTF(Plic, "Int post request held (claimed) - source: %#x\n",
+                src_id);
+        return;
+    }
+
+    DPRINTF(Plic, "Int post request - source: %#x\n", src_id);
+    setPendingInt(src_id);
+}
+
+void
+Plic::setPendingInt(int src_id)
+{
     // Update pending bit
     int src_index = src_id >> 5;
     int src_offset = src_id & 0x1F;
@@ -112,7 +133,7 @@ Plic::postImpl(int src_id)
         effPriority[i][src_id] =
             (enabled && !claimed) ? pendingPriority[src_id] : 0;
     }
-    DPRINTF(Plic, "Int post request - source: %#x, current priority: %#x\n",
+    DPRINTF(Plic, "Int pending set - source: %#x, current priority: %#x\n",
             src_id, pendingPriority[src_id]);
 }
 
@@ -139,10 +160,16 @@ Plic::clear(int src_id)
 void
 Plic::clearImpl(int src_id)
 {
+    int src_index = src_id >> 5;
+    int src_offset = src_id & 0x1F;
+
     // Per the PLIC spec, the gateway cannot retract a request already
     // forwarded to the PLIC core, so a source deasserting its interrupt
-    // leaves the pending bit and any in-flight claim unchanged. The
-    // pending bit is only cleared by a claim.
+    // only updates the source level. The pending bit and any in-flight
+    // claim are unchanged, and the pending bit is only cleared by a
+    // claim.
+    srcLevel[src_index] &= ~(1U << src_offset);
+
     DPRINTF(Plic, "Int clear request - source: %#x\n", src_id);
 }
 
@@ -162,8 +189,7 @@ Plic::clearPendingInt(int src_id)
     for (int i = 0; i < contextConfigs.size(); i++) {
         effPriority[i][src_id] = 0;
     }
-    DPRINTF(Plic, "Int pending cleared - source: %#x, current priority: %#x\n",
-            src_id, pendingPriority[src_id]);
+    DPRINTF(Plic, "Int pending cleared - source: %#x\n", src_id);
 }
 
 Tick
@@ -222,6 +248,7 @@ Plic::init()
         effPriority.push_back(context_priority);
     }
     claimedInt.resize(nSrc32, 0);
+    srcLevel.resize(nSrc32, 0);
 
     // Setup outputs
     output = PlicOutput{
@@ -448,6 +475,12 @@ Plic::writeClaim(Register32& reg, const uint32_t& data, const int context_id)
     claimed_bits[src_offset] = 0;
     claimed = (uint32_t)claimed_bits.to_ulong();
 
+    // Level-sensitive gateway: forward a new request if the source is
+    // still asserted when the completion arrives.
+    if (bits(srcLevel[src_index], src_offset)) {
+        setPendingInt(data);
+    }
+
     for (int i = 0; i < contextConfigs.size(); i++) {
         bool enabled = bits(registers.enable[i][src_index].get(), src_offset);
         bool is_claimed = bits(claimedInt[src_index], src_offset);
@@ -609,6 +642,7 @@ Plic::serialize(CheckpointOut &cp) const
             std::to_string(i), effPriority[i]);
     }
     SERIALIZE_CONTAINER(claimedInt);
+    SERIALIZE_CONTAINER(srcLevel);
 }
 
 void
@@ -658,6 +692,7 @@ Plic::unserialize(CheckpointIn &cp)
             std::to_string(i), effPriority[i]);
     }
     UNSERIALIZE_CONTAINER(claimedInt);
+    UNSERIALIZE_CONTAINER(srcLevel);
     // Recompute the output from the restored state, as checkpoints
     // upgraded from the old output-queue model drop queued outputs.
     updateOutput();
