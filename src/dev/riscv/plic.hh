@@ -145,6 +145,7 @@ class Plic : public PlicBase
      * SimObject functions
      */
     void init() override;
+    void startup() override;
     void serialize(CheckpointOut &cp) const override;
     void unserialize(CheckpointIn &cp) override;
 
