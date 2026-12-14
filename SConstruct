@@ -115,6 +115,8 @@ AddOption('--no-compress-debug', action='store_true',
           help="Don't compress debug info in build files")
 AddOption('--with-lto', action='store_true',
           help='Enable Link-Time Optimization')
+AddOption('--with-pch', action='store_true',
+          help='Precompile common headers for SimObject Python bindings')
 AddOption('--with-libcxx', action='store_true',
           help='Use libc++ as the C++ standard library (requires Clang)')
 AddOption('--verbose', action='store_true',
@@ -457,6 +459,8 @@ main['TCMALLOC_CCFLAGS'] = []
 CC_version = readCommand([main['CC'], '--version'], exception=False)
 CXX_version = readCommand([main['CXX'], '--version'], exception=False)
 
+# A precompiled header can be specific to a particular compiler build.
+main['CXX_VERSION_STRING'] = CXX_version
 main['CC_CLANG'] = CC_version and CC_version.find('clang') >= 0
 main['GCC'] = CXX_version and CXX_version.find('g++') >= 0 and \
               CXX_version.find('clang') < 0

@@ -75,8 +75,20 @@ def GdbXml(xml_id, symbol, tags=None):
     cc, hh = env.Blob(symbol, xml_id)
     Source(cc, tags=tags)
 
+binding_envs = {}
+binding_dir = Dir('python/_m5')
+
 class Source(SourceFile):
-    pass
+    def static(self, env):
+        # Only the generated SimObject bindings have this common prefix.
+        if (env['OBJSUFFIX'] in binding_envs and
+                self.tnode.dir == binding_dir and
+                self.tnode.name.startswith('param_')):
+            bindings, pch = binding_envs[env['OBJSUFFIX']]
+            obj = super().static(bindings)
+            env.Depends(obj, pch)
+            return obj
+        return super().static(env)
 
 class SourceLib(SourceItem):
     def __init__(self, *args, **kwargs):
@@ -798,9 +810,42 @@ SharedLib(lib_name, lib_filter)
 Gem5('gem5', with_any_tags('gem5 lib', 'main'))
 
 
+# The PCH must use the same flags as the objects that consume it.
+def precompile_bindings(env):
+    header = File('python/sim_object_bindings.hh')
+    name = env.subst('gem5.build/sim_object_bindings.${ENV_LABEL}.hh')
+    suffix = '.gch' if env['GCC'] else '.pch'
+    bindings = env.Clone()
+    if env['GCC']:
+        # GCC can lose pybind11's diagnostic pragmas when loading a PCH.
+        # Keep warnings from these external headers out of gem5 code.
+        bindings.Append(CXXFLAGS=['-isystem', Dir('#ext/pybind11/include')])
+    pch_env = bindings.Clone()
+    pch_env.Append(CXXFLAGS=['-x', 'c++-header'])
+    if env['CLANG']:
+        # SCons tracks the header contents, not their timestamps.
+        pch_env.Append(CXXFLAGS=['-Xclang', '-fno-pch-timestamp'])
+    pch = pch_env.Command(
+        name + suffix, header, MakeAction('$CXXCOM', Transform('PCH')),
+        source_scanner=SCons.Scanner.C.CScanner())[0]
+    # Compiler versions and absolute paths are embedded in the PCH.
+    env.Depends(pch, Value((env['CXX_VERSION_STRING'], Dir('#').abspath)))
+    env.NoCache(pch)
+
+    if env['GCC']:
+        # GCC looks for <header>.gch before reading <header>.
+        include = os.path.splitext(pch.abspath)[0]
+        bindings.Append(CXXFLAGS=['-include', include, '-Winvalid-pch'])
+    else:
+        bindings.Append(CXXFLAGS=['-include-pch', pch])
+    return bindings, pch
+
+
 # Function to create a new build environment as clone of current
 # environment 'env' with modified object suffix and optional stripped
 # binary.
 for env in (envs[e] for e in needed_envs):
+    if env['USE_PYTHON'] and GetOption('with_pch'):
+        binding_envs[env['OBJSUFFIX']] = precompile_bindings(env)
     for cls in TopLevelMeta.all:
         cls.declare_all(env)
