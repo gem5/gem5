@@ -53,8 +53,7 @@ RUN wget https://github.com/sstsimulator/sst-core/releases/download/v${SST_VERSI
 RUN wget https://github.com/sstsimulator/sst-elements/releases/download/v${SST_VERSION}_Final/sstelements-${SST_VERSION}.tar.gz && \
     python3 -m tarfile -e sstelements-${SST_VERSION}.tar.gz && \
     cd sst-elements-library-${SST_VERSION} && \
-    ./configure --prefix=$SST_CORE_HOME --with-python=/usr/bin/python3-config \
-                --with-sst-core=$SST_CORE_HOME && \
+    ./configure --prefix=$SST_CORE_HOME --with-sst-core=$SST_CORE_HOME && \
     make all -j $(nproc) && \
     make install && \
     cd $SST_CORE_HOME && \

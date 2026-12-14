@@ -43,8 +43,7 @@ tar xzf sstelements-16.1.0.tar.gz
 
 ```sh
 cd sst-elements-library-16.1.0
-./configure --prefix=$SST_CORE_HOME --with-python=/usr/bin/python3-config \
-            --with-sst-core=$SST_CORE_HOME
+./configure --prefix=$SST_CORE_HOME --with-sst-core=$SST_CORE_HOME
 make all -j$(nproc)
 make install
 ```
