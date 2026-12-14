@@ -693,8 +693,16 @@ Plic::unserialize(CheckpointIn &cp)
     }
     UNSERIALIZE_CONTAINER(claimedInt);
     UNSERIALIZE_CONTAINER(srcLevel);
-    // Recompute the output from the restored state, as checkpoints
-    // upgraded from the old output-queue model drop queued outputs.
+}
+
+void
+Plic::startup()
+{
+    BasicPioDevice::startup();
+
+    // Recompute the output and xEIP lines after all objects, including
+    // the CPUs and their interrupt state, are restored from a
+    // checkpoint.
     updateOutput();
 }
 

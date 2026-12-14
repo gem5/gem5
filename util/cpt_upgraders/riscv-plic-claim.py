@@ -39,9 +39,12 @@ def upgrader(cpt):
     - Set srcLevel from the pending bits: the old model cleared a
       pending bit when its source was cleared, so a set pending bit
       means the source is still asserted.
-    - Drop the queued outputs (n_outputs and output_*). The PLIC
-      recomputes its output from the restored state on unserialize.
-    - Start with an empty input queue (n_inputs = 0).
+    - Clear the pending bit, pendingPriority and effPriority of claimed
+      sources. The gateway now holds such a request, and forwards it
+      on completion if the source is still asserted.
+    - Drop the queued outputs (n_outputs and output_*) and start with
+      an empty input queue (n_inputs = 0). The PLIC recomputes its
+      output from the restored state on startup.
     """
     import re
 
@@ -59,9 +62,20 @@ def upgrader(cpt):
             if src_id:
                 claimed[src_id >> 5] |= 1 << (src_id & 0x1F)
         cpt.set(sec, "claimedInt", " ".join(str(x) for x in claimed))
+        for key in cpt.options(sec):
+            if re.fullmatch(r"effPriority\d+|pendingPriority", key):
+                priorities = list(map(int, cpt.get(sec, key).split()))
+                for src_id in range(len(priorities)):
+                    if claimed[src_id >> 5] & (1 << (src_id & 0x1F)):
+                        priorities[src_id] = 0
+                cpt.set(sec, key, " ".join(map(str, priorities)))
         cpt.remove_option(sec, "lastID")
 
-        level = [int(cpt.get(sec, f"pending{i}")) for i in range(n_src32)]
+        level = []
+        for i in range(n_src32):
+            pending = int(cpt.get(sec, f"pending{i}"))
+            level.append(pending)
+            cpt.set(sec, f"pending{i}", str(pending & ~claimed[i]))
         cpt.set(sec, "srcLevel", " ".join(str(x) for x in level))
 
         for i in range(int(cpt.get(sec, "n_outputs"))):
