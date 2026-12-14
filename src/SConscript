@@ -166,36 +166,44 @@ class SimObject(PySource):
         build_dir = Dir(env['BUILDDIR'])
         module = self.modpath
 
-        # Generate all of the SimObject param C++ files.
+        # Import each module once to generate its parameters and enums.
+        targets = []
         for simobj in sim_objects:
-            # Some helper functions
+            cc_file = build_dir.File(f'python/_m5/param_{simobj}.cc')
+            targets.extend([build_dir.File(f'params/{simobj}.hh'), cc_file])
+            Source(cc_file, tags=self.tags,
+                   add_tags=('python' if env['USE_PYTHON'] else None))
+
+        for enum in enums:
+            cc_file = build_dir.File(f'enums/{enum}.cc')
+            targets.extend([build_dir.File(f'enums/{enum}.hh'), cc_file])
+            Source(cc_file, tags=self.tags,
+                   add_tags=('python' if env['USE_PYTHON'] else None))
+
+        if targets:
+            generators = [
+                build_tools.File(name) for name in (
+                    'sim_object_param_struct_hh.py',
+                    'sim_object_param_struct_cc.py',
+                    'enum_hh.py', 'enum_cc.py', 'code_formatter.py')
+            ]
+            gem5py_env.Command(
+                targets,
+                [Value(module), '${GEM5PY_M5_STAMP}', '${PYSCRIPT}',
+                 *generators],
+                MakeAction(
+                    '"${GEM5PY_M5}" "${PYSCRIPT}" "${MODULE}" '
+                    '"${USE_PYTHON}" ${TARGETS}',
+                    Transform("SO Param", 1)),
+                PYSCRIPT=build_tools.File('sim_object_params.py'),
+                MODULE=module, USE_PYTHON=env['USE_PYTHON'])
+
+        for simobj in sim_objects:
             srcs = [ Value(module), Value(simobj),
                     "${GEM5PY_M5_STAMP}", "${PYSCRIPT}" ]
             def cmdline(*args):
                 all_args = [ 'GEM5PY_M5', 'PYSCRIPT', 'MODULE' ] + list(args)
                 return ' '.join(list('"${%s}"' % arg for arg in all_args))
-
-            # Params header.
-            params_hh = build_dir.File(f'params/{simobj}.hh').get_abspath()
-            gem5py_env.Command([ "${PARAMS_HH}" ], srcs,
-                    MakeAction(cmdline('PARAMS_HH'), Transform("SO Param", 2)),
-                    MODULE=module,
-                    SIMOBJ=simobj,
-                    PYSCRIPT=build_tools.File('sim_object_param_struct_hh.py'),
-                    PARAMS_HH=params_hh)
-
-            # Params cc.
-            cc_file = build_dir.File(f'python/_m5/param_{simobj}.cc')
-            gem5py_env.Command([ "${PARAMS_CC}" ], srcs,
-                    MakeAction(cmdline('PARAMS_CC', 'USE_PYTHON'),
-                        Transform("SO Param", 2)),
-                    PYSCRIPT=build_tools.File('sim_object_param_struct_cc.py'),
-                    MODULE=module,
-                    SIMOBJ=simobj,
-                    PARAMS_CC=cc_file.get_abspath(),
-                    USE_PYTHON=env['USE_PYTHON'])
-            Source(cc_file.get_abspath(), tags=self.tags,
-                   add_tags=('python' if env['USE_PYTHON'] else None))
 
             # CXX config header.
             config_hh = build_dir.File(f'cxx_config/{simobj}.hh').get_abspath()
@@ -216,33 +224,6 @@ class SimObject(PySource):
                     CXXCONFIG_CC=cc_file.get_abspath())
             if GetOption('with_cxx_config'):
                 Source(cc_file.get_abspath(), tags=self.tags)
-
-        # C++ versions of enum params.
-        for enum in enums:
-            gem5py_env.Command([ "${ENUM_HH}" ],
-                    [ Value(module), Value(enum),
-                        "${GEM5PY_M5_STAMP}", "${ENUMHH_PY}" ],
-                    MakeAction('"${GEM5PY_M5}" "${ENUMHH_PY}" "${MODULE}" ' \
-                            '"${ENUM_HH}"',
-                        Transform("ENUMDECL", 2)),
-                    MODULE=module,
-                    ENUM=enum,
-                    ENUM_HH=build_dir.File(f'enums/{enum}.hh').get_abspath(),
-                    ENUMHH_PY=build_tools.File('enum_hh.py'))
-            cc_file = build_dir.File(f'enums/{enum}.cc')
-            gem5py_env.Command([ "${ENUM_CC}" ],
-                    [ Value(module), Value(enum),
-                        "${GEM5PY_M5_STAMP}", "${ENUMCC_PY}" ],
-                    MakeAction('"${GEM5PY_M5}" "${ENUMCC_PY}" "${MODULE}" ' \
-                            '"${ENUM_CC}" "${USE_PYTHON}"',
-                        Transform("ENUM STR", 2)),
-                    MODULE=module,
-                    ENUM=enum,
-                    ENUM_CC=cc_file.get_abspath(),
-                    ENUMCC_PY=build_tools.File('enum_cc.py'),
-                    USE_PYTHON=env['USE_PYTHON'])
-            Source(cc_file.get_abspath(), tags=self.tags,
-                   add_tags=('python' if env['USE_PYTHON'] else None))
 
 # This regular expression is simplistic and assumes that the import takes up
 # the entire line, doesn't have the keyword "public", uses double quotes, has
