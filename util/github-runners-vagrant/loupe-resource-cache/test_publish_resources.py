@@ -30,6 +30,7 @@
 import hashlib
 import io
 import json
+import tarfile
 import tempfile
 import unittest
 from pathlib import Path
@@ -144,6 +145,61 @@ class PublicationTest(unittest.TestCase):
             (self.current() / self.cached.name).read_bytes(), self.data
         )
         self.download.assert_called_once()
+
+    def archive(self, name="nested/file", kind=tarfile.REGTYPE):
+        stream = io.BytesIO()
+        with tarfile.open(fileobj=stream, mode="w") as archive:
+            member = tarfile.TarInfo(name)
+            member.type = kind
+            member.size = len(self.data) if member.isfile() else 0
+            archive.addfile(member, io.BytesIO(self.data))
+        self.record.update(
+            is_tar_archive=True,
+            max_unpacked_bytes=len(self.data),
+            md5sum=hashlib.md5(b"nestedfile" + self.data).hexdigest(),
+        )
+        self.download.side_effect = lambda *_args, **_kw: io.BytesIO(
+            stream.getvalue()
+        )
+
+    def test_directory_reuse_and_reverification(self):
+        self.archive()
+        self.publish()
+        original = self.current() / self.cached.name / "nested/file"
+        self.assertEqual(original.read_bytes(), self.data)
+        self.assertFalse(self.publish()["changed"])
+        self.publish(force=True)
+        self.assertTrue(
+            original.samefile(
+                self.current() / self.cached.name / "nested/file"
+            )
+        )
+        self.download.assert_called_once()
+        original.write_bytes(b"corrupt")
+        with self.assertRaisesRegex(RuntimeError, "verification"):
+            self.publish()
+
+    def test_invalid_archive_preserves_published_generation(self):
+        self.publish()
+        original = self.current()
+        for name, kind in [
+            ("../escape", tarfile.REGTYPE),
+            ("/absolute", tarfile.REGTYPE),
+            ("link", tarfile.SYMTYPE),
+            ("link", tarfile.LNKTYPE),
+            ("wrong-digest", tarfile.REGTYPE),
+        ]:
+            with self.subTest(name=name, kind=kind):
+                self.archive(name, kind)
+                with self.assertRaises((ValueError, RuntimeError)):
+                    self.publish()
+                self.assertEqual(self.current(), original)
+                self.assert_no_staging()
+        self.archive()
+        self.record["max_unpacked_bytes"] = 1
+        with self.assertRaisesRegex(ValueError, "byte limit"):
+            self.publish()
+        self.assert_no_staging()
 
     def test_active_generation_survives_gc_and_release_allows_pruning(self):
         first = self.publish()["generation"]

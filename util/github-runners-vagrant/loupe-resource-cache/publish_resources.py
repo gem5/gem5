@@ -42,6 +42,7 @@ import json
 import os
 import re
 import shutil
+import tarfile
 import tempfile
 import urllib.parse
 import urllib.request
@@ -84,10 +85,14 @@ def valid_record(record):
         raise ValueError("Invalid resource version")
     if not re.fullmatch(r"[a-f0-9]{32}", record["md5sum"]):
         raise ValueError("Missing or invalid pinned digest")
-    if record.get("is_tar_archive") not in (None, False, "false"):
-        raise ValueError(
-            "Archive resource requires explicit publisher support"
-        )
+    if record.get("is_tar_archive") not in (
+        None,
+        False,
+        "false",
+        True,
+        "true",
+    ):
+        raise ValueError("Invalid archive flag")
     url = urllib.parse.urlsplit(record["url"])
     if (
         url.scheme != "https"
@@ -179,6 +184,120 @@ def materialize(record, store, source_cache):
         }
     finally:
         tmp.unlink(missing_ok=True)
+
+
+def directory_info(root):
+    """Hash names and contents in gem5 md5_dir order."""
+    md5 = hashlib.md5()
+    sha256 = hashlib.sha256()
+    size = 0
+
+    def visit(directory):
+        nonlocal size
+        entries = sorted(directory.iterdir(), key=lambda p: p.name.lower())
+        previous = None
+        for entry in entries:
+            if previous == entry.name.lower() or entry.is_symlink():
+                raise ValueError(
+                    "Ambiguous name or link in resource directory"
+                )
+            previous = entry.name.lower()
+            md5.update(entry.name.encode())
+            # Frame paths, types and lengths for the manifest SHA256.
+            relative = entry.relative_to(root).as_posix().encode()
+            sha256.update(relative + b"\0")
+            if entry.is_dir():
+                sha256.update(b"D")
+                visit(entry)
+            elif entry.is_file():
+                length = entry.stat().st_size
+                size += length
+                sha256.update(b"F" + length.to_bytes(8, "big"))
+                with entry.open("rb") as stream:
+                    for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                        md5.update(chunk)
+                        sha256.update(chunk)
+            else:
+                raise ValueError("Unsupported entry in resource directory")
+
+    if root.is_symlink() or not root.is_dir():
+        raise ValueError("Expected a published resource directory")
+    visit(root)
+    return {
+        "name": root.name,
+        "kind": "directory",
+        "md5": md5.hexdigest(),
+        "sha256": sha256.hexdigest(),
+        "size": size,
+    }
+
+
+def unpack_directory(record, dest):
+    dest.mkdir()
+    remaining = record["max_unpacked_bytes"]
+    if type(remaining) is not int or remaining <= 0:
+        raise ValueError("Archive requires a positive unpacked byte limit")
+    with urllib.request.urlopen(record["url"], timeout=120) as response:
+        with tarfile.open(fileobj=response, mode="r|*") as archive:
+            for count, member in enumerate(archive, start=1):
+                if count > 100000:
+                    raise ValueError("Archive member limit exceeded")
+                path = Path(member.name)
+                if path.is_absolute() or ".." in path.parts:
+                    raise ValueError("Invalid archive path")
+                target = dest / path
+                if member.isdir():
+                    target.mkdir(parents=True, exist_ok=True)
+                elif member.type in (tarfile.REGTYPE, tarfile.AREGTYPE):
+                    remaining -= member.size
+                    if member.size < 0 or remaining < 0:
+                        raise ValueError(
+                            "Archive unpacked byte limit exceeded"
+                        )
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    with target.open("xb") as out:
+                        shutil.copyfileobj(archive.extractfile(member), out)
+                        os.fchmod(
+                            out.fileno(),
+                            0o755 if member.mode & 0o111 else 0o644,
+                        )
+                        out.flush()
+                        os.fsync(out.fileno())
+                else:
+                    raise ValueError(
+                        "Archive entries must be regular files or directories"
+                    )
+
+
+def stage_directory(record, name, current, previous, staging):
+    info = previous.get(name)
+    if (
+        info
+        and info.get("kind") == "directory"
+        and info["md5"] == record["md5sum"]
+    ):
+        source = current / name
+        if directory_info(source) != info:
+            raise RuntimeError(
+                "Published directory failed verification: " + name
+            )
+        if staging is not None:
+            shutil.copytree(source, staging / name, copy_function=os.link)
+    else:
+        if staging is None:
+            raise RuntimeError("Missing published directory: " + name)
+        dest = staging / name
+        unpack_directory(record, dest)
+        info = directory_info(dest)
+        if info["md5"] != record["md5sum"]:
+            raise RuntimeError(
+                "Downloaded directory failed verification: " + name
+            )
+    if staging is not None:
+        for directory, _, _ in os.walk(staging / name, topdown=False):
+            os.chmod(directory, 0o755)
+            sync_directory(directory)
+    return info
 
 
 def active_generations(leases):
@@ -277,9 +396,11 @@ def publish(
         current = store / "current"
         with (store / "publisher.lock").open("a+") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
+            previous = {}
             same = False
             if current.is_symlink():
                 existing = json.loads((current / "manifest.json").read_text())
+                previous = {r["name"]: r for r in existing["files"]}
                 same = (
                     existing.get("spec_signature") == spec_signature
                     and not force
@@ -289,12 +410,25 @@ def publish(
         files = []
         staging = None
         try:
+            if not same:
+                staging = Path(
+                    tempfile.mkdtemp(
+                        prefix="generation-", dir=store / "staging"
+                    )
+                )
             for record in records:
-                files.append(materialize(record, store, source_cache))
+                name = record["id"] + "-" + record["resource_version"]
+                if record.get("is_tar_archive") in (True, "true"):
+                    info = stage_directory(
+                        record, name, current, previous, staging
+                    )
+                else:
+                    obj, info = materialize(record, store, source_cache)
+                    if staging is not None:
+                        os.link(obj, staging / name)
+                files.append(info)
             signature = hashlib.sha256(
-                json.dumps(
-                    [info for _, info in files], sort_keys=True
-                ).encode()
+                json.dumps(files, sort_keys=True).encode()
             ).hexdigest()
             with (store / "publisher.lock").open("a+") as lock:
                 fcntl.flock(lock, fcntl.LOCK_EX)
@@ -308,20 +442,13 @@ def publish(
                 generation = datetime.datetime.now(
                     datetime.timezone.utc
                 ).strftime("gen-%Y%m%dT%H%M%S%fZ")
-                staging = Path(
-                    tempfile.mkdtemp(
-                        prefix="generation-", dir=store / "staging"
-                    )
-                )
-                for obj, info in files:
-                    os.link(obj, staging / info["name"])
                 atomic_json(
                     staging / "manifest.json",
                     {
                         "generation": generation,
                         "signature": signature,
                         "spec_signature": spec_signature,
-                        "files": [info for _, info in files],
+                        "files": files,
                     },
                 )
                 os.chmod(staging, 0o755)
@@ -339,7 +466,7 @@ def publish(
                     "generation": generation,
                     "changed": True,
                     "resources": len(files),
-                    "logical_bytes": sum(i["size"] for _, i in files),
+                    "logical_bytes": sum(i["size"] for i in files),
                 }
                 atomic_json(store / "publisher-status.json", result)
                 return result
