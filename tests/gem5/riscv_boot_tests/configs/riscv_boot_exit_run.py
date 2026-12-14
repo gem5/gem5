@@ -36,16 +36,20 @@ Characteristics
 import argparse
 import importlib
 
+import m5
+
 from gem5.components.boards.riscv_board import RiscvBoard
 from gem5.components.processors.cpu_types import CPUTypes
 from gem5.components.processors.simple_processor import SimpleProcessor
 from gem5.isas import ISA
-from gem5.resources.resource import (
-    Resource,
-    obtain_resource,
-)
 from gem5.simulate.simulator import Simulator
 from gem5.utils.requires import requires
+
+m5.util.addToPath("../../")
+from boot_resources import (
+    add_boot_resource_args,
+    obtain_boot_workload,
+)
 
 parser = argparse.ArgumentParser(
     description="A script to run the RISCV boot exit tests."
@@ -90,13 +94,7 @@ parser.add_argument(
     help="The tick to exit the simulation.",
 )
 
-parser.add_argument(
-    "-r",
-    "--resource-directory",
-    type=str,
-    required=False,
-    help="The directory in which resources will be downloaded or exist.",
-)
+add_boot_resource_args(parser)
 
 args = parser.parse_args()
 
@@ -165,9 +163,9 @@ board = RiscvBoard(
 )
 
 # Set the workload.
-workload = obtain_resource(
+workload = obtain_boot_workload(
+    args,
     "riscv-ubuntu-24.04-boot",
-    resource_directory=args.resource_directory,
     resource_version="2.0.0",
 )
 board.set_workload(workload)
