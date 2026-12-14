@@ -28,38 +28,34 @@ FROM ghcr.io/gem5/ubuntu-26.04_all-dependencies:latest
 LABEL org.opencontainers.image.source=https://github.com/gem5/gem5
 LABEL org.opencontainers.image.licenses=BSD-3-Clause
 
-# Setting the environmental variables
-ENV PATH=$PATH:$SST_CORE_HOME/bin
-ENV PKG_CONFIG_PATH=$PKG_CONFIG_PATH:$SST_CORE_HOME/lib/pkgconfig/
-ENV SST_CORE_HOME="/sst/"
+ARG SST_VERSION=16.1.0
+ENV SST_CORE_HOME=/sst
+ENV PATH="${SST_CORE_HOME}/bin:${PATH}"
+ENV PKG_CONFIG_PATH="${SST_CORE_HOME}/lib/pkgconfig"
 
-# Use the base image's compiler, which supports gem5's C++20 headers.
+WORKDIR ${SST_CORE_HOME}
 
-# SST Stuff
-RUN mkdir /sst
+# GNU tar can fail with ENOSYS under amd64 emulation on Apple Silicon.
+# Use Python's tarfile module to extract both releases.
 
 # Download and build SST-Core without MPI support
-WORKDIR /sst/
-RUN wget https://github.com/sstsimulator/sst-core/releases/download/v14.0.0_Final/sstcore-14.0.0.tar.gz && \
-    tar xf sstcore-14.0.0.tar.gz && \
-    cd sstcore-14.0.0/ && \
+RUN wget https://github.com/sstsimulator/sst-core/releases/download/v${SST_VERSION}_Final/sstcore-${SST_VERSION}.tar.gz && \
+    python3 -m tarfile -e sstcore-${SST_VERSION}.tar.gz && \
+    cd sstcore-${SST_VERSION} && \
     ./configure --prefix=$SST_CORE_HOME --with-python=/usr/bin/python3-config \
-                                        --disable-mpi && \
+                --disable-mpi && \
     make all -j $(nproc) && \
     make install && \
-    cd /sst && rm -rf sstcore-14.0.0.tar.gz sstcore-14.0.0
+    cd $SST_CORE_HOME && \
+    rm -rf sstcore-${SST_VERSION}.tar.gz sstcore-${SST_VERSION}
 
 # Download and build SST-Elements
-WORKDIR /sst
-RUN wget https://github.com/sstsimulator/sst-elements/releases/download/v14.0.0_Final/sstelements-14.0.0.tar.gz && \
-    tar xf sstelements-14.0.0.tar.gz && \
-    cd sst-elements-library-14.0.0 && \
-     ./configure --prefix=$SST_CORE_HOME --with-python=/usr/bin/python3-config \
-                                        --with-sst-core=$SST_CORE_HOME && \
+RUN wget https://github.com/sstsimulator/sst-elements/releases/download/v${SST_VERSION}_Final/sstelements-${SST_VERSION}.tar.gz && \
+    python3 -m tarfile -e sstelements-${SST_VERSION}.tar.gz && \
+    cd sst-elements-library-${SST_VERSION} && \
+    ./configure --prefix=$SST_CORE_HOME --with-python=/usr/bin/python3-config \
+                --with-sst-core=$SST_CORE_HOME && \
     make all -j $(nproc) && \
     make install && \
-    cd /sst && rm -rf sstelements-14.0.0.tar.gz sst-elements-library-14.0.0
-
-#Setting the environmental variables
-ENV PATH=$PATH:$SST_CORE_HOME/bin
-ENV PKG_CONFIG_PATH=$PKG_CONFIG_PATH:$SST_CORE_HOME/lib/pkgconfig/
+    cd $SST_CORE_HOME && \
+    rm -rf sstelements-${SST_VERSION}.tar.gz sst-elements-library-${SST_VERSION}

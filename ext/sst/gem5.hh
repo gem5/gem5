@@ -85,6 +85,7 @@
 
 #include <sst/core/eli/elementinfo.h>
 #include <sst/core/link.h>
+#include <sst/core/timeConverter.h>
 
 #include "sst_responder_subcomponent.hh"
 
@@ -107,7 +108,7 @@ class gem5Component: public SST::Component
   private:
     SST::Output output;
     uint64_t clocksProcessed;
-    SST::TimeConverter* timeConverter;
+    SST::TimeConverter timeConverter;
     gem5::GlobalSimLoopExitEvent *simulateLimitEvent;
     std::vector<char*> args;
 
