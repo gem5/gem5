@@ -48,6 +48,7 @@ Characteristics
 import argparse
 import importlib
 
+import m5
 from m5.objects import (
     ArmDefaultRelease,
     VExpress_GEM5_Foundation,
@@ -62,9 +63,14 @@ from gem5.components.processors.cpu_types import (
 )
 from gem5.components.processors.simple_processor import SimpleProcessor
 from gem5.isas import ISA
-from gem5.resources.resource import obtain_resource
 from gem5.simulate.simulator import Simulator
 from gem5.utils.requires import requires
+
+m5.util.addToPath("../../")
+from boot_resources import (
+    add_boot_resource_args,
+    obtain_boot_workload,
+)
 
 parser = argparse.ArgumentParser(
     description="A script to run the ARM boot exit tests."
@@ -125,13 +131,7 @@ parser.add_argument(
     help="The tick to exit the simulation.",
 )
 
-parser.add_argument(
-    "-r",
-    "--resource-directory",
-    type=str,
-    required=False,
-    help="The directory in which resources will be downloaded or exist.",
-)
+add_boot_resource_args(parser)
 
 args = parser.parse_args()
 
@@ -233,13 +233,13 @@ board = ArmBoard(
 
 # Set the Full System workload.
 board.set_workload(
-    obtain_resource(
+    obtain_boot_workload(
+        args,
         (
             "arm-ubuntu-24.04-boot-with-systemd"
             if args.systemd
             else "arm-ubuntu-24.04-boot-no-systemd"
         ),
-        resource_directory=args.resource_directory,
         resource_version=("3.0.0" if args.systemd else "2.0.0"),
     ),
 )
