@@ -580,25 +580,16 @@ def run_gcovr(
         "separate",
         "--root",
         base_dir,
-        "--object-directory",
-        build_target_dir,
         "--gcov-ignore-parse-errors=suspicious_hits.warn",
         "--gcov-ignore-parse-errors=negative_hits.warn",
         "--xml",
         os.path.join(gcovr_outdir, gcov_result_xml_name),
         "-j",
         test_threads,
+        # Limit the search to this build. Without an explicit search
+        # path, gcovr also scans every other build under --root.
+        build_target_dir,
     ]
-
-    # Prevent gcovr from looking at builds other than the one used by
-    # the current test. E.g. If the current test uses `build/ALL`, but
-    # NULL is also in the `build` directory, then `build/NULL` will be
-    # excluded. This prevents errors when running gcovr.
-    curr_built_isas = isas_in_build_dir(os.path.dirname(build_target_dir))
-    for dir in curr_built_isas:
-        if dir != isa:
-            command.append("--gcov-exclude-directory")
-            command.append(f'"{os.path.dirname(build_target_dir)}/{dir}$"')
     log_call(
         log,
         command,
