@@ -43,28 +43,19 @@ from code_formatter import code_formatter
 def parse_args():
     parser = argparse.ArgumentParser()
     parser.add_argument("cc", help="the path of the debug flag cc file")
-    parser.add_argument("name", help="the name of the debug flag")
+    parser.add_argument("names", nargs="+", help="the debug flag names")
     args = parser.parse_args()
     return args
 
 
-def write_cc_file(cc: str, name: str):
-    """
-    Generates the C++ source file for a debug flag.
-
-    This function creates a C++ source file that simply includes the
-    corresponding debug flag header file. This is often all that's needed
-    for flags that are defined entirely within their header.
-
-    Args:
-        cc: The path to the C++ source file to generate.
-        name: The name of the debug flag.
-    """
+def write_cc_file(cc: str, *names: str):
+    """Include the headers that define this group of debug flags."""
     code = code_formatter()
-    code(f'#include "debug/{name}.hh"')
+    for name in names:
+        code(f'#include "debug/{name}.hh"')
     code.write(cc)
 
 
 if __name__ == "__main__":
     args = parse_args()
-    write_cc_file(args.cc, args.name)
+    write_cc_file(args.cc, *args.names)
