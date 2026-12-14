@@ -1,4 +1,5 @@
 # Copyright (c) 2009, 2012-2013, 2015-2026 Arm Limited
+# Copyright 2026 Google LLC
 # All rights reserved.
 #
 # The license below extends only to copyright in the software and shall
@@ -109,6 +110,7 @@ class ArmExtension(ScopedEnum):
         "FEAT_TTST",
         "FEAT_FRINTTS",  # Optional in Armv8.4
         "FEAT_LRCPC2",
+        "FEAT_LSE2",
         # Armv8.5
         "FEAT_FLAGM2",
         "FEAT_RNG",
@@ -269,6 +271,7 @@ class ArmDefaultRelease(Armv8):
         "FEAT_FLAGM",
         "FEAT_IDST",
         "FEAT_TTST",
+        "FEAT_LSE2",
         # Armv8.5
         "FEAT_FLAGM2",
         "FEAT_EVT",
@@ -362,6 +365,7 @@ class Armv84(Armv83):
         "FEAT_IDST",
         "FEAT_TTST",
         "FEAT_FRINTTS",
+        "FEAT_LSE2",
     ]
 
     @classmethod
