@@ -255,7 +255,11 @@ class Plic : public PlicBase
     // per-context, per-source pendingPriority * enable
     std::vector<std::vector<uint32_t>> effPriority;
 
+    // per-source claimed (in-flight) bit, cleared on completion
     std::vector<uint32_t> claimedInt;
+    // per-source interrupt level seen by the gateway, set by post and
+    // cleared by clear after the input latency
+    std::vector<uint32_t> srcLevel;
     PlicOutput output;
 
     /**
@@ -266,11 +270,24 @@ class Plic : public PlicBase
 
     /**
      * Internal helpers to update PLIC states when delayed interrupt
-     * signals arrive at PLIC or when an interrupt is claimed.
+     * signals arrive at PLIC. They model a level-sensitive gateway:
+     * the source level is tracked, a new request is forwarded only
+     * when the source is not claimed, and a deasserted source does not
+     * retract a request already forwarded to the PLIC core.
      */
     void postImpl(int src_id);
     void clearImpl(int src_id);
 
+    /**
+     * Set the pending bit and effective priority of a source when the
+     * gateway forwards a request to the PLIC core.
+     */
+    void setPendingInt(int src_id);
+
+    /**
+     * Clear the pending bit and effective priority of a source when
+     * it is claimed.
+     */
     void clearPendingInt(int src_id);
 
     /**
@@ -281,6 +298,10 @@ class Plic : public PlicBase
      * - apply queued interrupt source changes (post / clear)
      * - schedule next update event (if any)
      * - update output and xEIP lines
+     *
+     * Only the last change per source and tick is kept, so a post and
+     * a clear of the same source within one tick are not latched, like
+     * a pulse shorter than a cycle missed by the input synchronizer.
      */
     void updateIntState();
     std::map<Tick, std::map<int, bool>> inputQueue;
