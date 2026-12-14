@@ -500,14 +500,16 @@ Export('GTest')
 # Debug Flags
 #
 
-debug_flags = set()
+debug_flags = {}
 def DebugFlagCommon(name, flags, desc, fmt, tags):
     if name == "All":
         raise AttributeError('The "All" flag name is reserved')
     if name in debug_flags:
         raise AttributeError(f'Flag {name} already specified')
 
-    debug_flags.add(name)
+    if isinstance(tags, str):
+        tags = [tags]
+    debug_flags[name] = frozenset(tags or ())
 
     hh_file = Dir(env['BUILDDIR']).Dir('debug').File(f'{name}.hh')
     gem5py_env.Command(hh_file,
@@ -518,21 +520,6 @@ def DebugFlagCommon(name, flags, desc, fmt, tags):
         DEBUGFLAGHH_PY=build_tools.File('debugflaghh.py'),
         NAME=name, DESC=desc, FMT=('True' if fmt else 'False'),
         COMPONENTS=':'.join(flags))
-    cc_file = Dir(env['BUILDDIR']).Dir('debug').File('%s.cc' % name)
-    gem5py_env.Command(cc_file,
-            [ "${GEM5PY}", "${DEBUGFLAGCC_PY}" ],
-            MakeAction('"${GEM5PY}" "${DEBUGFLAGCC_PY}" "${TARGET}" "${NAME}"',
-                Transform("TRACING", 0)),
-            DEBUGFLAGCC_PY=build_tools.File('debugflagcc.py'), NAME=name)
-
-    if not tags:
-        tags = set()
-    if isinstance(tags, str):
-        tags = { tags }
-    if not isinstance(tags, set):
-        tags = set(tags)
-    tags.add('gem5 trace')
-    Source(cc_file, tags=tags)
 
 def DebugFlag(name, desc=None, fmt=False, tags=None):
     DebugFlagCommon(name, (), desc, fmt, tags=tags)
@@ -599,6 +586,22 @@ for extra_dir in extras_dir_list:
             build_dir = os.path.join(env['BUILDDIR'], root[prefix_len:])
             SConscript(os.path.join(root, 'SConscript'), variant_dir=build_dir,
                        duplicate=GetOption('duplicate_sources'))
+
+# Include every debug flag, even if no other source references it. Group
+# flags with the same tags so each target still gets the same flags. Split
+# by initial to limit recompilation when a flag is added or removed.
+debug_flag_groups = collections.defaultdict(list)
+for name, tags in sorted(debug_flags.items()):
+    debug_flag_groups[tags, name[0]].append(name)
+
+for (tags, _), names in debug_flag_groups.items():
+    cc_file = File(f'debug/flags/{names[0]}.cc')
+    gem5py_env.Command(cc_file,
+        [ "${GEM5PY}", "${DEBUGFLAGCC_PY}" ],
+        MakeAction('"${GEM5PY}" "${DEBUGFLAGCC_PY}" "${TARGET}" ${NAMES}',
+                   Transform("TRACING", 0)),
+        DEBUGFLAGCC_PY=build_tools.File('debugflagcc.py'), NAMES=names)
+    Source(cc_file, tags=tags, add_tags='gem5 trace')
 
 for opt in env['CONF'].keys():
     env.ConfigFile(opt)
