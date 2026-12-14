@@ -42,7 +42,6 @@
 #define __PYTHON_EMBEDDED_HH__
 
 #include <cstdint>
-#include <list>
 
 namespace pybind11
 {
@@ -69,7 +68,6 @@ struct EmbeddedPython
     pybind11::object getCode() const;
     bool addModule() const;
 
-    static std::list<EmbeddedPython *> &getList();
     static int initAll();
 };
 
