@@ -3912,6 +3912,7 @@ ISA::initializeMiscRegMetadata()
 
     const bool vhe_implemented = release->has(ArmExtension::FEAT_VHE);
     const bool sel2_implemented = release->has(ArmExtension::FEAT_SEL2);
+    const bool nAA = release->has(ArmExtension::FEAT_LSE2);
 
     const Params &p(params());
 
@@ -5902,6 +5903,7 @@ ISA::initializeMiscRegMetadata()
           mmfr2_el1.uao = release->has(ArmExtension::FEAT_UAO) ? 0x1 : 0x0;
           mmfr2_el1.varange = release->has(ArmExtension::FEAT_LVA) ? 0x1 : 0x0;
           mmfr2_el1.st = release->has(ArmExtension::FEAT_TTST) ? 0x1 : 0x0;
+          mmfr2_el1.at = release->has(ArmExtension::FEAT_LSE2) ? 0x1 : 0x0;
           mmfr2_el1.ids = release->has(ArmExtension::FEAT_IDST) ? 0x1 : 0x0;
           mmfr2_el1.evt = release->has(ArmExtension::FEAT_EVT) ? 0x2 : 0x0;
           return mmfr2_el1;
@@ -6014,7 +6016,8 @@ ISA::initializeMiscRegMetadata()
       .allPrivileges().exceptUserMode()
       .faultRead(EL1, faultHcrFgtEL1<true, &HCR::trvm, &HFGTR::sctlrEL1>)
       .faultWrite(EL1, faultHcrFgtEL1<false, &HCR::tvm, &HFGTR::sctlrEL1>)
-      .res0( 0x20440 | (EnDB   ? 0 :     0x2000)
+      .res0( 0x20400 | (nAA    ? 0 :       0x40)
+                     | (EnDB   ? 0 :     0x2000)
                      | (IESB   ? 0 :   0x200000)
                      | (EnDA   ? 0 :  0x8000000)
                      | (EnIB   ? 0 : 0x40000000)
@@ -6026,7 +6029,8 @@ ISA::initializeMiscRegMetadata()
     InitReg(MISCREG_SCTLR_EL12)
       .fault(EL2, defaultFaultE2H_EL2)
       .fault(EL3, defaultFaultE2H_EL3)
-      .res0( 0x20440 | (EnDB   ? 0 :     0x2000)
+      .res0( 0x20400 | (nAA    ? 0 :       0x40)
+                     | (EnDB   ? 0 :     0x2000)
                      | (IESB   ? 0 :   0x200000)
                      | (EnDA   ? 0 :  0x8000000)
                      | (EnIB   ? 0 : 0x40000000)
@@ -6060,7 +6064,8 @@ ISA::initializeMiscRegMetadata()
       .mapsTo(MISCREG_CPACR_EL1);
     InitReg(MISCREG_SCTLR_EL2)
       .hyp().mon()
-      .res0(0x0512c7c0 | (EnDB   ? 0 :     0x2000)
+      .res0(0x0512c780 | (nAA    ? 0 :       0x40)
+                       | (EnDB   ? 0 :     0x2000)
                        | (IESB   ? 0 :   0x200000)
                        | (EnDA   ? 0 :  0x8000000)
                        | (EnIB   ? 0 : 0x40000000)
@@ -6096,7 +6101,8 @@ ISA::initializeMiscRegMetadata()
     InitReg(MISCREG_SCTLR_EL3)
       .reset(0x30c50830)
       .mon()
-      .res0(0x0512c7c0 | (EnDB   ? 0 :     0x2000)
+      .res0(0x0512c780 | (nAA    ? 0 :       0x40)
+                       | (EnDB   ? 0 :     0x2000)
                        | (IESB   ? 0 :   0x200000)
                        | (EnDA   ? 0 :  0x8000000)
                        | (EnIB   ? 0 : 0x40000000)

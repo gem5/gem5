@@ -12,6 +12,7 @@
  * modified or unmodified, in source code or in binary form.
  *
  * Copyright (c) 2001-2005 The Regents of The University of Michigan
+ * Copyright 2026 Google LLC
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -357,6 +358,9 @@ class MMU : public BaseMMU
     Addr purifyTaggedAddr(Addr vaddr_tainted, ThreadContext *tc,
                           ExceptionLevel el,
                           TCR tcr, bool is_inst, CachedState& state);
+
+    bool checkAlignmentFault(const RequestPtr &req, Addr vaddr,
+                             const CachedState &state) const;
 
     std::pair<bool, bool> s1PermBits64(
         TlbEntry *te, const RequestPtr &req, Mode mode,

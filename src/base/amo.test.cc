@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2020 The Regents of the University of California
+ * Copyright 2026 Google LLC
  * All rights reserved
  *
  * Redistribution and use in source and binary forms, with or without
@@ -28,8 +29,10 @@
 
 #include <gtest/gtest.h>
 
-#include <string>
 #include <array>
+#include <cstdint>
+#include <cstring>
+#include <string>
 
 #include "base/amo.hh"
 
@@ -260,4 +263,67 @@ TEST(AmoTest, AtomicGenericPair3Op)
     amo_op_int->execute(&test_int);
 
     EXPECT_EQ(test_int, 10);
+}
+
+TEST(AmoTest, UnalignedByteBufferAccess)
+{
+    alignas(16) uint8_t buf[32] = {};
+    uint64_t init = 0x1122334455667788ULL;
+    std::memcpy(buf + 2, &init, sizeof(init));
+
+    AtomicOpAdd<uint64_t> add_op(0x10);
+    add_op(buf + 2);
+
+    uint64_t out = 0;
+    std::memcpy(&out, buf + 2, sizeof(out));
+    EXPECT_EQ(out, 0x1122334455667798ULL);
+
+    uint32_t pair_init[2] = {0x12345678U, 0x9abcdef0U};
+    std::memcpy(buf + 3, pair_init, sizeof(pair_init));
+    std::array<uint32_t, 2> expected = {0x12345678U, 0x9abcdef0U};
+    std::array<uint32_t, 2> desired = {0xdeadbeefU, 0xcafebabeU};
+    AtomicGenericPair3Op<uint32_t> cas_pair(
+        expected, desired,
+        [](uint32_t *b, std::array<uint32_t, 2> &a,
+           std::array<uint32_t, 2> c) {
+            if (b[0] == a[0] && b[1] == a[1]) {
+                b[0] = c[0];
+                b[1] = c[1];
+            }
+        });
+    cas_pair(buf + 3);
+
+    uint32_t pair_out[2] = {};
+    std::memcpy(pair_out, buf + 3, sizeof(pair_out));
+    EXPECT_EQ(pair_out[0], 0xdeadbeefU);
+    EXPECT_EQ(pair_out[1], 0xcafebabeU);
+
+    uint64_t pair64_init[2] = {
+        0x0123456789abcdefULL,
+        0xfedcba9876543210ULL,
+    };
+    std::memcpy(buf + 5, pair64_init, sizeof(pair64_init));
+    std::array<uint64_t, 2> expected64 = {
+        0x0123456789abcdefULL,
+        0xfedcba9876543210ULL,
+    };
+    std::array<uint64_t, 2> desired64 = {
+        0x1111222233334444ULL,
+        0x5555666677778888ULL,
+    };
+    AtomicGenericPair3Op<uint64_t> cas_pair64(
+        expected64, desired64,
+        [](uint64_t *b, std::array<uint64_t, 2> &a,
+           std::array<uint64_t, 2> c) {
+            if (b[0] == a[0] && b[1] == a[1]) {
+                b[0] = c[0];
+                b[1] = c[1];
+            }
+        });
+    cas_pair64(buf + 5);
+
+    uint64_t pair64_out[2] = {};
+    std::memcpy(pair64_out, buf + 5, sizeof(pair64_out));
+    EXPECT_EQ(pair64_out[0], 0x1111222233334444ULL);
+    EXPECT_EQ(pair64_out[1], 0x5555666677778888ULL);
 }
