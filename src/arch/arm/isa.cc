@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2010-2026 Arm Limited
+ * Copyright 2026 Google LLC
  * All rights reserved
  *
  * The license below extends only to copyright in the software and shall
@@ -618,6 +619,9 @@ ISA::readMiscReg(RegIndex idx)
       case MISCREG_UAO:
         {
             return miscRegs[MISCREG_CPSR] & 0x800000;
+        }
+        case MISCREG_SSBS: {
+            return miscRegs[MISCREG_CPSR] & (1ULL << 12);
         }
       case MISCREG_L2CTLR:
         {
@@ -1354,6 +1358,12 @@ ISA::setMiscReg(RegIndex idx, RegVal val)
                 idx = MISCREG_CPSR;
             }
             break;
+            case MISCREG_SSBS: {
+                CPSR cpsr = miscRegs[MISCREG_CPSR];
+                cpsr.ssbs = (uint8_t)((CPSR)newVal).ssbs;
+                newVal = cpsr;
+                idx = MISCREG_CPSR;
+            } break;
           case MISCREG_L2CTLR:
             warn("miscreg L2CTLR (%s) written with %#x. ignored...\n",
                  miscRegName[idx], uint32_t(val));

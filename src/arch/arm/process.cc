@@ -233,6 +233,10 @@ ArmProcess64::armHwcapImpl() const
     hwcap |= (pf_r0.sve >= 1) ? Arm_Sve : 0;
     hwcap |= (pf_r0.dit >= 1) ? Arm_Dit : 0;
 
+    const AA64PFR1 pf_r1 = tc->readMiscReg(MISCREG_ID_AA64PFR1_EL1);
+
+    hwcap |= (pf_r1.ssbs >= 2) ? Arm_Sbss : 0;
+
     const AA64ISAR0 isa_r0 = tc->readMiscReg(MISCREG_ID_AA64ISAR0_EL1);
 
     hwcap |= (isa_r0.aes >= 1) ? Arm_Aes : 0;
@@ -257,6 +261,7 @@ ArmProcess64::armHwcapImpl() const
     hwcap |= (isa_r1.fcma >= 1) ? Arm_Fcma : 0;
     hwcap |= (isa_r1.lrcpc >= 1) ? Arm_Lrcpc : 0;
     hwcap |= (isa_r1.lrcpc >= 2) ? Arm_Ilrcpc : 0;
+    hwcap |= (isa_r1.sb >= 1) ? Arm_Sb : 0;
     hwcap |= (isa_r1.apa >= 1 || isa_r1.api >= 1) ? Arm_Paca : 0;
     hwcap |= (isa_r1.gpa >= 1 || isa_r1.gpi >= 1) ? Arm_Pacg : 0;
 
@@ -327,6 +332,7 @@ ArmProcess64::armHwcapImpl2() const
     hwcap |= (isa_r0.rndr >= 1) ? Arm_Rng : Arm_None;
 
     const AA64ISAR1 isa_r1 = tc->readMiscReg(MISCREG_ID_AA64ISAR1_EL1);
+    hwcap |= (isa_r1.dpb >= 2) ? Arm_Dcpodp : Arm_None;
     hwcap |= (isa_r1.i8mm >= 1) ? Arm_I8mm : Arm_None;
     hwcap |= (isa_r1.frintts == 1) ? Arm_Frint : Arm_None;
 
