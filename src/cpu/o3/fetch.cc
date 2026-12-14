@@ -83,6 +83,7 @@ std::string Fetch::FetchStatGroup::statusStrings[ThreadStatusMax] = {
     "fetching",
     "trapPending",
     "quiescePending",
+    "stallDecodeWait",
     "itlbWait",
     "icacheWaitResponse",
     "icacheWaitRetry",
@@ -99,6 +100,7 @@ std::string Fetch::FetchStatGroup::statusDefinitions[ThreadStatusMax] = {
     "Not in use",
     "Number of cycles fetch is waiting for a trap to be processed",
     "Number of cycles fetch is waiting for a quiesce instr. to be processed",
+    "Number of cycles fetch is waiting for a StallDecodeAfter instr.",
     "Number of cycles fetch is waiting for the ITLB to respond translation",
     "Number of cycles fetch is waiting for the Icache to respond",
     "Number of cycles fetch is waiting for the Icache to retry",
@@ -163,6 +165,7 @@ Fetch::Fetch(CPU *_cpu, const BaseO3CPUParams &params)
         fetchOffset[i] = 0;
         macroop[i] = nullptr;
         delayedCommit[i] = false;
+        stallDecodeSeqNum[i] = 0;
         memReq[i] = nullptr;
         stalls[i] = {false, false};
         fetchBuffer[i] = NULL;
@@ -300,6 +303,10 @@ Fetch::clearStates(ThreadID tid)
     fetchOffset[tid] = 0;
     macroop[tid] = NULL;
     delayedCommit[tid] = false;
+    stallDecodeSeqNum[tid] = 0;
+    if (decoder[tid]) {
+        decoder[tid]->squash(0, true);
+    }
     memReq[tid] = NULL;
     stalls[tid].decode = false;
     stalls[tid].drain = false;
@@ -335,6 +342,10 @@ Fetch::resetStage()
         macroop[tid] = NULL;
 
         delayedCommit[tid] = false;
+        stallDecodeSeqNum[tid] = 0;
+        if (decoder[tid]) {
+            decoder[tid]->squash(0, true);
+        }
         memReq[tid] = NULL;
 
         stalls[tid].decode = false;
@@ -401,6 +412,10 @@ Fetch::drainResume()
     for (ThreadID i = 0; i < numThreads; ++i) {
         stalls[i].decode = false;
         stalls[i].drain = false;
+        stallDecodeSeqNum[i] = 0;
+        if (decoder[i]) {
+            decoder[i]->squash(0, true);
+        }
     }
 }
 
@@ -688,6 +703,7 @@ Fetch::squashFromDecode(const PCStateBase &new_pc, const DynInstPtr squashInst,
     DPRINTF(Fetch, "[tid:%i] Squashing from decode.\n", tid);
 
     doSquash(new_pc, squashInst, tid);
+    decoder[tid]->squash(seq_num, false);
 
     // Tell the CPU to remove any instructions that are in flight between
     // fetch and decode.
@@ -696,11 +712,12 @@ Fetch::squashFromDecode(const PCStateBase &new_pc, const DynInstPtr squashInst,
 
 void
 Fetch::squashFromCommit(const PCStateBase &new_pc, const InstSeqNum seq_num,
-                        DynInstPtr squashInst, ThreadID tid)
+                        DynInstPtr squashInst, ThreadID tid, bool squash_all)
 {
     DPRINTF(Fetch, "[tid:%i] Squash from commit.\n", tid);
 
     doSquash(new_pc, squashInst, tid);
+    decoder[tid]->squash(seq_num, squash_all);
 
     // Tell the CPU to remove any instructions that are not in the ROB.
     cpu->removeInstsNotInROB(tid);
@@ -744,6 +761,7 @@ Fetch::doSquash(const PCStateBase &new_pc, const DynInstPtr squashInst,
     }
 
     fetchStatus[tid] = Squashing;
+    stallDecodeSeqNum[tid] = 0;
 
     // Empty fetch queue
     fetchQueue[tid].clear();
@@ -929,6 +947,12 @@ Fetch::checkSignalsAndUpdate(ThreadID tid)
         stalls[tid].decode = false;
     }
 
+    // Prune committed entries from decoder speculative history.
+    if (!fromCommit->commitInfo[tid].squash &&
+        fromCommit->commitInfo[tid].doneSeqNum) {
+        decoder[tid]->commit(fromCommit->commitInfo[tid].doneSeqNum);
+    }
+
     // Check squash signals from commit.
     if (fromCommit->commitInfo[tid].squash) {
         DPRINTF(Fetch, "[tid:%i] Squashing from commit with PC = %s\n", tid,
@@ -936,7 +960,8 @@ Fetch::checkSignalsAndUpdate(ThreadID tid)
 
         squashFromCommit(*fromCommit->commitInfo[tid].pc,
                          fromCommit->commitInfo[tid].doneSeqNum,
-                         fromCommit->commitInfo[tid].squashInst, tid);
+                         fromCommit->commitInfo[tid].squashInst, tid,
+                         fromCommit->commitInfo[tid].squashAll);
 
         return true;
     }
@@ -961,9 +986,32 @@ Fetch::checkSignalsAndUpdate(ThreadID tid)
         return true;
     }
 
+    // Wake up from StallDecodeWait once IEW resolves the instruction.
+    if (fetchStatus[tid] == StallDecodeWait &&
+        fromIEW->iewInfo[tid].stallDecodeDone &&
+        stallDecodeSeqNum[tid] == fromIEW->iewInfo[tid].stallDecodeSeqNum) {
+        DPRINTF(Fetch,
+                "[tid:%i] StallDecodeAfter [sn:%llu] resolved "
+                "with val %#x, resuming fetch.\n",
+                tid, stallDecodeSeqNum[tid],
+                fromIEW->iewInfo[tid].stallDecodeVal);
+        decoder[tid]->resolveSync(stallDecodeSeqNum[tid],
+                                  fromIEW->iewInfo[tid].stallDecodeVal);
+        stallDecodeSeqNum[tid] = 0;
+        if (checkStall(tid)) {
+            fetchStatus[tid] = Blocked;
+        } else if (decoupledFrontEnd && ftq->isEmpty(tid)) {
+            fetchStatus[tid] = FtqWait;
+        } else {
+            fetchStatus[tid] = Running;
+        }
+        return true;
+    }
+
     if (checkStall(tid) && fetchStatus[tid] != IcacheWaitResponse &&
         fetchStatus[tid] != IcacheWaitRetry && fetchStatus[tid] != ItlbWait &&
-        fetchStatus[tid] != FtqWait && fetchStatus[tid] != QuiescePending) {
+        fetchStatus[tid] != FtqWait && fetchStatus[tid] != QuiescePending &&
+        fetchStatus[tid] != StallDecodeWait) {
         DPRINTF(Fetch, "[tid:%i] Setting to blocked\n",tid);
 
         fetchStatus[tid] = Blocked;
@@ -1181,8 +1229,9 @@ Fetch::fetch(bool &status_change)
     unsigned num_ft = 0;
     unsigned num_taken = 0;
 
-    // Need to halt fetch if quiesce instruction detected
+    // Need to halt fetch if quiesce or StallDecodeAfter instruction detected
     bool quiesce = false;
+    bool stallDecode = false;
 
     const unsigned numInsts = fetchBufferSize / instSize;
     unsigned blkOffset = (fetchAddr - fetchBufferPC[tid]) / instSize;
@@ -1193,8 +1242,8 @@ Fetch::fetch(bool &status_change)
     // Loop through instruction memory from the cache.
     // Keep issuing while fetchWidth is available and branch is not
     // predicted taken
-    while (numInst < fetchWidth && fetchQueue[tid].size() < fetchQueueSize
-           && !predictedBranch && !quiesce) {
+    while (numInst < fetchWidth && fetchQueue[tid].size() < fetchQueueSize &&
+           !predictedBranch && !quiesce && !stallDecode) {
 
         // For the decoupled front-end also check if the FTQ
         // and the fetch target are still valid.
@@ -1241,9 +1290,11 @@ Fetch::fetch(bool &status_change)
         // Extract as many instructions and/or microops as we can from
         // the memory we've processed so far.
         do {
+            bool newlyDecoded = false;
             if (!(curMacroop || inRom)) {
                 if (dec_ptr->instReady()) {
                     staticInst = dec_ptr->decode(this_pc);
+                    newlyDecoded = true;
 
                     // Increment stat of fetched instructions.
                     cpu->fetchStats[tid]->numInsts++;
@@ -1275,6 +1326,9 @@ Fetch::fetch(bool &status_change)
 
             DynInstPtr instruction = buildInst(
                     tid, staticInst, curMacroop, this_pc, *next_pc, true);
+            if (newlyDecoded) {
+                dec_ptr->setLastDecodeSeqNum(instruction->seqNum);
+            }
 
             ppFetch->notify(instruction);
             numInst++;
@@ -1328,6 +1382,16 @@ Fetch::fetch(bool &status_change)
                 quiesce = true;
                 break;
             }
+            if (instruction->isStallDecodeAfter()) {
+                DPRINTF(Fetch,
+                        "StallDecodeAfter [sn:%llu] encountered, pausing "
+                        "fetch until resolved!\n",
+                        instruction->seqNum);
+                fetchStatus[tid] = StallDecodeWait;
+                stallDecodeSeqNum[tid] = instruction->seqNum;
+                status_change = true;
+                stallDecode = true;
+            }
             // If the current FT is consumed, try pop the head and read the
             // next one until we reach the maximum bandwidth configure.
             if (decoupledFrontEnd && !curFT) {
@@ -1347,6 +1411,9 @@ Fetch::fetch(bool &status_change)
                     // something wrong. Squash the FTQ.
                     mispredict = true;
                 }
+                break;
+            }
+            if (stallDecode) {
                 break;
             }
         } while ((curMacroop || dec_ptr->instReady()) &&
@@ -1396,7 +1463,8 @@ Fetch::fetch(bool &status_change)
         fetchStatus[tid] != IcacheWaitResponse &&
         fetchStatus[tid] != ItlbWait && fetchStatus[tid] != FtqWait &&
         fetchStatus[tid] != IcacheWaitRetry &&
-        fetchStatus[tid] != QuiescePending && !curMacroop;
+        fetchStatus[tid] != QuiescePending &&
+        fetchStatus[tid] != StallDecodeWait && !curMacroop;
 }
 
 void
@@ -1637,8 +1705,16 @@ Fetch::profileStall(ThreadID tid)
                 tid);
     } else if (fetchStatus[tid] == QuiescePending) {
         fetchStats.status[QuiescePending]++;
-        DPRINTF(Fetch, "[tid:%i] Fetch is waiting for a pending quiesce "
-                "instruction!\n", tid);
+        DPRINTF(Fetch,
+                "[tid:%i] Fetch is waiting for a pending quiesce "
+                "instruction!\n",
+                tid);
+    } else if (fetchStatus[tid] == StallDecodeWait) {
+        fetchStats.status[StallDecodeWait]++;
+        DPRINTF(Fetch,
+                "[tid:%i] Fetch is waiting for a StallDecodeAfter "
+                "instruction!\n",
+                tid);
     } else if (fetchStatus[tid] == IcacheWaitRetry) {
         fetchStats.status[IcacheWaitRetry]++;
         DPRINTF(Fetch, "[tid:%i] Fetch is waiting for an I-cache retry!\n",

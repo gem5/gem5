@@ -105,13 +105,15 @@ class Fetch2 : public Named
     {
         Fetch2ThreadInfo() {}
 
-        Fetch2ThreadInfo(const Fetch2ThreadInfo& other) :
-            inputIndex(other.inputIndex),
-            havePC(other.havePC),
-            lastStreamSeqNum(other.lastStreamSeqNum),
-            expectedStreamSeqNum(other.expectedStreamSeqNum),
-            predictionSeqNum(other.predictionSeqNum),
-            blocked(other.blocked)
+        Fetch2ThreadInfo(const Fetch2ThreadInfo &other)
+            : inputIndex(other.inputIndex),
+              havePC(other.havePC),
+              lastStreamSeqNum(other.lastStreamSeqNum),
+              expectedStreamSeqNum(other.expectedStreamSeqNum),
+              predictionSeqNum(other.predictionSeqNum),
+              blocked(other.blocked),
+              stallDecodePending(other.stallDecodePending),
+              decoderInitialized(other.decoderInitialized)
         {
             set(pc, other.pc);
         }
@@ -155,6 +157,12 @@ class Fetch2 : public Named
 
         /** Blocked indication for report */
         bool blocked = false;
+
+        /** Decode paused waiting for an IsStallDecodeAfter inst to commit */
+        bool stallDecodePending = false;
+
+        /** Whether decoder speculative state has been initialized */
+        bool decoderInitialized = false;
     };
 
     std::vector<Fetch2ThreadInfo> fetchInfo;

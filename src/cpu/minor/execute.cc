@@ -1060,6 +1060,9 @@ Execute::commitInst(MinorDynInstPtr inst, bool early_memory_issue,
             DPRINTF(MinorExecute, "Fault in execute of inst: %s fault: %s\n",
                 *inst, fault->name());
             fault->invoke(thread, inst->staticInst);
+        } else if (inst->staticInst->isStallDecodeAfter()) {
+            branch.stallDecodeDone = true;
+            branch.stallDecodeTid = thread_id;
         }
 
         tryToBranch(inst, fault, branch);
@@ -1669,8 +1672,9 @@ Execute::evaluate()
         cpu.wakeupOnEvent(Pipeline::ExecuteStageId);
 
     /* Note activity of following buffer */
-    if (!branch.isBubble())
+    if (!branch.isBubble() || branch.stallDecodeDone) {
         cpu.activityRecorder->activity();
+    }
 
     /* Make sure the input (if any left) is pushed */
     if (!inp.outputWire->isBubble())

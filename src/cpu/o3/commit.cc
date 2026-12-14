@@ -523,6 +523,7 @@ Commit::squashAll(ThreadID tid)
     // Send back the squash signal to tell stages that they should
     // squash.
     toIEW->commitInfo[tid].squash = true;
+    toIEW->commitInfo[tid].squashAll = true;
 
     // Send back the rob squashing signal so other stages know that
     // the ROB is in the process of squashing.

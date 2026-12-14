@@ -179,6 +179,7 @@ class Fetch
         Fetching,
         TrapPending,
         QuiescePending,
+        StallDecodeWait,
         ItlbWait,
         IcacheWaitResponse,
         IcacheWaitRetry,
@@ -335,7 +336,8 @@ class Fetch
      * squash should be the commit stage.
      */
     void squashFromCommit(const PCStateBase &new_pc, const InstSeqNum seq_num,
-                          DynInstPtr squashInst, ThreadID tid);
+                          DynInstPtr squashInst, ThreadID tid,
+                          bool squash_all = false);
 
     /** Ticks the fetch stage, processing all inputs signals and fetching
      * as many instructions as possible.
@@ -432,6 +434,10 @@ class Fetch
 
     /** Can the fetch stage redirect from an interrupt on this instruction? */
     bool delayedCommit[MaxThreads];
+
+    /** Sequence number of the IsStallDecodeAfter instruction stalling fetch.
+     */
+    InstSeqNum stallDecodeSeqNum[MaxThreads];
 
     /** Memory request used to access cache. */
     RequestPtr memReq[MaxThreads];

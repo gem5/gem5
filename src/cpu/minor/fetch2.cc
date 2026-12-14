@@ -262,6 +262,18 @@ Fetch2::evaluate()
             " has arrived\n");
         dumpAllInput(branch_inp.threadId);
         fetchInfo[branch_inp.threadId].havePC = false;
+        fetchInfo[branch_inp.threadId].stallDecodePending = false;
+        cpu.getContext(branch_inp.threadId)->getDecoderPtr()->squash(0, true);
+    }
+
+    if (branch_inp.stallDecodeDone) {
+        ThreadID wake_tid = branch_inp.stallDecodeTid;
+        if (fetchInfo[wake_tid].stallDecodePending) {
+            DPRINTF(Fetch, "[tid:%d] Waking Fetch2 after StallDecodeAfter\n",
+                    wake_tid);
+            fetchInfo[wake_tid].stallDecodePending = false;
+            cpu.getContext(wake_tid)->getDecoderPtr()->squash(0, true);
+        }
     }
 
     assert(insts_out.isBubble());
@@ -270,7 +282,8 @@ Fetch2::evaluate()
     for (ThreadID tid = 0; tid < cpu.numThreads; tid++) {
         Fetch2ThreadInfo &thread = fetchInfo[tid];
 
-        thread.blocked = !nextStageReserve[tid].canReserve();
+        thread.blocked =
+            !nextStageReserve[tid].canReserve() || thread.stallDecodePending;
 
         const ForwardLineData *line_in = getInput(tid);
 
@@ -309,11 +322,11 @@ Fetch2::evaluate()
          * using more than one input line.  Note that lineWidth will be 0
          * for faulting lines */
         while (line_in &&
-            (line_in->isFault() ||
+               (line_in->isFault() ||
                 fetch_info.inputIndex < line_in->lineWidth) && /* More input */
-            output_index < outputWidth && /* More output to fill */
-            prediction.isBubble() /* No predicted branch */)
-        {
+               output_index < outputWidth && /* More output to fill */
+               prediction.isBubble() &&      /* No predicted branch */
+               !fetch_info.stallDecodePending) {
             ThreadContext *thread = cpu.getContext(line_in->id.threadId);
             InstDecoder *decoder = thread->getDecoderPtr();
 
@@ -342,6 +355,10 @@ Fetch2::evaluate()
                 set(fetch_info.pc, line_in->pc);
                 fetch_info.havePC = true;
                 decoder->reset();
+                if (set_pc || !fetch_info.decoderInitialized) {
+                    decoder->squash(0, true);
+                    fetch_info.decoderInitialized = true;
+                }
             }
 
             /* The generated instruction.  Leave as NULL if no instruction
@@ -462,6 +479,14 @@ Fetch2::evaluate()
                     /* Predict any branches and issue a branch if
                      *  necessary */
                     predictBranch(dyn_inst, prediction);
+
+                    if (decoded_inst->isStallDecodeAfter()) {
+                        DPRINTF(Fetch,
+                                "[tid:%d] StallDecodeAfter inst %s, "
+                                "pausing decode\n",
+                                tid, *dyn_inst);
+                        fetch_info.stallDecodePending = true;
+                    }
                 } else {
                     DPRINTF(Fetch, "Inst not ready yet\n");
                 }
@@ -553,7 +578,8 @@ Fetch2::evaluate()
      *  mark stage as active */
     for (ThreadID i = 0; i < cpu.numThreads; i++)
     {
-        if (getInput(i) && nextStageReserve[i].canReserve()) {
+        if (getInput(i) && nextStageReserve[i].canReserve() &&
+            !fetchInfo[i].stallDecodePending) {
             cpu.activityRecorder->activateStage(Pipeline::Fetch2StageId);
             break;
         }

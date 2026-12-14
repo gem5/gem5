@@ -158,6 +158,11 @@ struct TimeStruct
         unsigned dispatched = 0;
         bool usedIQ = false;
         bool usedLSQ = false;
+
+        /// Resolution of an IsStallDecodeAfter instruction to wake Fetch.
+        bool stallDecodeDone = false;
+        InstSeqNum stallDecodeSeqNum = 0;
+        RegVal stallDecodeVal = 0;
     };
 
     IewComm iewInfo[MaxThreads];
@@ -205,6 +210,7 @@ struct TimeStruct
         unsigned freeROBEntries = 0; // *R
 
         bool squash = false; // *F, D, R, I
+        bool squashAll = false;    // *F
         bool robSquashing = false; // *F, D, R, I
 
         /// Rename should re-read number of free rob entries

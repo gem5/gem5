@@ -124,6 +124,10 @@ class BranchData /* : public ReportIF, public BubbleIF */
     /** Instruction which caused this branch */
     MinorDynInstPtr inst = MinorDynInst::bubble();
 
+    /** Wake Fetch2 after an IsStallDecodeAfter instruction commits */
+    bool stallDecodeDone = false;
+    ThreadID stallDecodeTid = InvalidThreadID;
+
   public:
     BranchData() {}
 
@@ -138,11 +142,14 @@ class BranchData /* : public ReportIF, public BubbleIF */
         set(target, _target);
     }
 
-    BranchData(const BranchData &other) :
-        reason(other.reason), threadId(other.threadId),
-        newStreamSeqNum(other.newStreamSeqNum),
-        newPredictionSeqNum(other.newPredictionSeqNum),
-        inst(other.inst)
+    BranchData(const BranchData &other)
+        : reason(other.reason),
+          threadId(other.threadId),
+          newStreamSeqNum(other.newStreamSeqNum),
+          newPredictionSeqNum(other.newPredictionSeqNum),
+          inst(other.inst),
+          stallDecodeDone(other.stallDecodeDone),
+          stallDecodeTid(other.stallDecodeTid)
     {
         set(target, other.target);
     }
@@ -155,6 +162,8 @@ class BranchData /* : public ReportIF, public BubbleIF */
         newPredictionSeqNum = other.newPredictionSeqNum;
         set(target, other.target);
         inst = other.inst;
+        stallDecodeDone = other.stallDecodeDone;
+        stallDecodeTid = other.stallDecodeTid;
         return *this;
     }
 

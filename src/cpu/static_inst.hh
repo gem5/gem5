@@ -173,6 +173,11 @@ class StaticInst : public RefCounted, public StaticInstFlags
     bool isSerializeAfter() const { return flags[IsSerializeAfter]; }
     bool isSquashAfter() const { return flags[IsSquashAfter]; }
     bool
+    isStallDecodeAfter() const
+    {
+        return flags[IsStallDecodeAfter];
+    }
+    bool
     isFullMemBarrier() const
     {
         return flags[IsReadBarrier] && flags[IsWriteBarrier];
@@ -336,6 +341,17 @@ class StaticInst : public RefCounted, public StaticInstFlags
     handleMemFault(const Fault &fault, Addr vaddr) const
     {
         return fault;
+    }
+
+    /**
+     * Return an architecture-specific value produced by an instruction marked
+     * IsStallDecodeAfter so that the front-end decoder can update its
+     * speculative decode state upon execute before resuming decode.
+     */
+    virtual RegVal
+    getStallDecodeValue(ExecContext *xc) const
+    {
+        return 0;
     }
 
     virtual void advancePC(PCStateBase &pc_state) const = 0;

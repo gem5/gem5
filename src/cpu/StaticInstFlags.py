@@ -95,6 +95,7 @@ class StaticInstFlags(Enum):
         "IsLastMicroop",  # This microop ends a microop sequence
         "IsFirstMicroop",  # This microop begins a microop sequence
         "IsSquashAfter",  # Squash all uncommitted state after executed
+        "IsStallDecodeAfter",  # Pause decode/fetch until instruction resolves
         # hardware transactional memory
         "IsHtmStart",  # Starts a HTM transaction
         "IsHtmStop",  # Stops (commits) a HTM transaction
