@@ -35,6 +35,7 @@
 #include "arch/riscv/insts/static_inst.hh"
 #include "arch/riscv/isa.hh"
 #include "arch/riscv/regs/misc.hh"
+#include "arch/riscv/regs/rmisc.hh"
 #include "arch/riscv/utility.hh"
 #include "cpu/exec_context.hh"
 #include "cpu/static_inst.hh"
@@ -57,6 +58,26 @@ getSew(uint32_t vsew)
 
 uint32_t
 getVlmax(VTYPE vtype, uint32_t vlen);
+
+inline VTYPE
+computeNewVtype(RegVal req_vtype_val, uint32_t elen)
+{
+    VTYPE req_vtype = req_vtype_val;
+    float vflmul = getVflmul(req_vtype.vlmul);
+    bool new_vill = req_vtype.vsew > 3 ||
+                    !(vflmul >= 0.125f && vflmul <= 8.0f) ||
+                    bits(req_vtype_val, 63, 8) != 0;
+    if (!new_vill) {
+        uint32_t sew = getSew(req_vtype.vsew);
+        new_vill = (float)sew > std::min(vflmul, 1.0f) * (float)elen;
+    }
+    if (new_vill) {
+        VTYPE ill = 0;
+        ill.vill = 1;
+        return ill;
+    }
+    return req_vtype;
+}
 
 inline uint32_t
 get_emul(uint32_t eew, uint32_t sew, float vflmul, bool is_mask_ldst)
@@ -108,20 +129,85 @@ inline uint8_t checked_vtype(bool vill, uint8_t vtype) {
     return vtype;
 }
 
+inline uint32_t
+calcMicroVl(uint32_t cur_vl, uint32_t micro_idx, uint32_t micro_vlmax)
+{
+    const uint32_t start = micro_idx * micro_vlmax;
+    if (cur_vl <= start) {
+        return 0;
+    }
+    return std::min(cur_vl - start, micro_vlmax);
+}
+
+class VectorVillInst : public RiscvStaticInst
+{
+  private:
+    RegId srcRegIdxArr[1];
+    bool forceIllegal;
+
+  public:
+    VectorVillInst(ExtMachInst _machInst, bool _forceIllegal = false)
+        : RiscvStaticInst("vill", _machInst, No_OpClass),
+          forceIllegal(_forceIllegal)
+    {
+        setRegIdxArrays(
+            reinterpret_cast<RegIdArrayPtr>(&VectorVillInst::srcRegIdxArr),
+            nullptr);
+        _numSrcRegs = 0;
+        _numDestRegs = 0;
+        setSrcRegIdx(_numSrcRegs++, rmisc_reg::Vtype);
+        this->flags[IsVector] = true;
+    }
+
+    Fault
+    execute(ExecContext *xc, trace::InstRecord *traceData) const override
+    {
+        VTYPE cur_vtype = xc->getRegOperand(this, 0);
+        Fault fault = updateVPUStatus(xc, machInst, cur_vtype, false, true);
+        if (fault != NoFault) {
+            return fault;
+        }
+        if (forceIllegal) {
+            return std::make_shared<IllegalInstFault>(
+                "Illegal vector instruction configuration", machInst);
+        }
+        return NoFault;
+    }
+
+    std::string
+    generateDisassembly(Addr pc,
+                        const loader::SymbolTable *symtab) const override
+    {
+        return mnemonic;
+    }
+};
+
 class VectorNonSplitInst : public RiscvStaticInst
 {
   protected:
-    uint32_t vl;
     uint8_t vtype;
     uint32_t elen;
     uint32_t vlen;
-    VectorNonSplitInst(const char* mnem, ExtMachInst _machInst,
-                   OpClass __opClass, uint32_t _elen, uint32_t _vlen)
+    int oldDstIdx = -1;
+    int vmsrcIdx = -1;
+    int vlSrcIdx = -1;
+    int vtypeSrcIdx = -1;
+
+    void
+    addVlVtypeSrcs()
+    {
+        vlSrcIdx = _numSrcRegs;
+        setSrcRegIdx(_numSrcRegs++, rmisc_reg::Vl);
+        vtypeSrcIdx = _numSrcRegs;
+        setSrcRegIdx(_numSrcRegs++, rmisc_reg::Vtype);
+    }
+
+    VectorNonSplitInst(const char *mnem, ExtMachInst _machInst,
+                       OpClass __opClass, uint32_t _elen, uint32_t _vlen)
         : RiscvStaticInst(mnem, _machInst, __opClass),
-        vl(_machInst.vl),
-        vtype(_machInst.vtype8),
-        elen(_elen),
-        vlen(_vlen)
+          vtype(_machInst.vtype8),
+          elen(_elen),
+          vlen(_vlen)
     {
         this->flags[IsVector] = true;
     }
@@ -133,7 +219,6 @@ class VectorNonSplitInst : public RiscvStaticInst
 class VectorMacroInst : public RiscvMacroInst
 {
   protected:
-    uint32_t vl;
     uint8_t vtype;
     uint32_t elen;
     uint32_t vlen;
@@ -144,17 +229,16 @@ class VectorMacroInst : public RiscvMacroInst
     const uint32_t sew;
     const float vflmul;
 
-    VectorMacroInst(const char* mnem, ExtMachInst _machInst,
-                   OpClass __opClass, uint32_t _elen, uint32_t _vlen)
+    VectorMacroInst(const char *mnem, ExtMachInst _machInst, OpClass __opClass,
+                    uint32_t _elen, uint32_t _vlen)
         : RiscvMacroInst(mnem, _machInst, __opClass),
-        vl(_machInst.vl),
-        vtype(_machInst.vtype8),
-        elen(_elen),
-        vlen(_vlen),
-        vsew(_machInst.vtype8.vsew),
-        vlmul(vtype_vlmul(_machInst.vtype8)),
-        sew((8 << vsew)),
-        vflmul(vlmul < 0 ? (1.0 / (1 << (-vlmul))) : (1 << vlmul))
+          vtype(_machInst.vtype8),
+          elen(_elen),
+          vlen(_vlen),
+          vsew(_machInst.vtype8.vsew),
+          vlmul(vtype_vlmul(_machInst.vtype8)),
+          sew((8 << vsew)),
+          vflmul(vlmul < 0 ? (1.0 / (1 << (-vlmul))) : (1 << vlmul))
     {
         this->flags[IsVector] = true;
     }
@@ -162,31 +246,40 @@ class VectorMacroInst : public RiscvMacroInst
 
 class VectorMicroInst : public RiscvMicroInst
 {
-protected:
-    uint32_t microVl;
+  protected:
     uint32_t microIdx;
     uint8_t vtype;
     uint32_t elen;
     uint32_t vlen;
     int oldDstIdx = -1;
     int vmsrcIdx = -1;
+    int vlSrcIdx = -1;
+    int vtypeSrcIdx = -1;
     const uint8_t vsew;
     const int8_t vlmul;
     const uint32_t sew;
     const float vflmul;
 
+    void
+    addVlVtypeSrcs()
+    {
+        vlSrcIdx = _numSrcRegs;
+        setSrcRegIdx(_numSrcRegs++, rmisc_reg::Vl);
+        vtypeSrcIdx = _numSrcRegs;
+        setSrcRegIdx(_numSrcRegs++, rmisc_reg::Vtype);
+    }
+
     VectorMicroInst(const char *mnem, ExtMachInst _machInst, OpClass __opClass,
-      uint32_t _microVl, uint32_t _microIdx, uint32_t _elen, uint32_t _vlen)
+                    uint32_t _microIdx, uint32_t _elen, uint32_t _vlen)
         : RiscvMicroInst(mnem, _machInst, __opClass),
-        microVl(_microVl),
-        microIdx(_microIdx),
-        vtype(_machInst.vtype8),
-        elen(_elen),
-        vlen(_vlen),
-        vsew(_machInst.vtype8.vsew),
-        vlmul(vtype_vlmul(_machInst.vtype8)),
-        sew((8 << vsew)),
-        vflmul(vlmul < 0 ? (1.0 / (1 << (-vlmul))) : (1 << vlmul))
+          microIdx(_microIdx),
+          vtype(_machInst.vtype8),
+          elen(_elen),
+          vlen(_vlen),
+          vsew(_machInst.vtype8.vsew),
+          vlmul(vtype_vlmul(_machInst.vtype8)),
+          sew((8 << vsew)),
+          vflmul(vlmul < 0 ? (1.0 / (1 << (-vlmul))) : (1 << vlmul))
     {
         this->flags[IsVector] = true;
     }
@@ -195,12 +288,21 @@ protected:
 class VectorNopMicroInst : public RiscvMicroInst
 {
 protected:
-    const Fault fault;
+  RegId srcRegIdxArr[1];
+  const Fault fault;
+
 public:
     VectorNopMicroInst(ExtMachInst _machInst, const Fault &fault = NoFault)
         : RiscvMicroInst("vnop", _machInst, No_OpClass)
         , fault(fault)
-    {}
+    {
+        setRegIdxArrays(
+            reinterpret_cast<RegIdArrayPtr>(&VectorNopMicroInst::srcRegIdxArr),
+            nullptr);
+        _numSrcRegs = 0;
+        _numDestRegs = 0;
+        setSrcRegIdx(_numSrcRegs++, rmisc_reg::Vtype);
+    }
 
     Fault execute(ExecContext* xc, trace::InstRecord* traceData)
         const override
@@ -208,9 +310,10 @@ public:
         if (fault != NoFault) {
             return fault;
         }
+        VTYPE cur_vtype = xc->getRegOperand(this, 0);
         // This micro-op does not modify vector state, so set_dirty is false.
         // The vector specification allows VS to remain unchanged in this case.
-        return updateVPUStatus(xc, machInst, false, true);
+        return updateVPUStatus(xc, machInst, cur_vtype, false, true);
     }
 
     std::string generateDisassembly(Addr pc, const loader::SymbolTable *symtab)
@@ -225,15 +328,15 @@ public:
 class VectorArithMicroInst : public VectorMicroInst
 {
 protected:
-    VectorArithMicroInst(const char *mnem, ExtMachInst _machInst,
-                         OpClass __opClass, uint32_t _microVl,
-                         uint32_t _microIdx, uint32_t _elen, uint32_t _vlen)
-        : VectorMicroInst(mnem, _machInst, __opClass, _microVl, _microIdx,
-                          _elen, _vlen)
-    {}
+  VectorArithMicroInst(const char *mnem, ExtMachInst _machInst,
+                       OpClass __opClass, uint32_t _microIdx, uint32_t _elen,
+                       uint32_t _vlen)
+      : VectorMicroInst(mnem, _machInst, __opClass, _microIdx, _elen, _vlen)
+  {}
 
-    std::string generateDisassembly(
-            Addr pc, const loader::SymbolTable *symtab) const override;
+  std::string
+  generateDisassembly(Addr pc,
+                      const loader::SymbolTable *symtab) const override;
 };
 
 class VectorArithMacroInst : public VectorMacroInst
@@ -252,15 +355,15 @@ class VectorArithMacroInst : public VectorMacroInst
 class VectorVMUNARY0MicroInst : public VectorMicroInst
 {
 protected:
-    VectorVMUNARY0MicroInst(const char *mnem, ExtMachInst _machInst,
-                         OpClass __opClass, uint32_t _microVl,
-                         uint32_t _microIdx, uint32_t _elen, uint32_t _vlen)
-        : VectorMicroInst(mnem, _machInst, __opClass, _microVl, _microIdx,
-                          _elen, _vlen)
-    {}
+  VectorVMUNARY0MicroInst(const char *mnem, ExtMachInst _machInst,
+                          OpClass __opClass, uint32_t _microIdx,
+                          uint32_t _elen, uint32_t _vlen)
+      : VectorMicroInst(mnem, _machInst, __opClass, _microIdx, _elen, _vlen)
+  {}
 
-    std::string generateDisassembly(
-            Addr pc, const loader::SymbolTable *symtab) const override;
+  std::string
+  generateDisassembly(Addr pc,
+                      const loader::SymbolTable *symtab) const override;
 };
 
 class VectorVMUNARY0MacroInst : public VectorMacroInst
@@ -296,10 +399,9 @@ class VectorSlideMicroInst : public VectorMicroInst
   protected:
     uint8_t numVs2Regs = 0;
     VectorSlideMicroInst(const char *mnem, ExtMachInst _machInst,
-                         OpClass __opClass, uint32_t _microVl,
-                         uint32_t _microIdx, uint32_t _elen, uint32_t _vlen)
-        : VectorMicroInst(mnem, _machInst, __opClass, _microVl, _microIdx,
-                          _elen, _vlen)
+                         OpClass __opClass, uint32_t _microIdx, uint32_t _elen,
+                         uint32_t _vlen)
+        : VectorMicroInst(mnem, _machInst, __opClass, _microIdx, _elen, _vlen)
     {}
 
     std::string generateDisassembly(
@@ -327,10 +429,9 @@ class VectorGatherMicroInst : public VectorMicroInst
     uint8_t numVs1Regs = 0;
     uint8_t numVs2Regs = 0;
     VectorGatherMicroInst(const char *mnem, ExtMachInst _machInst,
-                          OpClass __opClass, uint32_t _microVl,
-                          uint32_t _microIdx, uint32_t _elen, uint32_t _vlen)
-        : VectorMicroInst(mnem, _machInst, __opClass, _microVl, _microIdx,
-                          _elen, _vlen)
+                          OpClass __opClass, uint32_t _microIdx,
+                          uint32_t _elen, uint32_t _vlen)
+        : VectorMicroInst(mnem, _machInst, __opClass, _microIdx, _elen, _vlen)
     {}
 
     std::string
@@ -358,11 +459,9 @@ class VectorNarrowingMicroInst : public VectorMicroInst
   protected:
     uint8_t numVs2Regs = 0;
     VectorNarrowingMicroInst(const char *mnem, ExtMachInst _machInst,
-                             OpClass __opClass, uint32_t _microVl,
-                             uint32_t _microIdx, uint32_t _elen,
-                             uint32_t _vlen)
-        : VectorMicroInst(mnem, _machInst, __opClass, _microVl, _microIdx,
-                          _elen, _vlen)
+                             OpClass __opClass, uint32_t _microIdx,
+                             uint32_t _elen, uint32_t _vlen)
+        : VectorMicroInst(mnem, _machInst, __opClass, _microIdx, _elen, _vlen)
     {}
 
     std::string
@@ -378,16 +477,14 @@ class VectorMemMicroInst : public VectorMicroInst
     const uint8_t veew;
     const uint32_t eew;
 
-    VectorMemMicroInst(const char* mnem, ExtMachInst _machInst,
-                       OpClass __opClass, uint32_t _microVl,
-                       uint32_t _microIdx, uint32_t _offset, uint32_t _elen,
-                       uint32_t _vlen)
-        : VectorMicroInst(mnem, _machInst, __opClass, _microVl, _microIdx,
-                          _elen, _vlen)
-        , offset(_offset)
-        , memAccessFlags(0)
-        , veew(_machInst.width)
-        , eew(width_EEW(veew))
+    VectorMemMicroInst(const char *mnem, ExtMachInst _machInst,
+                       OpClass __opClass, uint32_t _microIdx, uint32_t _offset,
+                       uint32_t _elen, uint32_t _vlen)
+        : VectorMicroInst(mnem, _machInst, __opClass, _microIdx, _elen, _vlen),
+          offset(_offset),
+          memAccessFlags(0),
+          veew(_machInst.width),
+          eew(width_EEW(veew))
     {}
 };
 
@@ -431,22 +528,17 @@ class VseMacroInst : public VectorMemMacroInst
 class VleMicroInst : public VectorMicroInst
 {
   public:
-    mutable bool trimVl;
-    mutable uint32_t faultIdx;
-
     // Fault-only-first loads (vle*ff) suppress a fault on any element but
     // the first and trim vl instead; see handleMemFault() in vector.cc.
-    Fault handleMemFault(const Fault &fault, Addr vaddr) const override;
+    Fault handleMemFault(const Fault &fault, Addr vaddr, size_t req_size,
+                         ExecContext *xc) const override;
 
   protected:
     Request::Flags memAccessFlags;
 
-    VleMicroInst(const char *mnem, ExtMachInst _machInst,OpClass __opClass,
-                 uint32_t _microVl, uint32_t _microIdx, uint32_t _elen,
-                 uint32_t _vlen)
-        : VectorMicroInst(mnem, _machInst, __opClass, _microVl, _microIdx,
-                          _elen, _vlen)
-        , trimVl(false), faultIdx(_microVl)
+    VleMicroInst(const char *mnem, ExtMachInst _machInst, OpClass __opClass,
+                 uint32_t _microIdx, uint32_t _elen, uint32_t _vlen)
+        : VectorMicroInst(mnem, _machInst, __opClass, _microIdx, _elen, _vlen)
     {
         this->flags[IsLoad] = true;
     }
@@ -461,10 +553,8 @@ class VseMicroInst : public VectorMicroInst
     Request::Flags memAccessFlags;
 
     VseMicroInst(const char *mnem, ExtMachInst _machInst, OpClass __opClass,
-                 uint32_t _microVl, uint32_t _microIdx, uint32_t _elen,
-                 uint32_t _vlen)
-        : VectorMicroInst(mnem, _machInst, __opClass, _microVl, _microIdx,
-                          _elen, _vlen)
+                 uint32_t _microIdx, uint32_t _elen, uint32_t _vlen)
+        : VectorMicroInst(mnem, _machInst, __opClass, _microIdx, _elen, _vlen)
     {
         this->flags[IsStore] = true;
     }
@@ -491,10 +581,9 @@ class VlWholeMicroInst : public VectorMicroInst
     Request::Flags memAccessFlags;
 
     VlWholeMicroInst(const char *mnem, ExtMachInst _machInst,
-          OpClass __opClass, uint32_t _microVl, uint32_t _microIdx,
-          uint32_t _elen, uint32_t _vlen)
-        : VectorMicroInst(mnem, _machInst, __opClass, _microVl, _microIdx,
-                          _elen, _vlen)
+                     OpClass __opClass, uint32_t _microIdx, uint32_t _elen,
+                     uint32_t _vlen)
+        : VectorMicroInst(mnem, _machInst, __opClass, _microIdx, _elen, _vlen)
     {}
 
     std::string generateDisassembly(
@@ -519,10 +608,9 @@ class VsWholeMicroInst : public VectorMicroInst
     Request::Flags memAccessFlags;
 
     VsWholeMicroInst(const char *mnem, ExtMachInst _machInst,
-                     OpClass __opClass, uint32_t _microVl,
-                     uint32_t _microIdx, uint32_t _elen, uint32_t _vlen)
-        : VectorMicroInst(mnem, _machInst, __opClass , _microVl,
-                          _microIdx, _elen, _vlen)
+                     OpClass __opClass, uint32_t _microIdx, uint32_t _elen,
+                     uint32_t _vlen)
+        : VectorMicroInst(mnem, _machInst, __opClass, _microIdx, _elen, _vlen)
     {}
 
     std::string generateDisassembly(
@@ -550,13 +638,12 @@ class VlElementMicroInst : public VectorMemMicroInst
     uint32_t regIdx;
     const bool has_rs2;
     VlElementMicroInst(const char *mnem, ExtMachInst _machInst,
-                      OpClass __opClass, uint32_t _regIdx,
-                      uint32_t _microIdx, uint32_t _microVl,
-                      uint32_t _offset, bool _has_rs2, uint32_t _elen,
-                      uint32_t _vlen)
-        : VectorMemMicroInst(mnem, _machInst, __opClass, _microVl,
-                            _microIdx, _offset, _elen, _vlen)
-        , regIdx(_regIdx),
+                       OpClass __opClass, uint32_t _regIdx, uint32_t _microIdx,
+                       uint32_t _offset, bool _has_rs2, uint32_t _elen,
+                       uint32_t _vlen)
+        : VectorMemMicroInst(mnem, _machInst, __opClass, _microIdx, _offset,
+                             _elen, _vlen),
+          regIdx(_regIdx),
           has_rs2(_has_rs2)
     {}
 
@@ -585,13 +672,12 @@ class VsElementMicroInst : public VectorMemMicroInst
     uint32_t regIdx;
     const bool has_rs2;
     VsElementMicroInst(const char *mnem, ExtMachInst _machInst,
-                      OpClass __opClass, uint32_t _regIdx,
-                      uint32_t _microIdx, uint32_t _microVl,
-                      uint32_t _offset, bool _has_rs2, uint32_t _elen,
-                      uint32_t _vlen)
-        : VectorMemMicroInst(mnem, _machInst, __opClass, _microVl,
-                            _microIdx, _offset, _elen, _vlen)
-        , regIdx(_regIdx),
+                       OpClass __opClass, uint32_t _regIdx, uint32_t _microIdx,
+                       uint32_t _offset, bool _has_rs2, uint32_t _elen,
+                       uint32_t _vlen)
+        : VectorMemMicroInst(mnem, _machInst, __opClass, _microIdx, _offset,
+                             _elen, _vlen),
+          regIdx(_regIdx),
           has_rs2(_has_rs2)
     {}
 
@@ -619,13 +705,14 @@ class VlIndexMicroInst : public VectorMemMicroInst
     uint32_t vs2RegIdx;
     uint32_t vs2ElemIdx;
     VlIndexMicroInst(const char *mnem, ExtMachInst _machInst,
-                    OpClass __opClass, uint32_t _vdRegIdx, uint32_t _vdElemIdx,
-                    uint32_t _vs2RegIdx, uint32_t _vs2ElemIdx, uint32_t _elen,
-                    uint32_t _vlen)
-        : VectorMemMicroInst(mnem, _machInst, __opClass, 1,
-                             0, 0, _elen, _vlen)
-        , vdRegIdx(_vdRegIdx), vdElemIdx(_vdElemIdx)
-        , vs2RegIdx(_vs2RegIdx), vs2ElemIdx(_vs2ElemIdx)
+                     OpClass __opClass, uint32_t _vdRegIdx,
+                     uint32_t _vdElemIdx, uint32_t _vs2RegIdx,
+                     uint32_t _vs2ElemIdx, uint32_t _elen, uint32_t _vlen)
+        : VectorMemMicroInst(mnem, _machInst, __opClass, 0, 0, _elen, _vlen),
+          vdRegIdx(_vdRegIdx),
+          vdElemIdx(_vdElemIdx),
+          vs2RegIdx(_vs2RegIdx),
+          vs2ElemIdx(_vs2ElemIdx)
     {}
 
     std::string generateDisassembly(
@@ -655,10 +742,11 @@ class VsIndexMicroInst : public VectorMemMicroInst
                      OpClass __opClass, uint32_t _vs3RegIdx,
                      uint32_t _vs3ElemIdx, uint32_t _vs2RegIdx,
                      uint32_t _vs2ElemIdx, uint32_t _elen, uint32_t _vlen)
-        : VectorMemMicroInst(mnem, _machInst, __opClass, 1, 0, 0, _elen,
-                             _vlen),
-          vs3RegIdx(_vs3RegIdx), vs3ElemIdx(_vs3ElemIdx),
-          vs2RegIdx(_vs2RegIdx), vs2ElemIdx(_vs2ElemIdx)
+        : VectorMemMicroInst(mnem, _machInst, __opClass, 0, 0, _elen, _vlen),
+          vs3RegIdx(_vs3RegIdx),
+          vs3ElemIdx(_vs3ElemIdx),
+          vs2RegIdx(_vs2RegIdx),
+          vs2ElemIdx(_vs2ElemIdx)
     {}
 
     std::string generateDisassembly(
@@ -701,10 +789,10 @@ class VMvWholeMicroInst : public VectorArithMicroInst
 {
   protected:
     VMvWholeMicroInst(const char *mnem, ExtMachInst _machInst,
-                      OpClass __opClass, uint32_t _microVl,
-                      uint32_t _microIdx, uint32_t _elen, uint32_t _vlen)
-        : VectorArithMicroInst(mnem, _machInst, __opClass, _microVl, _microIdx,
-                               _elen, _vlen)
+                      OpClass __opClass, uint32_t _microIdx, uint32_t _elen,
+                      uint32_t _vlen)
+        : VectorArithMicroInst(mnem, _machInst, __opClass, _microIdx, _elen,
+                               _vlen)
     {}
 
     std::string generateDisassembly(
@@ -715,8 +803,9 @@ class VMvWholeMicroInst : public VectorArithMicroInst
 class VMaskMergeMicroInst : public VectorArithMicroInst
 {
   private:
-    RegId srcRegIdxArr[NumVecInternalRegs];
+    RegId srcRegIdxArr[NumVecInternalRegs + 3];
     RegId destRegIdxArr[1];
+    uint8_t numMaskSrcs;
 
   public:
     size_t elemSize;
@@ -731,15 +820,11 @@ class VMaskMergeMicroInst : public VectorArithMicroInst
 class VxsatMicroInst : public VectorArithMicroInst
 {
   private:
-    bool* vxsat;
+    RegId srcRegIdxArr[8];
+
   public:
-    VxsatMicroInst(bool* Vxsat, ExtMachInst extMachInst, uint32_t _elen,
-                   uint32_t _vlen)
-        : VectorArithMicroInst("vxsat_micro", extMachInst, SimdMiscOp, 0, 0,
-                               _elen, _vlen)
-    {
-        vxsat = Vxsat;
-    }
+    VxsatMicroInst(ExtMachInst extMachInst, uint32_t _numSrcs, uint32_t _elen,
+                   uint32_t _vlen);
     Fault execute(ExecContext *, trace::InstRecord *) const override;
     std::string generateDisassembly(Addr, const loader::SymbolTable *)
         const override;
@@ -748,17 +833,14 @@ class VxsatMicroInst : public VectorArithMicroInst
 class VlFFTrimVlMicroOp : public VectorMicroInst
 {
   private:
-    RegId srcRegIdxArr[8];
-    RegId destRegIdxArr[0];
-    std::vector<StaticInstPtr>& microops;
+    RegId srcRegIdxArr[10];
+    RegId destRegIdxArr[1];
+    uint32_t numLoads;
 
   public:
-    VlFFTrimVlMicroOp(ExtMachInst _machInst, uint32_t _microVl,
-                      uint32_t _microIdx, uint32_t _elen, uint32_t _vlen,
-                      std::vector<StaticInstPtr>& _microops);
-    uint32_t calcVl() const;
+    VlFFTrimVlMicroOp(ExtMachInst _machInst, uint32_t _numLoads,
+                      uint32_t _elen, uint32_t _vlen);
     Fault execute(ExecContext *, trace::InstRecord *) const override;
-    std::unique_ptr<PCStateBase> branchTarget(ThreadContext *) const override;
     std::string generateDisassembly(Addr, const loader::SymbolTable *)
         const override;
 };
@@ -778,31 +860,23 @@ class VlSegMacroInst : public VectorMemMacroInst
 class VlSegMicroInst : public VectorMicroInst
 {
   public:
-    // faultIdx counts raw EEW slots; the trim microop converts to segments.
-    mutable bool trimVl;
-    mutable uint32_t faultIdx;
-    Fault handleMemFault(const Fault &fault, Addr vaddr) const override;
+    Fault handleMemFault(const Fault &fault, Addr vaddr, size_t req_size,
+                         ExecContext *xc) const override;
 
   protected:
     Request::Flags memAccessFlags;
     uint8_t regIdx;
-    const uint32_t elemOffset;
+    const uint32_t field;
     const uint32_t numFields;
 
     VlSegMicroInst(const char *mnem, ExtMachInst _machInst, OpClass __opClass,
-                   uint32_t _microVl, uint32_t _microIdx,
-                   uint32_t _numMicroops, uint32_t _field, uint32_t _numFields,
-                   uint32_t _elen, uint32_t _vlen)
-        : VectorMicroInst(mnem, _machInst, __opClass, _microVl, _microIdx,
-                          _elen, _vlen),
-          trimVl(false),
-          faultIdx(_microVl),
-          elemOffset(_microIdx * (_vlen / width_EEW(_machInst.width)) *
-                         _numFields +
-                     _field * _microVl),
+                   uint32_t _microIdx, uint32_t _numMicroops, uint32_t _field,
+                   uint32_t _numFields, uint32_t _elen, uint32_t _vlen)
+        : VectorMicroInst(mnem, _machInst, __opClass, _microIdx, _elen, _vlen),
+          field(_field),
           numFields(_numFields)
     {
-      this->flags[IsLoad] = true;
+        this->flags[IsLoad] = true;
     }
 
     std::string generateDisassembly(
@@ -812,20 +886,19 @@ class VlSegMicroInst : public VectorMicroInst
 class VlSegDeIntrlvMicroInst : public VectorArithMicroInst
 {
   private:
-    RegId srcRegIdxArr[NumVecInternalRegs + 2];
+    RegId srcRegIdxArr[NumVecInternalRegs + 4];
     RegId destRegIdxArr[1];
     uint32_t numSrcs;
     uint32_t numMicroops;
     uint32_t field;
     uint32_t sizeOfElement;
-    uint32_t micro_vl;
 
   public:
-    VlSegDeIntrlvMicroInst(ExtMachInst extMachInst, uint32_t _micro_vl,
-                            uint32_t _dstReg, uint32_t _numSrcs,
-                            uint32_t _microIdx, uint32_t _numMicroops,
-                            uint32_t _field, uint32_t _elen, uint32_t _vlen,
-                            uint32_t _sizeOfElement);
+    VlSegDeIntrlvMicroInst(ExtMachInst extMachInst, uint32_t _dstReg,
+                           uint32_t _numSrcs, uint32_t _microIdx,
+                           uint32_t _numMicroops, uint32_t _field,
+                           uint32_t _elen, uint32_t _vlen,
+                           uint32_t _sizeOfElement);
 
     Fault execute(ExecContext *, trace::InstRecord *) const override;
 
@@ -851,15 +924,12 @@ class VsSegMicroInst : public VectorMicroInst
     Request::Flags memAccessFlags;
     uint8_t regIdx;
 
-    VsSegMicroInst(const char *mnem, ExtMachInst _machInst,
-                   OpClass __opClass, uint32_t _microVl,
-                   uint32_t _microIdx, uint32_t _numMicroops,
-                   uint32_t _field, uint32_t _numFields,
-                   uint32_t _elen, uint32_t _vlen)
-        : VectorMicroInst(mnem, _machInst, __opClass, _microVl,
-                          _microIdx, _elen, _vlen)
+    VsSegMicroInst(const char *mnem, ExtMachInst _machInst, OpClass __opClass,
+                   uint32_t _microIdx, uint32_t _numMicroops, uint32_t _field,
+                   uint32_t _numFields, uint32_t _elen, uint32_t _vlen)
+        : VectorMicroInst(mnem, _machInst, __opClass, _microIdx, _elen, _vlen)
     {
-      this->flags[IsStore] = true;
+        this->flags[IsStore] = true;
     }
 
     std::string generateDisassembly(
@@ -869,20 +939,19 @@ class VsSegMicroInst : public VectorMicroInst
 class VsSegIntrlvMicroInst : public VectorArithMicroInst
 {
   private:
-    RegId srcRegIdxArr[NumVecInternalRegs];
+    RegId srcRegIdxArr[NumVecInternalRegs + 2];
     RegId destRegIdxArr[1];
     uint32_t numSrcs;
     uint32_t numMicroops;
     uint32_t field;
     uint32_t sizeOfElement;
-    uint32_t micro_vl;
 
   public:
-    VsSegIntrlvMicroInst(ExtMachInst extMachInst, uint32_t _micro_vl,
-                            uint32_t _dstReg, uint32_t _numSrcs,
-                            uint32_t _microIdx, uint32_t _numMicroops,
-                            uint32_t _field, uint32_t _elen, uint32_t _vlen,
-                            uint32_t _sizeOfElement);
+    VsSegIntrlvMicroInst(ExtMachInst extMachInst, uint32_t _dstReg,
+                         uint32_t _numSrcs, uint32_t _microIdx,
+                         uint32_t _numMicroops, uint32_t _field,
+                         uint32_t _elen, uint32_t _vlen,
+                         uint32_t _sizeOfElement);
 
     Fault execute(ExecContext *, trace::InstRecord *) const override;
 
@@ -907,15 +976,18 @@ class VCpyVsMicroInst : public VectorArithMicroInst
 class VPinVdMicroInst : public VectorArithMicroInst
 {
     private:
-        RegId srcRegIdxArr[3];
-        RegId destRegIdxArr[1];
+      RegId srcRegIdxArr[4];
+      RegId destRegIdxArr[1];
+      uint32_t elemBits;
 
-      public:
-        VPinVdMicroInst(ExtMachInst _machInst, uint32_t _microIdx,
-                        uint32_t _numVdPins, uint32_t _elen, uint32_t _vlen);
-        Fault execute(ExecContext *, trace::InstRecord *) const override;
-        std::string generateDisassembly(
-                Addr pc, const loader::SymbolTable *symtab) const override;
+    public:
+      VPinVdMicroInst(ExtMachInst _machInst, uint32_t _vdRegIdx,
+                      uint32_t _regGroupIdx, uint32_t _numVdPins,
+                      uint32_t _elemBits, uint32_t _elen, uint32_t _vlen);
+      Fault execute(ExecContext *, trace::InstRecord *) const override;
+      std::string
+      generateDisassembly(Addr pc,
+                          const loader::SymbolTable *symtab) const override;
 };
 
 } // namespace RiscvISA
