@@ -41,11 +41,13 @@
 #ifndef __PYTHON_EMBEDDED_HH__
 #define __PYTHON_EMBEDDED_HH__
 
-#include "pybind11/pybind11.h"
-
-#include <inttypes.h>
-
+#include <cstdint>
 #include <list>
+
+namespace pybind11
+{
+class object;
+}
 
 namespace gem5
 {
@@ -57,12 +59,12 @@ struct EmbeddedPython
 {
     const char *abspath;
     const char *modpath;
-    const uint8_t *code;
+    const std::uint8_t *code;
     int zlen;
     int len;
 
     EmbeddedPython(const char *abspath, const char *modpath,
-            const uint8_t *code, int zlen, int len);
+                   const std::uint8_t *code, int zlen, int len);
 
     pybind11::object getCode() const;
     bool addModule() const;
