@@ -69,6 +69,7 @@ class RiscvLinux : public Linux
         Bitfield<54> ZVFBFWMA;
         Bitfield<53> ZVFBFMIN;
         Bitfield<52> ZFBFMIN;
+        // Linux assigns bits 49-51 to SUPM, ZICNTR and ZIHPM.
         Bitfield<48> ZAWRS;
         Bitfield<47> ZCMOP;
         Bitfield<46> ZCF;
