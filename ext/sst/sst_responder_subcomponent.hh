@@ -58,7 +58,6 @@ class SSTResponderSubComponent: public SST::SubComponent
     gem5::SSTResponderInterface* sstResponder;
 
     SST::Interfaces::StandardMem* memoryInterface;
-    SST::TimeConverter* timeConverter;
     SST::Output* output;
     std::queue<gem5::PacketPtr> responseQueue;
 
@@ -72,7 +71,7 @@ class SSTResponderSubComponent: public SST::SubComponent
     ~SSTResponderSubComponent();
 
     void init(unsigned phase);
-    void setTimeConverter(SST::TimeConverter* tc);
+    void setTimeConverter(SST::TimeConverter tc);
     void setOutputStream(SST::Output* output_);
 
     void setResponseReceiver(gem5::OutgoingRequestBridge* gem5_bridge);
