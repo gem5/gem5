@@ -38,6 +38,7 @@
 #include "cpu/base.hh"
 #include "cpu/thread_context.hh"
 #include "debug/MatRegs.hh"
+#include "debug/RenameableMiscRegs.hh"
 #include "debug/X86.hh"
 #include "params/X86ISA.hh"
 #include "sim/serialize.hh"
@@ -153,6 +154,9 @@ RegClass vecElemClass(VecElemClass, VecElemClassName, 2, debug::IntRegs);
 RegClass vecPredRegClass(VecPredRegClass, VecPredRegClassName, 1,
         debug::IntRegs);
 RegClass matRegClass(MatRegClass, MatRegClassName, 0, debug::MatRegs);
+RegClass renameableMiscRegClass(RenameableMiscRegClass,
+                                RenameableMiscRegClassName, 0,
+                                debug::RenameableMiscRegs);
 
 } // anonymous namespace
 
@@ -177,6 +181,7 @@ ISA::ISA(const X86ISAParams &p)
     _regClasses.push_back(&vecElemClass);
     _regClasses.push_back(&vecPredRegClass);
     _regClasses.push_back(&matRegClass);
+    _regClasses.push_back(&renameableMiscRegClass);
     _regClasses.push_back(&ccRegClass);
     _regClasses.push_back(&miscRegClass);
 

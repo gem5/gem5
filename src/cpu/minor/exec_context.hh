@@ -160,6 +160,9 @@ class ExecContext : public gem5::ExecContext
             case CCRegClass:
                 cpu.executeStats[tid]->numCCRegReads++;
                 break;
+            case RenameableMiscRegClass:
+                cpu.executeStats[tid]->numRenameableMiscRegReads++;
+                break;
             case VecRegClass:
             case VecElemClass:
                 cpu.executeStats[tid]->numVecRegReads++;
@@ -187,6 +190,9 @@ class ExecContext : public gem5::ExecContext
                 break;
             case CCRegClass:
                 cpu.executeStats[tid]->numCCRegReads++;
+                break;
+            case RenameableMiscRegClass:
+                cpu.executeStats[tid]->numRenameableMiscRegReads++;
                 break;
             case VecRegClass:
             case VecElemClass:
@@ -237,6 +243,9 @@ class ExecContext : public gem5::ExecContext
             case CCRegClass:
                 cpu.executeStats[tid]->numCCRegWrites++;
                 break;
+            case RenameableMiscRegClass:
+                cpu.executeStats[tid]->numRenameableMiscRegWrites++;
+                break;
             case VecRegClass:
             case VecElemClass:
                 cpu.executeStats[tid]->numVecRegWrites++;
@@ -264,6 +273,9 @@ class ExecContext : public gem5::ExecContext
                 break;
             case CCRegClass:
                 cpu.executeStats[tid]->numCCRegWrites++;
+                break;
+            case RenameableMiscRegClass:
+                cpu.executeStats[tid]->numRenameableMiscRegWrites++;
                 break;
             case VecRegClass:
             case VecElemClass:

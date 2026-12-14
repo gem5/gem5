@@ -811,6 +811,10 @@ class BaseCPU : public ClockedObject
         statistics::Scalar numCCRegReads;
         statistics::Scalar numCCRegWrites;
 
+        /* Number of renameable misc register file accesses */
+        statistics::Scalar numRenameableMiscRegReads;
+        statistics::Scalar numRenameableMiscRegWrites;
+
         /* number of float alu accesses */
         statistics::Scalar numFpAluAccesses;
 

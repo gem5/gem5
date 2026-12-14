@@ -109,6 +109,8 @@ class SimpleExecContext : public ExecContext
                   &(cpu->executeStats[thread->threadId()]->numVecRegReads),
                   &(cpu->executeStats[thread->threadId()]->numVecPredRegReads),
                   &numMatRegReads,
+                  &(cpu->executeStats[thread->threadId()]
+                        ->numRenameableMiscRegReads),
                   &(cpu->executeStats[thread->threadId()]->numCCRegReads)},
               numRegWrites{
                   &(cpu->executeStats[thread->threadId()]->numIntRegWrites),
@@ -118,6 +120,8 @@ class SimpleExecContext : public ExecContext
                   &(cpu->executeStats[thread->threadId()]
                         ->numVecPredRegWrites),
                   &numMatRegWrites,
+                  &(cpu->executeStats[thread->threadId()]
+                        ->numRenameableMiscRegWrites),
                   &(cpu->executeStats[thread->threadId()]->numCCRegWrites)}
         {
             idleFraction = statistics::constant(1.0) - notIdleFraction;

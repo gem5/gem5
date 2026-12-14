@@ -164,6 +164,9 @@ printRegName(std::ostream &os, const RegId& reg)
       case CCRegClass:
         os << 'c' << reg.index();
         break;
+      case RenameableMiscRegClass:
+          os << "rm" << reg.index();
+          break;
       default:
         panic("Unknown register class: %d", (int)reg.classValue());
     }

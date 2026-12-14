@@ -99,6 +99,10 @@ class PhysRegFile
     RegFile matRegFile;
     std::vector<PhysRegId> matRegIds;
 
+    /** Renameable misc register file. */
+    RegFile rmiscRegFile;
+    std::vector<PhysRegId> rmiscRegIds;
+
     /** Condition-code register file. */
     RegFile ccRegFile;
     std::vector<PhysRegId> ccRegIds;
@@ -137,6 +141,11 @@ class PhysRegFile
     unsigned numPhysicalMatRegs;
 
     /**
+     * Number of physical renameable misc registers
+     */
+    unsigned numPhysicalRenameableMiscRegs;
+
+    /**
      * Number of physical CC registers
      */
     unsigned numPhysicalCCRegs;
@@ -152,6 +161,7 @@ class PhysRegFile
     PhysRegFile(CPU *_cpu, unsigned _numPhysicalIntRegs,
                 unsigned _numPhysicalFloatRegs, unsigned _numPhysicalVecRegs,
                 unsigned _numPhysicalVecPredRegs, unsigned _numPhysicalMatRegs,
+                unsigned _numPhysicalRenameableMiscRegs,
                 unsigned _numPhysicalCCRegs,
                 const BaseISA::RegClasses &classes);
 
@@ -197,6 +207,13 @@ class PhysRegFile
             DPRINTF(IEW, "RegFile: Access to vector element register %i "
                     "has data %#x\n", idx, val);
             return val;
+          case RenameableMiscRegClass:
+              val = rmiscRegFile.reg(idx);
+              DPRINTF(IEW,
+                      "RegFile: Access to renameable misc register %i "
+                      "has data %#x\n",
+                      idx, val);
+              return val;
           case CCRegClass:
             val = ccRegFile.reg(idx);
             DPRINTF(IEW, "RegFile: Access to cc register %i has data %#x\n",
@@ -238,6 +255,9 @@ class PhysRegFile
             DPRINTF(IEW, "RegFile: Access to matrix register %i, has "
                     "data %s\n", idx, matRegFile.regClass.valString(val));
             break;
+          case RenameableMiscRegClass:
+              *(RegVal *)val = getReg(phys_reg);
+              break;
           case CCRegClass:
             *(RegVal *)val = getReg(phys_reg);
             break;
@@ -288,6 +308,13 @@ class PhysRegFile
             DPRINTF(IEW, "RegFile: Setting vector element register %i to "
                     "%#x\n", idx, val);
             break;
+          case RenameableMiscRegClass:
+              rmiscRegFile.reg(idx) = val;
+              DPRINTF(IEW,
+                      "RegFile: Setting renameable misc register %i to "
+                      "%#x\n",
+                      idx, val);
+              break;
           case CCRegClass:
             ccRegFile.reg(idx) = val;
             DPRINTF(IEW, "RegFile: Setting cc register %i to %#x\n",
@@ -329,6 +356,9 @@ class PhysRegFile
                     idx, matRegFile.regClass.valString(val));
             matRegFile.set(idx, val);
             break;
+          case RenameableMiscRegClass:
+              setReg(phys_reg, *(RegVal *)val);
+              break;
           case CCRegClass:
             setReg(phys_reg, *(RegVal *)val);
             break;

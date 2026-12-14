@@ -59,6 +59,7 @@
 #include "debug/Arm.hh"
 #include "debug/LLSC.hh"
 #include "debug/MatRegs.hh"
+#include "debug/RenameableMiscRegs.hh"
 #include "debug/VecPredRegs.hh"
 #include "debug/VecRegs.hh"
 #include "dev/arm/generic_timer.hh"
@@ -84,6 +85,9 @@ namespace
 
 /* Not applicable to ARM */
 RegClass floatRegClass(FloatRegClass, FloatRegClassName, 0, debug::FloatRegs);
+RegClass renameableMiscRegClass(RenameableMiscRegClass,
+                                RenameableMiscRegClassName, 0,
+                                debug::RenameableMiscRegs);
 
 } // anonymous namespace
 
@@ -96,6 +100,7 @@ ISA::ISA(const Params &p) : BaseISA(p, "arm"), system(NULL),
     _regClasses.push_back(&vecElemClass);
     _regClasses.push_back(&vecPredRegClass);
     _regClasses.push_back(&matRegClass);
+    _regClasses.push_back(&renameableMiscRegClass);
     _regClasses.push_back(&ccRegClass);
     _regClasses.push_back(&miscRegClass);
 
