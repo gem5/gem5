@@ -291,6 +291,10 @@ namespace Aarch64
             return new Dmb64(machInst);
           case 0x6:
             return new Isb64(machInst, crm);
+          case 0x7:
+            if (bits(machInst, 18, 16) != 0b011 || crm != 0x0)
+                return new Unknown64(machInst);
+            return new Sb64(machInst);
           default:
             return new Unknown64(machInst);
         }
@@ -342,6 +346,9 @@ namespace Aarch64
                     return new MrsNZCV64(machInst, rt, miscReg);
                   case MISCREG_DC_CIVAC_Xt:
                   case MISCREG_DC_CVAC_Xt:
+                  case MISCREG_DC_CVAU_Xt:
+                  case MISCREG_DC_CVAP_Xt:
+                  case MISCREG_DC_CVADP_Xt:
                   case MISCREG_DC_IVAC_Xt:
                   case MISCREG_DC_ZVA_Xt:
                     return new Unknown64(machInst);
@@ -369,6 +376,10 @@ namespace Aarch64
                     return new Dczva(machInst, rt, miscReg);
                   case MISCREG_DC_CVAU_Xt:
                     return new Dccvau(machInst, rt, miscReg);
+                  case MISCREG_DC_CVAP_Xt:
+                    return new Dccvap(machInst, rt, miscReg);
+                  case MISCREG_DC_CVADP_Xt:
+                    return new Dccvadp(machInst, rt, miscReg);
                   case MISCREG_DC_CVAC_Xt:
                     return new Dccvac(machInst, rt, miscReg);
                   case MISCREG_DC_CIVAC_Xt:
@@ -502,6 +513,10 @@ namespace Aarch64
     StaticInstPtr
     decodePstate(ExtMachInst machInst)
     {
+        if (bits(machInst, 4, 0) != 0x1f) {
+            return new Unknown64(machInst);
+        }
+
         uint8_t op1 = bits(machInst, 18, 16);
         uint8_t crm = bits(machInst, 11, 8);
         uint8_t op2 = bits(machInst, 7, 5);
@@ -530,6 +545,10 @@ namespace Aarch64
             // SP
             return new MsrImm64(
                 machInst, MISCREG_SPSEL, crm);
+          case 0x19:
+            // SSBS
+            return new MsrImm64(
+                machInst, MISCREG_SSBS, crm);
           case 0x1b:
             // SVE SVCR - SMSTART/SMSTOP
             return decodeSmeMgmt(machInst);
@@ -1516,6 +1535,19 @@ namespace Aarch64
                       default:
                         GEM5_UNREACHABLE;
                     }
+                  case 0x8:
+                    switch (size) {
+                      case 0x0:
+                        return new STLLRB64(machInst, rt, rnsp);
+                      case 0x1:
+                        return new STLLRH64(machInst, rt, rnsp);
+                      case 0x2:
+                        return new STLLRW64(machInst, rt, rnsp);
+                      case 0x3:
+                        return new STLLRX64(machInst, rt, rnsp);
+                      default:
+                        GEM5_UNREACHABLE;
+                    }
                   case 0x9:
                     switch (size) {
                       case 0x0:
@@ -1552,6 +1584,19 @@ namespace Aarch64
                         return new CASL32(machInst, rt, rnsp, rs);
                       case 0x3:
                         return new CASL64(machInst, rt, rnsp, rs);
+                      default:
+                        GEM5_UNREACHABLE;
+                    }
+                  case 0xc:
+                    switch (size) {
+                      case 0x0:
+                        return new LDLARB64(machInst, rt, rnsp);
+                      case 0x1:
+                        return new LDLARH64(machInst, rt, rnsp);
+                      case 0x2:
+                        return new LDLARW64(machInst, rt, rnsp);
+                      case 0x3:
+                        return new LDLARX64(machInst, rt, rnsp);
                       default:
                         GEM5_UNREACHABLE;
                     }

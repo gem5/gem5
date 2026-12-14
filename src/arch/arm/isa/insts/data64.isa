@@ -1,6 +1,7 @@
 // -*- mode:c++ -*-
 
 // Copyright (c) 2011-2013, 2016-2025 Arm Limited
+// Copyright 2026 Google LLC
 // All rights reserved
 //
 // The license below extends only to copyright in the software and shall
@@ -537,6 +538,32 @@ let {{
     exec_output += DCStore64Execute.subst(msrDCCVACIop);
     exec_output += DCStore64InitiateAcc.subst(msrDCCVACIop);
     exec_output += Store64CompleteAcc.subst(msrDCCVACIop);
+
+    msrDCCVAPIop = ArmInstObjParams("dc cvap", "Dccvap", "SysDC64",
+                                    { "ea_code" : msrdccvac_ea_code,
+                                      "memacc_code" : ';',
+                                      "use_uops" : 0,
+                                      "op_wb" : ";",
+                                      "fa_code" : cachem_fa},
+                                    ['IsStore']);
+    header_output += DCStore64Declare.subst(msrDCCVAPIop);
+    decoder_output += DCStore64Constructor.subst(msrDCCVAPIop);
+    exec_output += DCStore64Execute.subst(msrDCCVAPIop);
+    exec_output += DCStore64InitiateAcc.subst(msrDCCVAPIop);
+    exec_output += Store64CompleteAcc.subst(msrDCCVAPIop);
+
+    msrDCCVADPIop = ArmInstObjParams("dc cvadp", "Dccvadp", "SysDC64",
+                                     { "ea_code" : msrdccvac_ea_code,
+                                       "memacc_code" : ';',
+                                       "use_uops" : 0,
+                                       "op_wb" : ";",
+                                       "fa_code" : cachem_fa},
+                                     ['IsStore']);
+    header_output += DCStore64Declare.subst(msrDCCVADPIop);
+    decoder_output += DCStore64Constructor.subst(msrDCCVADPIop);
+    exec_output += DCStore64Execute.subst(msrDCCVADPIop);
+    exec_output += DCStore64InitiateAcc.subst(msrDCCVADPIop);
+    exec_output += Store64CompleteAcc.subst(msrDCCVADPIop);
 
 
     msrdccivac_ea_code = msr_check_code

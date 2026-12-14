@@ -149,6 +149,8 @@ MiscRegImmOp64::miscRegImm() const
         return (imm & 0x1) << 22;
       case MISCREG_UAO:
         return (imm & 0x1) << 23;
+      case MISCREG_SSBS:
+        return (imm & 0x1) << 12;
       default:
         panic("Not a valid PSTATE field register\n");
     }

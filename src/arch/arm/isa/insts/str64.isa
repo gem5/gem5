@@ -338,6 +338,15 @@ let {{
     StoreRaw64("stlrh", "STLRH64", size=2, flavor="release").emit()
     StoreRaw64("stlrb", "STLRB64", size=1, flavor="release").emit()
 
+    StoreRaw64("stllr", "STLLRX64", size=8, flavor="release",
+               ext="ArmExtension::FEAT_LOR").emit()
+    StoreRaw64("stllr", "STLLRW64", size=4, flavor="release",
+               ext="ArmExtension::FEAT_LOR").emit()
+    StoreRaw64("stllrh", "STLLRH64", size=2, flavor="release",
+               ext="ArmExtension::FEAT_LOR").emit()
+    StoreRaw64("stllrb", "STLLRB64", size=1, flavor="release",
+               ext="ArmExtension::FEAT_LOR").emit()
+
     StoreImm64("stlurb", "STLURB64_IMM", size=1, flavor="release",
                ext="ArmExtension::FEAT_LRCPC2").emit()
     StoreImm64("stlurh", "STLURH64_IMM", size=2, flavor="release",

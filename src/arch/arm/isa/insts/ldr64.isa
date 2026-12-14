@@ -494,6 +494,15 @@ let {{
     LoadRaw64("ldarh", "LDARH64", size=2, flavor="acquire").emit()
     LoadRaw64("ldarb", "LDARB64", size=1, flavor="acquire").emit()
 
+    LoadRaw64("ldlar", "LDLARX64", size=8, flavor="acquire",
+              ext="ArmExtension::FEAT_LOR").emit()
+    LoadRaw64("ldlar", "LDLARW64", size=4, flavor="acquire",
+              ext="ArmExtension::FEAT_LOR").emit()
+    LoadRaw64("ldlarh", "LDLARH64", size=2, flavor="acquire",
+              ext="ArmExtension::FEAT_LOR").emit()
+    LoadRaw64("ldlarb", "LDLARB64", size=1, flavor="acquire",
+              ext="ArmExtension::FEAT_LOR").emit()
+
     LoadImm64("ldapurb", "LDAPURB64_IMM", size=1,
               sign=False, flavor="acquire_pc",
               ext="ArmExtension::FEAT_LRCPC2").emit()
