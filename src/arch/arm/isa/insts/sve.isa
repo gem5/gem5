@@ -1,4 +1,5 @@
 // Copyright (c) 2017-2020, 2025-2026 ARM Limited
+// Copyright 2026 Google LLC
 // All rights reserved
 //
 // The license below extends only to copyright in the software and shall
@@ -2468,7 +2469,7 @@ let {{
         else:
             code += '''
             const Element& srcElem1 = AA64FpDestMerge_x[i];
-            Element srcElem2 = imm;'''
+            [[maybe_unused]] Element srcElem2 = imm;'''
         code += '''
             Element destElem = 0;'''
         if predType != PredType.NONE:
@@ -6645,15 +6646,28 @@ let {{
                      smallUnsignedTypes, rsubhnCode, uptTop=True)
     # SABA
     abaCode = '''
-            destElem += (srcElem1 > srcElem2) ? (srcElem1 - srcElem2) :
-                                                (srcElem2 - srcElem1);
+            using UElement = std::make_unsigned_t<Element>;
+            UElement diff = (srcElem1 > srcElem2) ?
+                static_cast<UElement>(static_cast<UElement>(srcElem1) -
+                                      static_cast<UElement>(srcElem2)) :
+                static_cast<UElement>(static_cast<UElement>(srcElem2) -
+                                      static_cast<UElement>(srcElem1));
+            destElem = static_cast<Element>(
+                static_cast<UElement>(destElem) + diff);
     '''
     sveTerInst('saba', 'Saba', 'SimdAluOp', signedTypes, abaCode)
     # SABALB
     abalCode = '''
-            destElem += (srcElem1 > srcElem2) ?
-                ((BigElement)srcElem1 - (BigElement)srcElem2) :
-                ((BigElement)srcElem2 - (BigElement)srcElem1);
+            using UBigElement = std::make_unsigned_t<BigElement>;
+            UBigElement a =
+                static_cast<UBigElement>(static_cast<BigElement>(srcElem1));
+            UBigElement b =
+                static_cast<UBigElement>(static_cast<BigElement>(srcElem2));
+            UBigElement diff = (srcElem1 > srcElem2) ?
+                static_cast<UBigElement>(a - b) :
+                static_cast<UBigElement>(b - a);
+            destElem = static_cast<BigElement>(
+                static_cast<UBigElement>(destElem) + diff);
     '''
     sveTerLongInst('sabalb', 'Sabalb', 'SimdAluOp', smallSignedTypes,
                     abalCode)
@@ -6662,8 +6676,12 @@ let {{
                     abalCode, uptTop=True)
     # SABD
     abdCode = '''
-            destElem = (srcElem1 > srcElem2) ? (srcElem1 - srcElem2) :
-                                               (srcElem2 - srcElem1);
+            using UElement = std::make_unsigned_t<Element>;
+            destElem = static_cast<Element>((srcElem1 > srcElem2) ?
+                static_cast<UElement>(static_cast<UElement>(srcElem1) -
+                                      static_cast<UElement>(srcElem2)) :
+                static_cast<UElement>(static_cast<UElement>(srcElem2) -
+                                      static_cast<UElement>(srcElem1)));
     '''
     sveBinInst('sabd', 'Sabd', 'SimdAluOp', signedTypes, abdCode,
                PredType.MERGE, True)
@@ -7017,38 +7035,35 @@ let {{
     sveUnaryInst('sqabs', 'Sqabs', 'SimdAluOp', signedTypes, sqabsCode,
                  PredType.MERGE)
     # SQADD (immediate)
-    sqaddImmCode =  '''
-            if (sizeof(Element) <= 2) {
-                int64_t srcElem1_wide = srcElem1;
-                int64_t destElem_wide = srcElem1_wide + imm;
-                if (destElem_wide > std::numeric_limits<Element>::max()) {
-                    destElem = std::numeric_limits<Element>::max();
-                } else {
-                    destElem = destElem_wide;
-                }
+    sqaddImmCode = '''
+            using UElement = std::make_unsigned_t<Element>;
+            uint64_t delta = static_cast<uint64_t>(imm);
+            UElement dist_to_max = static_cast<UElement>(
+                static_cast<UElement>(std::numeric_limits<Element>::max()) -
+                static_cast<UElement>(srcElem1));
+            if (delta >= dist_to_max) {
+                destElem = std::numeric_limits<Element>::max();
             } else {
-                destElem = srcElem1 + srcElem2;
-                bool negDest = (destElem < 0);
-                bool negSrc1 = (srcElem1 < 0);
-                bool negSrc2 = (srcElem2 < 0);
-                if ((negDest != negSrc1) && (negSrc1 == negSrc2)) {
-                    destElem = std::numeric_limits<Element>::min();
-                    if (negDest)
-                        destElem -= 1;
-                }
+                destElem = static_cast<Element>(
+                    static_cast<UElement>(srcElem1) +
+                    static_cast<UElement>(delta));
             }
     '''
     sveWideImmInst('sqadd', 'SqaddImm', 'SimdAddOp', signedTypes, sqaddImmCode)
     # SQADD (vectors, predicated)
     sqaddCode = '''
-            destElem = srcElem1 + srcElem2;
-            bool negDest = (destElem < 0);
-            bool negSrc1 = (srcElem1 < 0);
-            bool negSrc2 = (srcElem2 < 0);
-            if ((negDest != negSrc1) && (negSrc1 == negSrc2)) {
-                destElem = std::numeric_limits<Element>::min();
-                if (negDest)
-                    destElem -= 1;
+            using UElement = std::make_unsigned_t<Element>;
+            UElement ures = static_cast<UElement>(
+                static_cast<UElement>(srcElem1) +
+                static_cast<UElement>(srcElem2));
+            Element res = static_cast<Element>(ures);
+            if (((srcElem1 < 0) == (srcElem2 < 0)) &&
+                ((res < 0) != (srcElem1 < 0))) {
+                destElem = (srcElem1 < 0) ?
+                    std::numeric_limits<Element>::min() :
+                    std::numeric_limits<Element>::max();
+            } else {
+                destElem = res;
             }
     '''
     sveBinInst('sqadd', 'SqaddPred', 'SimdAddOp', signedTypes, sqaddCode,
@@ -7084,13 +7099,16 @@ let {{
                           sqcvtunCode)
     # SQDECB, SQDECH, SQDECW, SQDECD (scalar, 32-bit)
     sqdecCode = '''
-        destElem = srcElem1 - (count * imm);
-        bool negDest = (destElem < 0);
-        bool negSrc = (srcElem1 < 0);
-        if (!negDest && negSrc) {
+        using UType = std::make_unsigned_t<%(dstType)s>;
+        uint64_t delta = static_cast<uint64_t>(count) * imm;
+        UType dist_to_min = static_cast<UType>(
+            static_cast<UType>(srcElem1) -
+            static_cast<UType>(std::numeric_limits<%(dstType)s>::min()));
+        if (delta >= dist_to_min) {
+            destElem = std::numeric_limits<%(dstType)s>::min();
+        } else {
             destElem = static_cast<%(dstType)s>(
-                (%(dstType)s)1 << (sizeof(%(dstType)s) * 8 - 1)
-                );
+                static_cast<UType>(srcElem1) - static_cast<UType>(delta));
         }
     '''
     sveElemCountInst('sqdec', 'Sqdec32', 'SimdAluOp', signedTypes,
@@ -7106,19 +7124,21 @@ let {{
             dstIs32b = False)
     # SQDECP (scalar, 32-bit)
     sqdecpCode = '''
-        destElem = srcElem - count;
-        bool negDest = (destElem < 0);
-        bool negSrc = (srcElem < 0);
-        bool posCount = (count >= 0);
-        if ((negDest != negSrc) && (negSrc == posCount)) {
-            destElem = std::numeric_limits<%s>::min();
-            if (negDest)
-                destElem -= 1;
+        using UType = std::make_unsigned_t<%(dstType)s>;
+        uint64_t delta = static_cast<uint64_t>(count);
+        UType dist_to_min = static_cast<UType>(
+            static_cast<UType>(srcElem) -
+            static_cast<UType>(std::numeric_limits<%(dstType)s>::min()));
+        if (delta >= dist_to_min) {
+            destElem = std::numeric_limits<%(dstType)s>::min();
+        } else {
+            destElem = static_cast<%(dstType)s>(
+                static_cast<UType>(srcElem) - static_cast<UType>(delta));
         }
     '''
     sqdecp32Code = '''
         int32_t srcElem = WDest;
-        int32_t destElem;''' + (sqdecpCode % 'int32_t') + '''
+        int32_t destElem;''' + (sqdecpCode % {'dstType': 'int32_t'}) + '''
         if (destElem < 0) {
             XDest = static_cast<uint32_t>(destElem) | ~mask(32);
         } else {
@@ -7130,14 +7150,14 @@ let {{
     # SQDECP (scalar, 64-bit)
     sqdecp64Code = '''
         int64_t srcElem = XDest;
-        int64_t destElem;''' + (sqdecpCode % 'int64_t') + '''
+        int64_t destElem;''' + (sqdecpCode % {'dstType': 'int64_t'}) + '''
         XDest = destElem;
     '''
     svePredCountInst('sqdecp', 'Sqdecp64', 'SimdAluOp', signedTypes,
                      sqdecp64Code, DestType.Scalar, SrcSize.Src64bit)
     # SQDECP (vector)
     svePredCountInst('sqdecp', 'Sqdecpv', 'SimdAluOp', signedTypes,
-                     sqdecpCode % 'Element', DestType.Vector)
+                     sqdecpCode % {'dstType': 'Element'}, DestType.Vector)
     # SQDMLALB (indexed)
     sqdmlalCode = '''
         BigElement midElem = (2 * (int64_t)srcElem1 * (int64_t)srcElem2);
@@ -7241,14 +7261,16 @@ let {{
                    ('int8_t','int16_t','int32_t',), sqdmullCode, uptTop = True)
     # SQINCB, SQINCH, SQINCW, SQINCD (scalar, 32-bit)
     sqincCode = '''
-        destElem = srcElem1 + (count * imm);
-        bool negDest = (destElem < 0);
-        bool negSrc = (srcElem1 < 0);
-        if (negDest && !negSrc) {
+        using UType = std::make_unsigned_t<%(dstType)s>;
+        uint64_t delta = static_cast<uint64_t>(count) * imm;
+        UType dist_to_max = static_cast<UType>(
+            static_cast<UType>(std::numeric_limits<%(dstType)s>::max()) -
+            static_cast<UType>(srcElem1));
+        if (delta >= dist_to_max) {
+            destElem = std::numeric_limits<%(dstType)s>::max();
+        } else {
             destElem = static_cast<%(dstType)s>(
-                (%(dstType)s)1 << (sizeof(%(dstType)s) * 8 - 1)
-                );
-            destElem -= 1;
+                static_cast<UType>(srcElem1) + static_cast<UType>(delta));
         }
     '''
     sveElemCountInst('sqinc', 'Sqinc32', 'SimdAluOp', signedTypes,
@@ -7264,19 +7286,21 @@ let {{
                      destType = DestType.Vector, dstIs32b = False)
     # SQINCP (scalar, 32-bit)
     sqincpCode = '''
-        destElem = srcElem + count;
-        bool negDest = (destElem < 0);
-        bool negSrc = (srcElem < 0);
-        bool negCount = (count < 0);
-        if ((negDest != negSrc) && (negSrc == negCount)) {
-            destElem = std::numeric_limits<%s>::min();
-            if (negDest)
-                destElem -= 1;
+        using UType = std::make_unsigned_t<%(dstType)s>;
+        uint64_t delta = static_cast<uint64_t>(count);
+        UType dist_to_max = static_cast<UType>(
+            static_cast<UType>(std::numeric_limits<%(dstType)s>::max()) -
+            static_cast<UType>(srcElem));
+        if (delta >= dist_to_max) {
+            destElem = std::numeric_limits<%(dstType)s>::max();
+        } else {
+            destElem = static_cast<%(dstType)s>(
+                static_cast<UType>(srcElem) + static_cast<UType>(delta));
         }
     '''
     sqincp32Code = '''
         int32_t srcElem = WDest;
-        int32_t destElem;''' + (sqincpCode % 'int32_t') + '''
+        int32_t destElem;''' + (sqincpCode % {'dstType': 'int32_t'}) + '''
         if (destElem < 0) {
             XDest = static_cast<uint32_t>(destElem) | ~mask(32);
         } else {
@@ -7288,14 +7312,14 @@ let {{
     # SQINCP (scalar, 64-bit)
     sqincp64Code = '''
         int64_t srcElem = XDest;
-        int64_t destElem;''' + (sqincpCode % 'int64_t') + '''
+        int64_t destElem;''' + (sqincpCode % {'dstType': 'int64_t'}) + '''
         XDest = destElem;
     '''
     svePredCountInst('sqincp', 'Sqincp64', 'SimdAluOp', signedTypes,
                      sqincp64Code, DestType.Scalar, SrcSize.Src64bit)
     # SQINCP (vector)
     svePredCountInst('sqincp', 'Sqincpv', 'SimdAluOp', signedTypes,
-                     sqincpCode % 'Element', DestType.Vector)
+                     sqincpCode % {'dstType': 'Element'}, DestType.Vector)
     # SQNEG
     sqnegCode = '''
         if (srcElem1 == (Element)(std::numeric_limits<Element>::min())) {
@@ -7742,38 +7766,35 @@ let {{
     sveBinNarrowInst('sqshrunt', 'Sqshrunt', 'SimdShiftOp',
                      smallSignedTypes, sqshrunCode, isImm=True, uptTop=True)
     # SQSUB (immediate)
-    sqsubImmCode =  '''
-            if (sizeof(Element) <= 2) {
-                int64_t srcElem1_wide = srcElem1;
-                int64_t destElem_wide = srcElem1_wide - imm;
-                if (destElem_wide < std::numeric_limits<Element>::min()) {
-                    destElem = std::numeric_limits<Element>::min();
-                } else {
-                    destElem = destElem_wide;
-                }
+    sqsubImmCode = '''
+            using UElement = std::make_unsigned_t<Element>;
+            uint64_t delta = static_cast<uint64_t>(imm);
+            UElement dist_to_min = static_cast<UElement>(
+                static_cast<UElement>(srcElem1) -
+                static_cast<UElement>(std::numeric_limits<Element>::min()));
+            if (delta >= dist_to_min) {
+                destElem = std::numeric_limits<Element>::min();
             } else {
-                destElem = srcElem1 - srcElem2;
-                bool negDest = (destElem < 0);
-                bool negSrc1 = (srcElem1 < 0);
-                bool posSrc2 = (srcElem2 >= 0);
-                if ((negDest != negSrc1) && (negSrc1 == posSrc2)) {
-                    destElem = std::numeric_limits<Element>::min();
-                    if (negDest)
-                        destElem -= 1;
-                }
+                destElem = static_cast<Element>(
+                    static_cast<UElement>(srcElem1) -
+                    static_cast<UElement>(delta));
             }
     '''
     sveWideImmInst('sqsub', 'SqsubImm', 'SimdAddOp', signedTypes, sqsubImmCode)
     # SQSUB (vectors, predicated)
     sqsubCode = '''
-            destElem = srcElem1 - srcElem2;
-            bool negDest = (destElem < 0);
-            bool negSrc1 = (srcElem1 < 0);
-            bool posSrc2 = (srcElem2 >= 0);
-            if ((negDest != negSrc1) && (negSrc1 == posSrc2)) {
-                destElem = std::numeric_limits<Element>::min();
-                if (negDest)
-                    destElem -= 1;
+            using UElement = std::make_unsigned_t<Element>;
+            UElement ures = static_cast<UElement>(
+                static_cast<UElement>(srcElem1) -
+                static_cast<UElement>(srcElem2));
+            Element res = static_cast<Element>(ures);
+            if (((srcElem1 < 0) != (srcElem2 < 0)) &&
+                ((res < 0) != (srcElem1 < 0))) {
+                destElem = (srcElem1 < 0) ?
+                    std::numeric_limits<Element>::min() :
+                    std::numeric_limits<Element>::max();
+            } else {
+                destElem = res;
             }
     '''
     sveBinInst('sqsub', 'SqsubPred', 'SimdAddOp', signedTypes, sqsubCode,
@@ -7782,14 +7803,18 @@ let {{
     sveBinInst('sqsub', 'Sqsub', 'SimdAddOp', signedTypes, sqsubCode)
     # SQSUBR
     sqsubrCode = '''
-            destElem = srcElem2 - srcElem1;
-            bool negDest = (destElem < 0);
-            bool negSrc1 = (srcElem2 < 0);
-            bool posSrc2 = (srcElem1 >= 0);
-            if ((negDest != negSrc1) && (negSrc1 == posSrc2)) {
-                destElem = std::numeric_limits<Element>::min();
-                if (negDest)
-                    destElem -= 1;
+            using UElement = std::make_unsigned_t<Element>;
+            UElement ures = static_cast<UElement>(
+                static_cast<UElement>(srcElem2) -
+                static_cast<UElement>(srcElem1));
+            Element res = static_cast<Element>(ures);
+            if (((srcElem2 < 0) != (srcElem1 < 0)) &&
+                ((res < 0) != (srcElem2 < 0))) {
+                destElem = (srcElem2 < 0) ?
+                    std::numeric_limits<Element>::min() :
+                    std::numeric_limits<Element>::max();
+            } else {
+                destElem = res;
             }
     '''
     sveBinInst('sqsubr', 'SqsubrPred', 'SimdAddOp', signedTypes, sqsubrCode,

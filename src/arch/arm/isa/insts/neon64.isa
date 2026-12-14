@@ -1,6 +1,7 @@
 // -*- mode: c++ -*-
 
 // Copyright (c) 2012-2013, 2015-2018, 2020, 2024-2026 Arm Limited
+// Copyright 2026 Google LLC
 // All rights reserved
 //
 // The license below extends only to copyright in the software and shall
@@ -2318,8 +2319,14 @@ let {{
                         rsubhnCode, hi=True)
     # SABA
     abaCode = '''
-            destElem += (srcElem1 > srcElem2) ? (srcElem1 - srcElem2) :
-                                                (srcElem2 - srcElem1);
+            using UElement = std::make_unsigned_t<Element>;
+            UElement diff = (srcElem1 > srcElem2) ?
+                static_cast<UElement>(static_cast<UElement>(srcElem1) -
+                                      static_cast<UElement>(srcElem2)) :
+                static_cast<UElement>(static_cast<UElement>(srcElem2) -
+                                      static_cast<UElement>(srcElem1));
+            destElem = static_cast<Element>(
+                static_cast<UElement>(destElem) + diff);
     '''
     threeEqualRegInstX("saba", "SabaDX", "SimdAddAccOp", smallSignedTypes, 2,
                        abaCode, True)
@@ -2327,9 +2334,16 @@ let {{
                        abaCode, True)
     # SABAL, SABAL2
     abalCode = '''
-            destElem += (srcElem1 > srcElem2) ?
-                ((BigElement)srcElem1 - (BigElement)srcElem2) :
-                ((BigElement)srcElem2 - (BigElement)srcElem1);
+            using UBigElement = std::make_unsigned_t<BigElement>;
+            UBigElement a =
+                static_cast<UBigElement>(static_cast<BigElement>(srcElem1));
+            UBigElement b =
+                static_cast<UBigElement>(static_cast<BigElement>(srcElem2));
+            UBigElement diff = (srcElem1 > srcElem2) ?
+                static_cast<UBigElement>(a - b) :
+                static_cast<UBigElement>(b - a);
+            destElem = static_cast<BigElement>(
+                static_cast<UBigElement>(destElem) + diff);
     '''
     threeRegLongInstX("sabal", "SabalX", "SimdAddAccOp", smallSignedTypes,
                       abalCode, True)
@@ -2337,8 +2351,12 @@ let {{
                       abalCode, True, hi=True)
     # SABD
     abdCode = '''
-            destElem = (srcElem1 > srcElem2) ? (srcElem1 - srcElem2) :
-                                               (srcElem2 - srcElem1);
+            using UElement = std::make_unsigned_t<Element>;
+            destElem = static_cast<Element>((srcElem1 > srcElem2) ?
+                static_cast<UElement>(static_cast<UElement>(srcElem1) -
+                                      static_cast<UElement>(srcElem2)) :
+                static_cast<UElement>(static_cast<UElement>(srcElem2) -
+                                      static_cast<UElement>(srcElem1)));
     '''
     threeEqualRegInstX("sabd", "SabdDX", "SimdAddOp", smallSignedTypes, 2,
                        abdCode)
@@ -2588,16 +2606,20 @@ let {{
                      sqabsCode, scalar=True)
     # SQADD
     sqaddCode = '''
-            destElem = srcElem1 + srcElem2;
+            using UElement = std::make_unsigned_t<Element>;
+            UElement ures = static_cast<UElement>(
+                static_cast<UElement>(srcElem1) +
+                static_cast<UElement>(srcElem2));
+            Element res = static_cast<Element>(ures);
             FPSCR fpscr = (FPSCR) FpscrQc;
-            bool negDest = (destElem < 0);
-            bool negSrc1 = (srcElem1 < 0);
-            bool negSrc2 = (srcElem2 < 0);
-            if ((negDest != negSrc1) && (negSrc1 == negSrc2)) {
-                destElem = std::numeric_limits<Element>::min();
-                if (negDest)
-                    destElem -= 1;
+            if (((srcElem1 < 0) == (srcElem2 < 0)) &&
+                ((res < 0) != (srcElem1 < 0))) {
+                destElem = (srcElem1 < 0) ?
+                    std::numeric_limits<Element>::min() :
+                    std::numeric_limits<Element>::max();
                 fpscr.qc = 1;
+            } else {
+                destElem = res;
             }
             FpscrQc = fpscr;
     '''
@@ -3189,16 +3211,20 @@ let {{
                       sqshrunCode, hasImm=True, scalar=True)
     # SQSUB
     sqsubCode = '''
-            destElem = srcElem1 - srcElem2;
+            using UElement = std::make_unsigned_t<Element>;
+            UElement ures = static_cast<UElement>(
+                static_cast<UElement>(srcElem1) -
+                static_cast<UElement>(srcElem2));
+            Element res = static_cast<Element>(ures);
             FPSCR fpscr = (FPSCR) FpscrQc;
-            bool negDest = (destElem < 0);
-            bool negSrc1 = (srcElem1 < 0);
-            bool posSrc2 = (srcElem2 >= 0);
-            if ((negDest != negSrc1) && (negSrc1 == posSrc2)) {
-                destElem = std::numeric_limits<Element>::min();
-                if (negDest)
-                    destElem -= 1;
+            if (((srcElem1 < 0) != (srcElem2 < 0)) &&
+                ((res < 0) != (srcElem1 < 0))) {
+                destElem = (srcElem1 < 0) ?
+                    std::numeric_limits<Element>::min() :
+                    std::numeric_limits<Element>::max();
                 fpscr.qc = 1;
+            } else {
+                destElem = res;
             }
             FpscrQc = fpscr;
     '''

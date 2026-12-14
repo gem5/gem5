@@ -107,6 +107,7 @@ using namespace ArmISA;
 
 output exec {{
 #include <cmath>
+#include <type_traits>
 
 #include "arch/arm/faults.hh"
 #include "arch/arm/interrupts.hh"

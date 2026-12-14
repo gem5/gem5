@@ -1,6 +1,7 @@
 // -*- mode:c++ -*-
 
 // Copyright (c) 2010-2011, 2015, 2019, 2024-2025 Arm Limited
+// Copyright 2026 Google LLC
 // All rights reserved
 //
 // The license below extends only to copyright in the software and shall
@@ -2372,19 +2373,19 @@ let {{
                              readDest=True, standardFpcsr=True, complex=True)
 
     vqaddSCode = '''
-        destElem = srcElem1 + srcElem2;
+        using UElement = std::make_unsigned_t<Element>;
+        UElement ures = static_cast<UElement>(
+            static_cast<UElement>(srcElem1) + static_cast<UElement>(srcElem2));
+        Element res = static_cast<Element>(ures);
         FPSCR fpscr = (FPSCR) FpscrQc;
-        bool negDest = (destElem < 0);
-        bool negSrc1 = (srcElem1 < 0);
-        bool negSrc2 = (srcElem2 < 0);
-        if ((negDest != negSrc1) && (negSrc1 == negSrc2)) {
-            if (negDest)
-                /* If (>=0) plus (>=0) yields (<0), saturate to +. */
-                destElem = std::numeric_limits<Element>::max();
-            else
-                /* If (<0) plus (<0) yields (>=0), saturate to -. */
-                destElem = std::numeric_limits<Element>::min();
+        if (((srcElem1 < 0) == (srcElem2 < 0)) &&
+            ((res < 0) != (srcElem1 < 0))) {
+            destElem = (srcElem1 < 0) ?
+                std::numeric_limits<Element>::min() :
+                std::numeric_limits<Element>::max();
             fpscr.qc = 1;
+        } else {
+            destElem = res;
         }
         FpscrQc = fpscr;
     '''
@@ -2404,19 +2405,19 @@ let {{
     threeEqualRegInst("vqsub", "VqsubUQ", "SimdAddOp", unsignedTypes, 4, vqsubUCode)
 
     vqsubSCode = '''
-        destElem = srcElem1 - srcElem2;
+        using UElement = std::make_unsigned_t<Element>;
+        UElement ures = static_cast<UElement>(
+            static_cast<UElement>(srcElem1) - static_cast<UElement>(srcElem2));
+        Element res = static_cast<Element>(ures);
         FPSCR fpscr = (FPSCR) FpscrQc;
-        bool negDest = (destElem < 0);
-        bool negSrc1 = (srcElem1 < 0);
-        bool posSrc2 = (srcElem2 >= 0);
-        if ((negDest != negSrc1) && (negSrc1 == posSrc2)) {
-            if (negDest)
-                /* If (>=0) minus (<0) yields (<0), saturate to +. */
-                destElem = std::numeric_limits<Element>::max();
-            else
-                /* If (<0) minus (>=0) yields (>=0), saturate to -. */
-                destElem = std::numeric_limits<Element>::min();
+        if (((srcElem1 < 0) != (srcElem2 < 0)) &&
+            ((res < 0) != (srcElem1 < 0))) {
+            destElem = (srcElem1 < 0) ?
+                std::numeric_limits<Element>::min() :
+                std::numeric_limits<Element>::max();
             fpscr.qc = 1;
+        } else {
+            destElem = res;
         }
         FpscrQc = fpscr;
     '''
@@ -2676,21 +2677,38 @@ let {{
     threeEqualRegInst("vqrshl", "VqrshlSQ", "SimdCmpOp", signedTypes, 4, vqrshlSCode)
 
     vabaCode = '''
-        destElem += (srcElem1 > srcElem2) ? (srcElem1 - srcElem2) :
-                                            (srcElem2 - srcElem1);
+        using UElement = std::make_unsigned_t<Element>;
+        UElement diff = (srcElem1 > srcElem2) ?
+            static_cast<UElement>(static_cast<UElement>(srcElem1) -
+                                  static_cast<UElement>(srcElem2)) :
+            static_cast<UElement>(static_cast<UElement>(srcElem2) -
+                                  static_cast<UElement>(srcElem1));
+        destElem = static_cast<Element>(
+            static_cast<UElement>(destElem) + diff);
     '''
     threeEqualRegInst("vaba", "VabaD", "SimdAddAccOp", allTypes, 2, vabaCode, True)
     threeEqualRegInst("vaba", "VabaQ", "SimdAddAccOp", allTypes, 4, vabaCode, True)
     vabalCode = '''
-        destElem += (srcElem1 > srcElem2) ?
-            ((BigElement)srcElem1 - (BigElement)srcElem2) :
-            ((BigElement)srcElem2 - (BigElement)srcElem1);
+        using UBigElement = std::make_unsigned_t<BigElement>;
+        UBigElement diff = (srcElem1 > srcElem2) ?
+            static_cast<UBigElement>(
+                static_cast<UBigElement>(static_cast<BigElement>(srcElem1)) -
+                static_cast<UBigElement>(static_cast<BigElement>(srcElem2))) :
+            static_cast<UBigElement>(
+                static_cast<UBigElement>(static_cast<BigElement>(srcElem2)) -
+                static_cast<UBigElement>(static_cast<BigElement>(srcElem1)));
+        destElem = static_cast<BigElement>(
+            static_cast<UBigElement>(destElem) + diff);
     '''
     threeRegLongInst("vabal", "Vabal", "SimdAddAccOp", smallTypes, vabalCode, True)
 
     vabdCode = '''
-        destElem = (srcElem1 > srcElem2) ? (srcElem1 - srcElem2) :
-                                           (srcElem2 - srcElem1);
+        using UElement = std::make_unsigned_t<Element>;
+        destElem = static_cast<Element>((srcElem1 > srcElem2) ?
+            static_cast<UElement>(static_cast<UElement>(srcElem1) -
+                                  static_cast<UElement>(srcElem2)) :
+            static_cast<UElement>(static_cast<UElement>(srcElem2) -
+                                  static_cast<UElement>(srcElem1)));
     '''
     threeEqualRegInst("vabd", "VabdD", "SimdAddOp", allTypes, 2, vabdCode)
     threeEqualRegInst("vabd", "VabdQ", "SimdAddOp", allTypes, 4, vabdCode)
