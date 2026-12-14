@@ -12,10 +12,13 @@ The host publishes the approved `pinned-resources.json` files into
 and records SHA256 and expanded size. A historical writable-cache hit is copied
 and verified into an independent inode. A miss is downloaded from an approved
 HTTPS gem5 distribution endpoint and decompressed when requested by metadata.
-Tar-directory resources are deliberately unsupported. Publication never trusts
+For tar resources the publisher extracts regular files and directories in private
+staging, verifies the tree using gem5's directory MD5, and publishes the tree
+at the resource path. Later generations can hardlink the verified member files.
+The MI355X smoke checkpoint uses this layout. Publication never trusts
 an unverified guest cache entry or hardlinks from the writable source cache.
 
-Published files live in immutable content-addressed objects. Each generation
+Single-file resources live in immutable content-addressed objects. Each generation
 hardlinks those objects into the flat `RESOURCE_ID-RESOURCE_VERSION` layout
 expected by gem5; the host changes `current` atomically after publication. The
 pinned manifest includes the large Ubuntu 24.04 images for ARM, x86 and RISC-V,

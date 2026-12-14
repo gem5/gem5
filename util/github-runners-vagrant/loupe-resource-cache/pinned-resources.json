@@ -167,6 +167,17 @@
       "md5sum": "1b7d6523647db85f9dd2b00d751f5f6f",
       "size": 12802320,
       "is_zipped": false
+    },
+    {
+      "id": "x86-mi355x-gpu-fs-smoke-checkpoint",
+      "resource_version": "1.0.0",
+      "size": 120005120,
+      "md5sum": "fb11305e3e952b8764bf76f190c1360c",
+      "url": "https://dist.gem5.org/dist/develop/checkpoints/x86-mi355x-gpu-fs-smoke-checkpoint/x86-mi355x-gpu-fs-smoke-checkpoint-1.0.0.tar",
+      "category": "checkpoint",
+      "is_tar_archive": true,
+      "is_zipped": false,
+      "max_unpacked_bytes": 120005120
     }
   ]
 }

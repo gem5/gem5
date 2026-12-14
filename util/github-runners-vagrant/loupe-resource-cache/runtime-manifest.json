@@ -17,10 +17,10 @@
     "host_maintenance.py": "66cab8218ce3d040edaf4b7a045e0f1f47ee4f6b9c45ed34b3757b35c54655e6",
     "install_guest.py": "2f87701c26e12fbd67e63f5a11a30c5064d644c02fd1072d6bdb3fe16f3984e0",
     "lease_service.py": "57eb03391637e99f73894a1105fcb20bd88a9fc8424cbe3b5630d4c445c1eb85",
-    "pinned-resources.json": "0411584c8c917b9d8f84e701ce2206b1b50a1d999b7f26f25fcd648e2d3eaa0e",
-    "publish_resources.py": "ab5346b83cc08c0acf2e29a9089d511101cc5d100f557787ebe172ebdcf75a31",
+    "pinned-resources.json": "aa008b68727b16c2dd2e3c1495dbd16d651efc1f88b76b350558fff283ed6ea1",
+    "publish_resources.py": "65aab9622aad9dc939259122658610c654de7e7d055a6adebca5fcaefbe3f6aa",
     "rollback_guest.py": "b4bc2e4600bb4227104aa64f7ee39dd73ed6083e84a4755737999eb8c5e721c9",
     "runner-cleanup.py": "87704925ff97bfe2df349a06278ea244627915c5c074a02c10d8cdc290d5811b"
   },
-  "version": "2026-12-03.3"
+  "version": "2026-12-14.1"
 }
