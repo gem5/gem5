@@ -41,6 +41,7 @@
 #include "arch/riscv/page_size.hh"
 #include "arch/riscv/regs/int.hh"
 #include "arch/riscv/regs/misc.hh"
+#include "arch/riscv/regs/rmisc.hh"
 #include "base/loader/elf_object.hh"
 #include "base/loader/object_file.hh"
 #include "base/logging.hh"
@@ -111,6 +112,8 @@ RiscvProcess64::initState()
         fatal_if(!(misa.rvu && misa.rvs),
             "RISC V SE mode can't run without supervisor and user "
             "privilege modes.");
+        tc->setReg(rmisc_reg::Vtype, rmisc_reg::VtypeInit);
+        tc->setReg(rmisc_reg::Vl, (RegVal)0);
     }
 }
 
@@ -129,6 +132,8 @@ RiscvProcess32::initState()
         fatal_if(!(misa.rvu && misa.rvs),
             "RISC V SE mode can't run without supervisor and user "
             "privilege modes.");
+        tc->setReg(rmisc_reg::Vtype, rmisc_reg::VtypeInit);
+        tc->setReg(rmisc_reg::Vl, (RegVal)0);
     }
 }
 

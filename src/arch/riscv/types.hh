@@ -59,12 +59,9 @@ BitUnion64(ExtMachInst)
     Bitfield<63, 62>    rv_type;
     Bitfield<61>        compressed;
     Bitfield<60> has_zcd;
-    // More bits for vector extension
-    Bitfield<57, 41>    vl;     // [0, 2**16]
+    // More bits for vector extension (decode-key only: vill, vsew, vlmul)
     Bitfield<40>        vill;
-    SubBitUnion(vtype8, 39, 32) // exclude vill
-        Bitfield<39> vma;
-        Bitfield<38> vta;
+    SubBitUnion(vtype8, 37, 32)
         Bitfield<37, 35> vsew;
         Bitfield<34, 32> vlmul;
     EndSubBitUnion(vtype8)

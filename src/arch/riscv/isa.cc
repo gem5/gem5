@@ -47,6 +47,7 @@
 #include "arch/riscv/regs/float.hh"
 #include "arch/riscv/regs/int.hh"
 #include "arch/riscv/regs/misc.hh"
+#include "arch/riscv/regs/rmisc.hh"
 #include "arch/riscv/regs/vector.hh"
 #include "arch/riscv/system.hh"
 #include "base/bitfield.hh"
@@ -315,6 +316,7 @@ ISA::ISA(const Params &p)
     _regClasses.push_back(&vecElemClass);
     _regClasses.push_back(&vecPredRegClass);
     _regClasses.push_back(&matRegClass);
+    _regClasses.push_back(&renameableMiscRegClass);
     _regClasses.push_back(&ccRegClass);
     _regClasses.push_back(&miscRegClass);
 
@@ -379,6 +381,11 @@ ISA::copyRegsFrom(ThreadContext *src)
     for (auto &id: vecRegClass) {
         src->getReg(id, &vc);
         tc->setReg(id, &vc);
+    }
+
+    // Copy renameable misc regs (vl, vtype, scratch slots).
+    for (auto &id : renameableMiscRegClass) {
+        tc->setReg(id, src->getReg(id));
     }
 
     // Copying Misc Regs
@@ -689,13 +696,11 @@ ISA::readMiscReg(RegIndex idx)
         }
       case MISCREG_VTYPE:
         {
-            auto rpc = tc->pcState().as<PCState>();
-            return rpc.vtype();
+          return tc->getReg(rmisc_reg::Vtype);
         }
       case MISCREG_VL:
         {
-            auto rpc = tc->pcState().as<PCState>();
-            return (RegVal)rpc.vl();
+          return tc->getReg(rmisc_reg::Vl);
         }
       case MISCREG_VCSR:
         {
@@ -1523,10 +1528,19 @@ updateFPUStatus(ExecContext *xc, ExtMachInst machInst, bool set_dirty)
     return NoFault;
 }
 
+VTYPE
+ISA::getArchVtype() const
+{
+    if (!tc) {
+        return VTYPE(rmisc_reg::VtypeInit);
+    }
+    return VTYPE(tc->getReg(rmisc_reg::Vtype));
+}
+
 // VPU status update function
 Fault
-updateVPUStatus(
-    ExecContext *xc, ExtMachInst machInst, bool set_dirty, bool check_vill)
+updateVPUStatus(ExecContext *xc, ExtMachInst machInst, VTYPE vtype,
+                bool set_dirty, bool check_vill)
 {
     auto *isa = static_cast<ISA *>(xc->tcBase()->getIsaPtr());
     MISA misa = xc->readMiscReg(MISCREG_ISA);
@@ -1543,7 +1557,7 @@ updateVPUStatus(
             "Vector extension is disabled or VPU is off", machInst);
     }
 
-    if (check_vill && machInst.vill) {
+    if (check_vill && vtype.vill) {
         return std::make_shared<IllegalInstFault>("VILL is set", machInst);
     }
 
@@ -1559,7 +1573,6 @@ updateVPUStatus(
 
     return NoFault;
 }
-
 
 } // namespace RiscvISA
 } // namespace gem5

@@ -42,7 +42,7 @@ namespace RiscvISA
 
 Decoder::Decoder(const RiscvDecoderParams &p) : InstDecoder(p, &machInst)
 {
-    ISA *isa = dynamic_cast<ISA*>(p.isa);
+    isa = dynamic_cast<ISA *>(p.isa);
     vlen = isa->getVecLenInBits();
     elen = isa->getVecElemLenInBits();
     _hasZcd = isa->reportsExtension("Zcd");
@@ -57,7 +57,58 @@ void Decoder::reset()
     machInst = 0;
     emi = 0;
     jvtEntry = 0;
-    squashed = true;
+}
+
+void
+Decoder::takeOverFrom(InstDecoder *old)
+{
+    InstDecoder::takeOverFrom(old);
+    vtypeHistory.clear();
+    hasPendingEntry = false;
+    needsSyncFromArch = true;
+}
+
+void
+Decoder::setLastDecodeSeqNum(InstSeqNum seq_num)
+{
+    speculativeMode = true;
+    if (hasPendingEntry) {
+        vtypeHistory.push_back({seq_num, pendingOldVtype});
+        hasPendingEntry = false;
+    }
+}
+
+void
+Decoder::squash(InstSeqNum squash_seq_num, bool full_squash)
+{
+    speculativeMode = true;
+    hasPendingEntry = false;
+    if (full_squash) {
+        vtypeHistory.clear();
+        needsSyncFromArch = true;
+        return;
+    }
+    while (!vtypeHistory.empty() &&
+           vtypeHistory.back().seqNum > squash_seq_num) {
+        vtype = vtypeHistory.back().oldVtype;
+        vtypeHistory.pop_back();
+    }
+}
+
+void
+Decoder::commit(InstSeqNum done_seq_num)
+{
+    while (!vtypeHistory.empty() &&
+           vtypeHistory.front().seqNum <= done_seq_num) {
+        vtypeHistory.pop_front();
+    }
+}
+
+void
+Decoder::resolveSync(InstSeqNum seq_num, RegVal val)
+{
+    vtype = val;
+    needsSyncFromArch = false;
 }
 
 void
@@ -153,19 +204,42 @@ Decoder::decode(PCStateBase &_next_pc)
         next_pc.compressed(false);
     }
 
-    if (GEM5_UNLIKELY(squashed || next_pc.new_vconf())) {
-        squashed = false;
-        next_pc.new_vconf(false);
-        vl = next_pc.vl();
-        vtype = next_pc.vtype();
-    } else {
-        next_pc.vl(vl);
-        next_pc.vtype(vtype);
+    if (!speculativeMode || needsSyncFromArch) {
+        vtype = isa->getArchVtype();
+        needsSyncFromArch = false;
+        hasPendingEntry = false;
     }
 
-    emi.vl      = vl;
-    emi.vtype8  = vtype & 0xff;
-    emi.vill    = vtype.vill;
+    const bool is_vec_mem = (emi.opcode == 0x07 || emi.opcode == 0x27) &&
+                            (emi.width == 0 || emi.width >= 5);
+    const bool is_op_v = (emi.opcode == 0x57);
+    const bool is_vset = is_op_v && (emi.funct3 == 0x7);
+    const bool is_vec_op = is_vec_mem || (is_op_v && !is_vset);
+
+    emi.vtype8 = 0;
+    emi.vill = 0;
+    if (is_vec_op) {
+        emi.vtype8 = vtype & 0x3f;
+        emi.vill = vtype.vill;
+    } else if (is_vset) {
+        VTYPE old_vtype = vtype;
+        if (emi.bit31 == 0) {
+            // vsetvli
+            vtype = computeNewVtype(emi.zimm_vsetvli, elen);
+            hasPendingEntry = true;
+            pendingOldVtype = old_vtype;
+        } else if (emi.bit30 == 1) {
+            // vsetivli
+            vtype = computeNewVtype(emi.zimm_vsetivli, elen);
+            hasPendingEntry = true;
+            pendingOldVtype = old_vtype;
+        } else {
+            // vsetvl: exact vtype resolved via IsStallDecodeAfter
+            hasPendingEntry = true;
+            pendingOldVtype = old_vtype;
+        }
+    }
+
     emi.rv_type = static_cast<int>(next_pc.rvType());
     emi.has_zcd = _hasZcd;
 
