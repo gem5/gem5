@@ -27,6 +27,7 @@
 """Interfaces for DDR5 memories"""
 
 from m5.objects import DRAMInterface
+from m5.proxy import Self
 
 
 # A single DDR5-4400 32bit channel (4x8 configuration)
@@ -180,6 +181,7 @@ class DDR5_4400_4x8(DRAMInterface):
     command_rate = 2
     two_cycle_activate = True
     two_cycle_rdwr = True
+    tAAD = Self.tCK * Self.command_rate
 
     # self refresh exit to commands needing a locked DLL: tDLLK(min)
     # = 1280 nCK

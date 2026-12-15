@@ -1774,6 +1774,7 @@ class DDR5_4400_4x8(DRAMInterface):
     command_rate = 2
     two_cycle_activate = True
     two_cycle_rdwr = True
+    tAAD = Self.tCK * Self.command_rate
 
     # self refresh exit to commands needing a locked DLL: tDLLK(min)
     # = 1280 nCK
