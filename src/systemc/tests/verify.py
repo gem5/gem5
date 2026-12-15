@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 #
 # Copyright 2018 Google, Inc.
+# Copyright (c) 2026 Google LLC
 #
 # Redistribution and use in source and binary forms, with or without
 # modification, are permitted provided that the following conditions are
@@ -35,6 +36,7 @@ import json
 import multiprocessing.pool
 import os
 import re
+import shutil
 import subprocess
 import sys
 
@@ -180,9 +182,6 @@ class RunPhase(TestPhaseBase):
                     os.path.abspath(config_path),
                 ]
             )
-            # Ensure the output directory exists.
-            if not os.path.exists(test.m5out_dir()):
-                os.makedirs(test.m5out_dir())
             try:
                 subprocess.check_call(cmd, cwd=os.path.dirname(test.dir()))
             except subprocess.CalledProcessError as error:
@@ -194,7 +193,18 @@ class RunPhase(TestPhaseBase):
 
         j = self.main_args.j if args.j == 0 else args.j
 
-        runnable = filter(lambda t: not t.compile_only, tests)
+        runnable = [t for t in tests if not t.compile_only]
+        # Clear each selected test's output directory before dispatching runs
+        # so stale artifacts from cached or previous runs cannot cause false
+        # passes.
+        for test in runnable:
+            out_dir = test.m5out_dir()
+            if os.path.isdir(out_dir) and not os.path.islink(out_dir):
+                shutil.rmtree(out_dir)
+            elif os.path.lexists(out_dir):
+                os.unlink(out_dir)
+            os.makedirs(out_dir)
+
         if j == 1:
             list(map(run_test, runnable))
         else:
@@ -554,6 +564,9 @@ class VerifyPhase(TestPhaseBase):
         if result_path:
             self.write_result_file(result_path)
 
+        if self._failed:
+            sys.exit(1)
+
 
 parser = argparse.ArgumentParser(description="SystemC test utility")
 
@@ -661,7 +674,7 @@ with open(json_path) as f:
 
     if len(filtered_tests) == 0:
         print("All tests were filtered out.")
-        exit()
+        sys.exit(0 if main_args.list else 1)
 
     if main_args.list:
         for target, props in sorted(filtered_tests.items()):
