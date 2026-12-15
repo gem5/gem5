@@ -634,6 +634,7 @@ let {{
         constructorTempl = eval(base + "Constructor");
         for size_suffix, code in inst_datas:
             code = (
+                vfpEnabledCheckCode +
                 '''
                 FPSCR fpscr = (FPSCR)FpscrExc;
                 ''' +
@@ -692,17 +693,19 @@ let {{
                    "sqrt")
 
     def buildSimpleUnaryFpOp(name, Name, base, opClass,
-                             halfOp1, halfOp2, singleOp, doubleOp):
+                             halfOp1, halfOp2, singleOp, doubleOp,
+                             writesFpscr=False):
         if doubleOp is None:
             doubleOp = singleOp
         global header_output, decoder_output, exec_output
 
+        sCode = singleCode if writesFpscr else singleSimpleCode
         hIop = ArmInstObjParams(name + ".f16", Name + "H", base,
                 { "code": halfCode % { "op1": halfOp1, "op2": halfOp2 },
                   "predicate_test": predicateTest,
                   "op_class": opClass }, [])
         sIop = ArmInstObjParams(name + ".f32", Name + "S", base,
-                { "code": singleSimpleCode % { "op": singleOp },
+                { "code": sCode % { "op": singleOp },
                   "predicate_test": predicateTest,
                   "op_class": opClass }, [])
         dIop = ArmInstObjParams(name + ".f64", Name + "D", base,
@@ -729,25 +732,25 @@ let {{
         "fplibRoundInt<uint16_t>(half_src2, FPRounding_POSINF, false, fpscr)",
         "fplibRoundInt<uint32_t>(FpOp1_uw, FPRounding_POSINF, false, fpscr)",
         "fplibRoundInt<uint64_t>(cOp1, FPRounding_POSINF, false, fpscr)"
-        )
+        , writesFpscr=True)
     buildSimpleUnaryFpOp("vrintm", "VRIntM", "FpRegRegOp", "SimdCvtOp",
         "fplibRoundInt<uint16_t>(half_src1, FPRounding_NEGINF, false, fpscr)",
         "fplibRoundInt<uint16_t>(half_src2, FPRounding_NEGINF, false, fpscr)",
         "fplibRoundInt<uint32_t>(FpOp1_uw, FPRounding_NEGINF, false, fpscr)",
         "fplibRoundInt<uint64_t>(cOp1, FPRounding_NEGINF, false, fpscr)"
-        )
+        , writesFpscr=True)
     buildSimpleUnaryFpOp("vrinta", "VRIntA", "FpRegRegOp", "SimdCvtOp",
         "fplibRoundInt<uint16_t>(half_src1, FPRounding_TIEAWAY, false, fpscr)",
         "fplibRoundInt<uint16_t>(half_src2, FPRounding_TIEAWAY, false, fpscr)",
         "fplibRoundInt<uint32_t>(FpOp1_uw, FPRounding_TIEAWAY, false, fpscr)",
         "fplibRoundInt<uint64_t>(cOp1, FPRounding_TIEAWAY, false, fpscr)"
-        )
+        , writesFpscr=True)
     buildSimpleUnaryFpOp("vrintn", "VRIntN", "FpRegRegOp", "SimdCvtOp",
         "fplibRoundInt<uint16_t>(half_src1, FPRounding_TIEEVEN, false, fpscr)",
         "fplibRoundInt<uint16_t>(half_src2, FPRounding_TIEEVEN, false, fpscr)",
         "fplibRoundInt<uint32_t>(FpOp1_uw, FPRounding_TIEEVEN, false, fpscr)",
         "fplibRoundInt<uint64_t>(cOp1, FPRounding_TIEEVEN, false, fpscr)"
-        )
+        , writesFpscr=True)
 }};
 
 let {{
