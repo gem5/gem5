@@ -401,10 +401,12 @@ DRAMInterface::doBurstAccess(MemPacket* mem_pkt, Tick next_burst_at,
     // verify that we have command bandwidth to issue the burst
     // if not, shift to next burst window
     Tick max_sync = clkResyncDelay + (mem_pkt->isRead() ? tRL : tWL);
-    if (dataClockSync && ((cmd_at - rank_ref.lastBurstTick) > max_sync))
+    if (twoCycleRdWr ||
+        (dataClockSync && ((cmd_at - rank_ref.lastBurstTick) > max_sync))) {
         cmd_at = ctrl->verifyMultiCmd(cmd_at, maxCommandsPerWindow, tCK);
-    else
+    } else {
         cmd_at = ctrl->verifySingleCmd(cmd_at, maxCommandsPerWindow, false);
+    }
 
     // if we are interleaving bursts, ensure that
     // 1) we don't double interleave on next burst issue
@@ -640,23 +642,37 @@ DRAMInterface::DRAMInterface(const DRAMInterfaceParams &_p)
       bankGroupArch(_p.bank_groups_per_rank > 0),
       tRL(_p.tCL),
       tWL(_p.tCWL),
-      tBURST_MIN(_p.tBURST_MIN), tBURST_MAX(_p.tBURST_MAX),
-      tCCD_L_WR(_p.tCCD_L_WR), tCCD_L(_p.tCCD_L),
-      tRCD_RD(_p.tRCD), tRCD_WR(_p.tRCD_WR),
-      tRP(_p.tRP), tRAS(_p.tRAS), tWR(_p.tWR), tRTP(_p.tRTP),
-      tRFC(_p.tRFC), tREFI(_p.tREFI), tRRD(_p.tRRD), tRRD_L(_p.tRRD_L),
-      tPPD(_p.tPPD), tAAD(_p.tAAD),
-      tXAW(_p.tXAW), tXP(_p.tXP), tXS(_p.tXS),
+      tBURST_MIN(_p.tBURST_MIN),
+      tBURST_MAX(_p.tBURST_MAX),
+      tCCD_L_WR(_p.tCCD_L_WR),
+      tCCD_L(_p.tCCD_L),
+      tRCD_RD(_p.tRCD),
+      tRCD_WR(_p.tRCD_WR),
+      tRP(_p.tRP),
+      tRAS(_p.tRAS),
+      tWR(_p.tWR),
+      tRTP(_p.tRTP),
+      tRFC(_p.tRFC),
+      tREFI(_p.tREFI),
+      tRRD(_p.tRRD),
+      tRRD_L(_p.tRRD_L),
+      tPPD(_p.tPPD),
+      tAAD(_p.tAAD),
+      tXAW(_p.tXAW),
+      tXP(_p.tXP),
+      tXS(_p.tXS),
       clkResyncDelay(_p.tBURST_MAX),
       dataClockSync(_p.data_clock_sync),
       burstInterleave(tBURST != tBURST_MIN),
       twoCycleActivate(_p.two_cycle_activate),
+      twoCycleRdWr(_p.two_cycle_rdwr),
       activationLimit(_p.activation_limit),
       wrToRdDlySameBG(tWL + _p.tBURST_MAX + _p.tWTR_L),
       rdToWrDlySameBG(_p.tRTW + _p.tBURST_MAX),
       pageMgmt(_p.page_policy),
       maxAccessesPerRow(_p.max_accesses_per_row),
-      timeStampOffset(0), activeRank(0),
+      timeStampOffset(0),
+      activeRank(0),
       enableDRAMPowerdown(_p.enable_dram_powerdown),
       lastStatsResetTick(0),
       stats(*this)

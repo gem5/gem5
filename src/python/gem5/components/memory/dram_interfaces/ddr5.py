@@ -152,6 +152,10 @@ class DDR5_4400_4x8(DRAMInterface):
     tXS = "295ns"
 
     page_policy = "close_adaptive"
+    # JESD79-5: 2N mode, two-cycle ACT and RD/WR
+    command_rate = 2
+    two_cycle_activate = True
+    two_cycle_rdwr = True
 
     # Power related parameters
     # Reference: https://media-www.micron.com/-/media/client/global/
