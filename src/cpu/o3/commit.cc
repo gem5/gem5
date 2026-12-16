@@ -1189,6 +1189,18 @@ Commit::commitHead(const DynInstPtr &head_inst, unsigned inst_num)
         DPRINTF(Commit, "Inst [tid:%i] [sn:%llu] PC %s has a fault\n",
                 tid, head_inst->seqNum, head_inst->pcState());
 
+        // A restartable multi-fragment store must make its successfully
+        // translated prefix visible before taking the precise fault.  Release
+        // just this ROB-head store to the normal commit-gated SQ writeback;
+        // the existing storesToWB check below delays trap delivery until all
+        // prefix responses have returned.
+        if (head_inst->isStore() &&
+            dynamic_cast<MultiDataRequest *>(head_inst->savedRequest) &&
+            head_inst->savedRequest->isPartialFault() &&
+            head_inst->sqIt.dereferenceable() && !head_inst->sqIt->canWB()) {
+            cpu->releaseFaultingStore(head_inst);
+        }
+
         if (iewStage->hasStoresToWB(tid) || inst_num > 0) {
             DPRINTF(Commit,
                     "[tid:%i] [sn:%llu] "
@@ -1211,6 +1223,8 @@ Commit::commitHead(const DynInstPtr &head_inst, unsigned inst_num)
         // Mark that we're in state update mode so that the trap's
         // execution doesn't generate extra squashes.
         thread[tid]->noSquashFromTC = true;
+
+        head_inst->publishMultiFragmentFault();
 
         // Execute the trap.  Although it's slightly unrealistic in
         // terms of timing (as it doesn't wait for the full timing of

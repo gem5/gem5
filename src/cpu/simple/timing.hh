@@ -143,6 +143,19 @@ class TimingSimpleCPU : public BaseSimpleCPU
 
     void translationFault(const Fault &fault);
 
+    struct MultiFragmentAccess
+    {
+        MultiFragmentRequest request;
+        std::vector<uint8_t> data;
+        size_t fragment = 0;
+        bool read = false;
+    };
+
+    std::unique_ptr<MultiFragmentAccess> multiFragmentAccess;
+
+    void startMultiFragmentAccess();
+    PacketPtr buildMultiFragmentPacket(bool response);
+
     PacketPtr buildPacket(const RequestPtr &req, bool read);
     void buildSplitPacket(PacketPtr &pkt1, PacketPtr &pkt2,
             const RequestPtr &req1, const RequestPtr &req2,
@@ -289,10 +302,16 @@ class TimingSimpleCPU : public BaseSimpleCPU
             const std::vector<bool>& byte_enable =std::vector<bool>())
         override;
 
+    Fault initiateMemReadFragments(const MultiFragmentRequest &request,
+                                   const uint8_t *initial_data) override;
+
     Fault writeMem(uint8_t *data, unsigned size,
                    Addr addr, Request::Flags flags, uint64_t *res,
                    const std::vector<bool>& byte_enable = std::vector<bool>())
         override;
+
+    Fault writeMemFragments(const uint8_t *data,
+                            const MultiFragmentRequest &request) override;
 
     Fault initiateMemAMO(Addr addr, unsigned size, Request::Flags flags,
                          AtomicOpFunctorPtr amo_op) override;

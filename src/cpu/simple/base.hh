@@ -160,11 +160,24 @@ class BaseSimpleCPU : public BaseCPU
     }
 
     virtual Fault
+    initiateMemReadFragments(const MultiFragmentRequest &request,
+                             const uint8_t *initial_data)
+    {
+        panic("initiateMemReadFragments() is not implemented\n");
+    }
+
+    virtual Fault
     writeMem(uint8_t* data, unsigned size, Addr addr, Request::Flags flags,
             uint64_t* res,
             const std::vector<bool>& byte_enable=std::vector<bool>())
     {
         panic("writeMem() is not implemented\n");
+    }
+
+    virtual Fault
+    writeMemFragments(const uint8_t *data, const MultiFragmentRequest &request)
+    {
+        panic("writeMemFragments() is not implemented\n");
     }
 
     virtual Fault

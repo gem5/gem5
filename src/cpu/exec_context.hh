@@ -44,6 +44,7 @@
 
 #include "base/types.hh"
 #include "cpu/base.hh"
+#include "cpu/multi_fragment.hh"
 #include "cpu/reg_class.hh"
 #include "cpu/static_inst_fwd.hh"
 #include "cpu/translation.hh"
@@ -142,6 +143,15 @@ class ExecContext
         panic("ExecContext::initiateMemRead() should be overridden\n");
     }
 
+    /** Initiate one ordered, potentially non-contiguous timing read. */
+    virtual Fault
+    initiateMemReadFragments(const MultiFragmentRequest &request,
+                             const uint8_t *initial_data)
+    {
+        panic("ExecContext::initiateMemReadFragments() should be "
+              "overridden\n");
+    }
+
     /**
      * Initiate a timing memory read of several fragments with holes in
      * between. Fragment i covers [addrs[i], addrs[i] + sizes[i]); fragments
@@ -176,6 +186,13 @@ class ExecContext
     virtual Fault writeMem(uint8_t *data, unsigned int size, Addr addr,
                            Request::Flags flags, uint64_t *res,
                            const std::vector<bool>& byte_enable) = 0;
+
+    /** Initiate one ordered, potentially non-contiguous timing write. */
+    virtual Fault
+    writeMemFragments(const uint8_t *data, const MultiFragmentRequest &request)
+    {
+        panic("ExecContext::writeMemFragments() should be overridden\n");
+    }
 
     /**
      * Initiate a timing memory write of several fragments with holes in

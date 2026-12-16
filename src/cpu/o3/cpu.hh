@@ -596,6 +596,15 @@ class CPU : public BaseCPU
                                           flags, res, byte_enable);
     }
 
+    Fault
+    pushRequest(const DynInstPtr &inst, bool is_load,
+                const MultiFragmentRequest &request, const uint8_t *data)
+    {
+        return iew.ldstQueue.pushRequest(inst, is_load, request, data);
+    }
+
+    void releaseFaultingStore(const DynInstPtr &inst);
+
     /** Used by the fetch unit to get a hold of the instruction port. */
     Port &
     getInstPort() override

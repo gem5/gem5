@@ -995,6 +995,15 @@ LSQUnit::executeStore(const DynInstPtr &store_inst)
         return store_fault;
     }
 
+    if (store_fault != NoFault &&
+        dynamic_cast<MultiDataRequest *>(store_inst->savedRequest) &&
+        store_inst->savedRequest->isPartialFault()) {
+        store_inst->setExecuted();
+        iewStage->instToCommit(store_inst);
+        iewStage->activityThisCycle();
+        return store_fault;
+    }
+
     assert(store_fault == NoFault);
 
     if (store_inst->isStoreConditional() || store_inst->isAtomic()) {
@@ -1141,21 +1150,27 @@ LSQUnit::writebackStores()
 
         storeWBIt->committed() = true;
 
-        assert(!inst->memData);
-        inst->memData = new uint8_t[request->_size];
+        const bool multi_fragment =
+            dynamic_cast<MultiDataRequest *>(request) != nullptr;
+        if (!multi_fragment) {
+            assert(!inst->memData);
+            inst->memData = new uint8_t[request->_size];
 
-        if (storeWBIt->isAllZeros())
-            memset(inst->memData, 0, request->_size);
-        else
-            memcpy(inst->memData, storeWBIt->data(), request->_size);
+            if (storeWBIt->isAllZeros()) {
+                memset(inst->memData, 0, request->_size);
+            } else {
+                memcpy(inst->memData, storeWBIt->data(), request->_size);
+            }
+        }
 
         request->buildPackets();
 
-        DPRINTF(LSQUnit, "D-Cache: Writing back store idx:%i PC:%s "
+        DPRINTF(LSQUnit,
+                "D-Cache: Writing back store idx:%i PC:%s "
                 "to Addr:%#x, data:%#x [sn:%lli]\n",
                 storeWBIt.idx(), inst->pcState(),
-                request->mainReq()->getPaddr(), (int)*(inst->memData),
-                inst->seqNum);
+                request->mainReq()->getPaddr(),
+                inst->memData ? (int)*(inst->memData) : 0, inst->seqNum);
 
         // @todo: Remove this SC hack once the memory system handles it.
         if (inst->isStoreConditional()) {
@@ -1731,7 +1746,10 @@ LSQUnit::read(LSQRequest *request, ssize_t load_idx)
                                     store_it->request()->isNonContiguous();
             std::vector<uint8_t> fwd_data;
 
-            if (non_contig) {
+            if (dynamic_cast<MultiDataRequest *>(store_it->request()) ||
+                dynamic_cast<MultiDataRequest *>(request)) {
+                coverage = AddrRangeCoverage::PartialAddrRangeCoverage;
+            } else if (non_contig) {
                 size_t fwd_bytes = NonContiguousDataRequest::forwardedBytes(
                     load_inst, request, store_it->instruction(),
                     store_it->request(),
@@ -1963,7 +1981,9 @@ LSQUnit::write(LSQRequest *request, uint8_t *data, ssize_t store_idx)
     bool store_no_data =
         request->mainReq()->getFlags() & Request::STORE_NO_DATA;
     storeQueue[store_idx].isAllZeros() = store_no_data;
-    panic_if(size > SQEntry::DataSize && !store_no_data,
+    const bool multi_fragment =
+        dynamic_cast<MultiDataRequest *>(request) != nullptr;
+    panic_if(!multi_fragment && size > SQEntry::DataSize && !store_no_data,
              "Store [sn:%llu] PC %s of %d bytes does not fit in the %d "
              "bytes of a store queue entry\n",
              storeQueue[store_idx].instruction()->seqNum,
@@ -1971,10 +1991,11 @@ LSQUnit::write(LSQRequest *request, uint8_t *data, ssize_t store_idx)
              SQEntry::DataSize);
 
     // copy data into the storeQueue only if the store request has valid data
-    if (!(request->req()->getFlags() & Request::CACHE_BLOCK_ZERO) &&
-        !request->req()->isCacheMaintenance() &&
-        !request->req()->isAtomic())
+    if (!multi_fragment &&
+        !(request->req()->getFlags() & Request::CACHE_BLOCK_ZERO) &&
+        !request->req()->isCacheMaintenance() && !request->req()->isAtomic()) {
         memcpy(storeQueue[store_idx].data(), data, size);
+    }
 
     // This function only writes the data to the store queue, so no fault
     // can happen here.
