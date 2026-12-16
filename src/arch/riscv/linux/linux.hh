@@ -153,6 +153,7 @@ class RiscvLinux64 : public RiscvLinux, public OpenFlagTable<RiscvLinux64>
     static const int TGT_SIGFPE         =  8;
     static const int TGT_SIGKILL        =  9;
     static const int TGT_SIGBUS = 7;
+    static const int TGT_MMAP_SIGBUS = TGT_SIGBUS;
     static const int TGT_SIGSEGV        = 11;
     static const int TGT_SIGSYS         = 12;
     static const int TGT_SIGPIPE        = 13;
@@ -332,6 +333,7 @@ class RiscvLinux32 : public RiscvLinux, public OpenFlagTable<RiscvLinux32>
     static const int TGT_SIGFPE         =  8;
     static const int TGT_SIGKILL        =  9;
     static const int TGT_SIGBUS = 7;
+    static const int TGT_MMAP_SIGBUS = TGT_SIGBUS;
     static const int TGT_SIGSEGV        = 11;
     static const int TGT_SIGSYS         = 12;
     static const int TGT_SIGPIPE        = 13;

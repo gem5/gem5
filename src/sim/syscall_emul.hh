@@ -88,6 +88,7 @@
 #include <cerrno>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "arch/generic/tlb.hh"
 #include "base/intmath.hh"
@@ -2091,35 +2092,38 @@ writevFunc(SyscallDesc *desc, ThreadContext *tc,
 
     SETranslatingPortProxy prox(tc);
     auto hiov = std::make_unique<struct iovec[]>(count);
+    std::vector<std::unique_ptr<char[]>> buffers(count);
     for (typename OS::size_t i = 0; i < count; ++i) {
         typename OS::tgt_iovec tiov;
 
-        prox.readBlob(tiov_base + i*sizeof(typename OS::tgt_iovec),
-                      &tiov, sizeof(typename OS::tgt_iovec));
+        if (!prox.tryReadBlob(tiov_base + i * sizeof(typename OS::tgt_iovec),
+                              &tiov, sizeof(typename OS::tgt_iovec))) {
+            return -EFAULT;
+        }
         hiov[i].iov_len = gtoh(tiov.iov_len, OS::byteOrder);
-        hiov[i].iov_base = new char [hiov[i].iov_len];
-        prox.readBlob(gtoh(tiov.iov_base, OS::byteOrder), hiov[i].iov_base,
-                      hiov[i].iov_len);
+        buffers[i] = std::make_unique<char[]>(hiov[i].iov_len);
+        hiov[i].iov_base = buffers[i].get();
+        if (!prox.tryReadBlob(gtoh(tiov.iov_base, OS::byteOrder),
+                              hiov[i].iov_base, hiov[i].iov_len)) {
+            return -EFAULT;
+        }
     }
 
     int result = writev(sim_fd, hiov.get(), count);
-
-    for (typename OS::size_t i = 0; i < count; ++i)
-        delete [] (char *)hiov[i].iov_base;
 
     return (result == -1) ? -errno : result;
 }
 
 template <class OS>
 constexpr auto
-getTargetSigbus(int) -> decltype(OS::TGT_SIGBUS)
+getTargetMmapSigbus(int) -> decltype(OS::TGT_MMAP_SIGBUS)
 {
-    return OS::TGT_SIGBUS;
+    return OS::TGT_MMAP_SIGBUS;
 }
 
 template <class OS>
 constexpr int
-getTargetSigbus(...)
+getTargetMmapSigbus(...)
 {
     return 0;
 }
@@ -2263,7 +2267,7 @@ mmapFunc(SyscallDesc *desc, ThreadContext *tc,
      * mapped lazily.
      */
     p->memState->mapRegion(start, length, region_name, sim_fd, offset,
-                           sim_fd == -1 ? 0 : getTargetSigbus<OS>(0));
+                           sim_fd == -1 ? 0 : getTargetMmapSigbus<OS>(0));
 
     return (Addr)start;
 }
@@ -2304,7 +2308,9 @@ pwrite64Func(SyscallDesc *desc, ThreadContext *tc,
     int sim_fd = ffdp->getSimFD();
 
     BufferArg bufArg(bufPtr, nbytes);
-    bufArg.copyIn(SETranslatingPortProxy(tc));
+    if (!bufArg.tryCopyIn(SETranslatingPortProxy(tc))) {
+        return -EFAULT;
+    }
 
     int bytes_written = pwrite(sim_fd, bufArg.bufferPtr(), nbytes, offset);
 
@@ -2992,7 +2998,9 @@ writeFunc(SyscallDesc *desc, ThreadContext *tc,
     int sim_fd = hbfdp->getSimFD();
 
     BufferArg buf_arg(buf_ptr, nbytes);
-    buf_arg.copyIn(SETranslatingPortProxy(tc));
+    if (!buf_arg.tryCopyIn(SETranslatingPortProxy(tc))) {
+        return -EFAULT;
+    }
 
     struct pollfd pfd;
     pfd.fd = sim_fd;
