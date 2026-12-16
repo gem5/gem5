@@ -403,7 +403,8 @@ DRAMInterface::doBurstAccess(MemPacket* mem_pkt, Tick next_burst_at,
     Tick max_sync = clkResyncDelay + (mem_pkt->isRead() ? tRL : tWL);
     if (twoCycleRdWr ||
         (dataClockSync && ((cmd_at - rank_ref.lastBurstTick) > max_sync))) {
-        cmd_at = ctrl->verifyMultiCmd(cmd_at, maxCommandsPerWindow, tCK);
+        cmd_at = ctrl->verifyMultiCmd(cmd_at, maxCommandsPerWindow,
+                                      tCK * commandRate);
     } else {
         cmd_at = ctrl->verifySingleCmd(cmd_at, maxCommandsPerWindow, false);
     }
