@@ -37,9 +37,142 @@ from pathlib import Path
 MARKER = b"AMX_CASE_OK\n"
 
 
+DOTS = {
+    "tdpbssd": "c4e26b5ec1",
+    "tdpbsud": "c4e26a5ec1",
+    "tdpbusd": "c4e2695ec1",
+    "tdpbuud": "c4e2685ec1",
+    "tdpbf16ps": "c4e26a5cc1",
+}
+
+
+def matrix_probe(image, name, variant):
+    """Run C += A * B twice, checking every output byte and row gap."""
+    bf16 = name == "tdpbf16ps"
+    rows, cols, groups = (16, 16, 16) if variant != "partial" else (3, 5, 2)
+    stride = 80
+    cfg = bytearray(64)
+    cfg[0] = 1
+    if variant == "bad-start":
+        cfg[1] = rows
+    for tile, (height, width) in enumerate(
+        [(rows, cols), (rows, groups), (groups, cols)]
+    ):
+        cfg[48 + tile] = height
+        cfg[16 + 2 * tile] = width * 4
+    image[0x2040:0x2080] = cfg
+    # The first row of A straddles a page. B is packed by K groups.
+    a, b, c, out, ref = 0x2FFC, 0x3800, 0x4000, 0x4808, 0x5008
+    size = rows * stride + 16
+    for offset in (out, ref):
+        image[offset - 8 : offset - 8 + size] = bytes([0xA5]) * size
+
+    def operand(offset, count, width, signed):
+        data = []
+        for i in range(count):
+            row = []
+            for j in range(width):
+                value = (i * 3 + j * 5 + offset // 16) % 13 - 6
+                pos = offset + i * stride
+                if bf16:
+                    bits = struct.pack("<f", value)[2:]
+                    image[pos + 2 * j : pos + 2 * j + 2] = bits
+                else:
+                    image[pos + j] = value & 255
+                    if not signed:
+                        value &= 255
+                row.append(value)
+            data.append(row)
+        return data
+
+    lanes = 2 if bf16 else 4
+    left = operand(a, rows, groups * lanes, name[4] == "s")
+    right = operand(b, groups, cols * lanes, name[5] == "s")
+    for i in range(rows):
+        for j in range(cols):
+            acc = 7 + i - j
+            dot = sum(
+                value * right[k // lanes][j * lanes + k % lanes]
+                for k, value in enumerate(left[i])
+            )
+            off = i * stride + j * 4
+            fmt = "<f" if bf16 else "<i"
+            struct.pack_into(fmt, image, c + off, acc)
+            struct.pack_into(fmt, image, ref + off, acc + 2 * dot)
+
+    def at(offset, opcode):
+        return (
+            b"\xbf"
+            + struct.pack("<I", 0x400000 + offset)
+            + bytes.fromhex(opcode)
+        )
+
+    code = at(0x2040, "c4e2784907")
+    code += b"\xb9" + struct.pack("<I", stride)
+    if variant == "addr32":
+        code += b"\x48\xbf" + struct.pack("<Q", 0x100400000 + a)
+        code += bytes.fromhex("67c4e27b4b0c0f")
+    else:
+        code += at(a, "c4e27b4b0c0f")  # TILELOADD tmm1
+    code += at(b, "c4e2794b140f")  # TILELOADDT1 tmm2
+    code += at(c, "c4e27b4b040f")  # TILELOADD tmm0
+    dot_opcode = (
+        DOTS[name]
+        if variant in ("full", "partial", "bad-start", "addr32")
+        else variant
+    )
+    code += bytes.fromhex(dot_opcode) * 2
+    code += at(out, "c4e27a4b040f")  # TILESTORED tmm0
+    code += at(out - 8, "be") + struct.pack("<I", 0x400000 + ref - 8)
+    code += b"\xb9" + struct.pack("<I", size) + bytes.fromhex("fcf3a6")
+    return code
+
+
+def config_probe(image, instruction, address, operation):
+    initial = bytearray(64)
+    initial[0] = 1
+    initial[1] = 3  # TILEZERO must reset this nonzero restart field.
+    for tile in range(8):
+        initial[16 + 2 * tile] = 64
+        initial[48 + tile] = 8
+    target = initial.copy()
+    target[1] = 5
+    target[16] = 32
+    target[48] = 4
+    expected = initial.copy()
+    if operation == "load":
+        expected = target
+    elif operation == "palette-zero":
+        target[0] = 0  # Other bytes are intentionally not zero.
+        expected = bytes(64)
+    elif operation == "zero":
+        expected[1] = 0
+    elif operation == "release":
+        expected = bytes(64)
+    image[0x2000:0x2040] = target
+    image[0x2040:0x2080] = initial
+    # The store destination and its guards are distinct from both configs.
+    image[0x2100:0x2150] = bytes([0xA5]) * 80
+    image[0x2200:0x2250] = bytes([0xA5]) * 8 + expected + bytes([0xA5]) * 8
+
+    def mov_rdi(value):
+        return b"\x48\xbf" + struct.pack("<Q", value)
+
+    code = mov_rdi(0x402040) + bytes.fromhex("c4e2784907")
+    if operation == "store" and address == 0x402000:
+        address = 0x402108
+    code += mov_rdi(address) + bytes.fromhex(instruction)
+    if operation != "store":
+        code += mov_rdi(0x402108) + bytes.fromhex("c4e2794907")
+    code += mov_rdi(0x402100)
+    code += b"\x48\xbe" + struct.pack("<Q", 0x402200)
+    code += bytes.fromhex("b950000000fcf3a6")  # ecx=80; cld; repe cmpsb
+    return code
+
+
 def make_elf(path, instruction, address=0x402000, operation="load"):
     # One load segment: ELF headers, code at +0x1000, test data at +0x2000.
-    image = bytearray(0x2400)
+    image = bytearray(0x5800 if operation in DOTS else 0x2400)
     ident = b"\x7fELF\x02\x01\x01" + bytes(9)
     image[:64] = struct.pack(
         "<16sHHIQQQIHHHHHH",
@@ -69,45 +202,11 @@ def make_elf(path, instruction, address=0x402000, operation="load"):
         len(image),
         0x1000,
     )
-    initial = bytearray(64)
-    initial[0] = 1
-    initial[1] = 3  # TILEZERO must reset this nonzero restart field.
-    for tile in range(8):
-        initial[16 + 2 * tile] = 64
-        initial[48 + tile] = 8
-    target = initial.copy()
-    target[1] = 5
-    target[16] = 32
-    target[48] = 4
-    expected = initial.copy()
-    if operation == "load":
-        expected = target
-    elif operation == "palette-zero":
-        target[0] = 0  # Other bytes are intentionally not zero.
-        expected = bytes(64)
-    elif operation == "zero":
-        expected[1] = 0
-    elif operation == "release":
-        expected = bytes(64)
-    image[0x2000:0x2040] = target
-    image[0x2040:0x2080] = initial
-    # The store destination and its guards are distinct from both configs.
-    image[0x2100:0x2150] = bytes([0xA5]) * 80
-    image[0x2200:0x2250] = bytes([0xA5]) * 8 + expected + bytes([0xA5]) * 8
     image[0x2300 : 0x2300 + len(MARKER)] = MARKER
-
-    def mov_rdi(value):
-        return b"\x48\xbf" + struct.pack("<Q", value)
-
-    code = mov_rdi(0x402040) + bytes.fromhex("c4e2784907")
-    if operation == "store" and address == 0x402000:
-        address = 0x402108
-    code += mov_rdi(address) + bytes.fromhex(instruction)
-    if operation != "store":
-        code += mov_rdi(0x402108) + bytes.fromhex("c4e2794907")
-    code += mov_rdi(0x402100)
-    code += b"\x48\xbe" + struct.pack("<Q", 0x402200)
-    code += bytes.fromhex("b950000000fcf3a6")  # ecx=80; cld; repe cmpsb
+    if operation in DOTS:
+        code = matrix_probe(image, operation, instruction)
+    else:
+        code = config_probe(image, instruction, address, operation)
     code += bytes.fromhex("0f85")
     branch = len(code)
     code += bytes(4)
@@ -125,6 +224,32 @@ def make_elf(path, instruction, address=0x402000, operation="load"):
 
 
 def cases():
+    for name in DOTS:
+        for shape in ("full", "partial"):
+            yield f"{name}-{shape}", shape, "ok", 0x402000
+    yield "tdpbssd-addr32", "addr32", "ok", 0x402000
+    yield "tdpbssd-X", "c4a26b5ec1", "ok", 0x402000
+    for name, opcode in (
+        ("alias-dst-a", "c4e26b5ec0"),
+        ("alias-dst-b", "c4e27b5ec1"),
+        ("alias-a-b", "c4e2735ec1"),
+        ("high-vvvv", "c4e23b5ec1"),
+        ("bad-start", "bad-start"),
+    ):
+        yield f"tdpbssd-{name}", opcode, "ud", 0x402000
+    yield "tdpbf16ps-alias-a-b", "c4e2725cc1", "ud", 0x402000
+    for name, opcode in (
+        ("tileloadd", "c4e27b4b"),
+        ("tileloaddt1", "c4e2794b"),
+        ("tilestored", "c4e27a4b"),
+    ):
+        # SIB with no index uses a zero stride. RBP selects SS.
+        ds = opcode + "0427"
+        ss = "4889fd" + opcode + "442500"
+        yield name + "-no-sib", opcode + "07", "ud", 0x402000
+        yield name + "-ds", ds, "gp", 1 << 56
+        yield name + "-ss", ss, "ss", 1 << 56
+        yield name + "-cross-limit", ds, "gp", (1 << 47) - 32
     # Expected outcomes follow SDM AMX-E1/E2/E5/E6 and operand roles.
     forms = {
         "load": "c4e2784907",
