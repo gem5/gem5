@@ -263,7 +263,7 @@ Process::clone(ThreadContext *otc, ThreadContext *ntc,
         np->vforkContexts.push_back(otc->contextId());
     }
 
-    np->argv.insert(np->argv.end(), argv.begin(), argv.end());
+    np->argv = argv;
     np->envp.insert(np->envp.end(), envp.begin(), envp.end());
 }
 
