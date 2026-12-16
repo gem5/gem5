@@ -25,6 +25,7 @@
 # (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+
 def upgrader(cpt):
     """Move x86 AMX tile data to the matrix register file."""
     import re
@@ -36,9 +37,10 @@ def upgrader(cpt):
 
         cpu, index = match.groups()
         context = f"{cpu}.xc.{int(index or 0)}"
-        if not cpt.has_section(context) or cpt.get(
-            context, "regs.matrix", fallback=""
-        ).strip():
+        if (
+            not cpt.has_section(context)
+            or cpt.get(context, "regs.matrix", fallback="").strip()
+        ):
             continue
 
         tiles = cpt.get(section, "amxTmm", fallback=None)

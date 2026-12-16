@@ -268,23 +268,21 @@ amxTileLoadCommon(ExecContext *xc, const StaticInst *si,
     const unsigned tmm_idx = machInst.modRM.reg;
     AmxTileMemStatus status;
     Fault mem_fault = NoFault;
-    status =
-        amxTileLoadState(state, tile, tmm_idx, sib,
-                         [xc, &mem_fault, &sib](unsigned /*row*/, Addr ea,
-                                                uint8_t *buf, size_t nbytes) {
-                             mem_fault =
-                                 amxAddressFault(ea, nbytes, sib.stack);
-                             if (mem_fault != NoFault) {
-                                 return AmxTileMemStatus::MemFault;
-                             }
-                             const std::vector<bool> byte_enable(nbytes, true);
-                             mem_fault =
-                                 xc->readMem(ea, buf, nbytes, 0, byte_enable);
-                             if (mem_fault != NoFault) {
-                                 return AmxTileMemStatus::MemFault;
-                             }
-                             return AmxTileMemStatus::Ok;
-                         });
+    status = amxTileLoadState(
+        state, tile, tmm_idx, sib,
+        [xc, &mem_fault, &sib](unsigned /*row*/, Addr ea, uint8_t *buf,
+                               size_t nbytes) {
+            mem_fault = amxAddressFault(ea, nbytes, sib.stack);
+            if (mem_fault != NoFault) {
+                return AmxTileMemStatus::MemFault;
+            }
+            const std::vector<bool> byte_enable(nbytes, true);
+            mem_fault = xc->readMem(ea, buf, nbytes, 0, byte_enable);
+            if (mem_fault != NoFault) {
+                return AmxTileMemStatus::MemFault;
+            }
+            return AmxTileMemStatus::Ok;
+        });
     if (status == AmxTileMemStatus::MemFault) {
         panic_if(mem_fault == NoFault,
                  "TILELOADD MemFault without memory Fault object");
