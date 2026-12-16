@@ -1685,7 +1685,7 @@ class DDR5_4400_4x8(DRAMInterface):
     # page 389 of the data sheet
     # Source: JESD79-5C.01 Table 284: 4400AN 32-32-32
     tRCD = "14.545ns"
-    # CL = 32 nCK at this tCK (tAA(min) rounds up to CL nCK)
+    # CL = 32 nCK, the speed-bin CL (JEDEC rounding rule)
     tCL = "14.528ns"
     # Source: JESD79-5C.01 Table 284: CWL = CL-2
     # CWL = CL - 2 = 30 nCK
@@ -1733,9 +1733,9 @@ class DDR5_4400_4x8(DRAMInterface):
     # From JESD79-5C.01 Tables 330-334 and Micron ddr5_sdram_core.pdf Table 406:
     # (1) tCCD_L_RTW = tCCD_S_RTW =
     # CL - CWL + RBL/2 + 2 tCK - (Read DQS offset) + (tRPST - 0.5 tCK) + tWPRE
-    # where CWL = CL-2 and RBL/2 = tBURST. Using mode-register defaults
-    # (MR40 Read DQS offset = 0; MR8 tRPST = 0.5 tCK, tWPRE = 2 tCK, both
-    # valid up to 4800 MT/s per JESD79-5C.01 Table 37 Notes 2 & 6), this is
+    # where CWL = CL-2 and RBL/2 = tBURST. With MR40 Read DQS offset = 0,
+    # MR8 tRPST = 0.5 tCK and tWPRE = 2 tCK (both valid up to 4800 MT/s
+    # per JESD79-5C.01 Table 37 Notes 2 & 6), this is
     # 2 + 2 - 0 + 0 + 2 = 6 tCK. Higher speed bins override tRTW per Table 38.
     # Therefore, tRTW = 6 * 0.454 = 2.724ns
 
@@ -1827,7 +1827,7 @@ class DDR5_4800_4x8(DDR5_4400_4x8):
     # DDR5-4800AN 34-34-34
     # Source: JESD79-5C.01 Table 285: 4800AN 34-34-34
     tRCD = "14.166ns"
-    # CL = 34 nCK at this tCK (tAA(min) rounds up to CL nCK)
+    # CL = 34 nCK, the speed-bin CL (JEDEC rounding rule)
     tCL = "14.144ns"
     # Source: JESD79-5C.01 Table 285: CWL = CL-2
     # CWL = CL - 2 = 32 nCK
@@ -1871,7 +1871,7 @@ class DDR5_5600_4x8(DDR5_4400_4x8):
 
     # DDR5-5600AN 40-40-40 (Table 287)
     tRCD = "14.285ns"
-    # CL = 40 nCK at this tCK (tAA(min) rounds up to CL nCK)
+    # CL = 40 nCK, the speed-bin CL (JEDEC rounding rule)
     tCL = "14.28ns"
     # Source: JESD79-5C.01 Table 287: CWL = CL-2
     # CWL = CL - 2 = 38 nCK
@@ -1889,9 +1889,9 @@ class DDR5_5600_4x8(DDR5_4400_4x8):
     # tFAW for 1KiB page is MAX(32 CK, 11.428ns) (Table 332)
     tXAW = "11.428ns"
 
-    # tCCD_L_RTW = tCCD_S_RTW: JESD79-5C.01 Table 38 (Notes 2, 4) requires
-    # tWPRE >= 3 tCK and tRPST = 1.5 tCK for 5600-6400 MT/s. With MR40 Read
-    # DQS offset = 0: (CL - CWL) + 2 - 0 + (1.5 - 0.5) + 3 = 8 tCK
+    # tCCD_L_RTW = tCCD_S_RTW: JESD79-5C.01 Table 38 (Notes 2, 4, 7, 8)
+    # requires tWPRE >= 3 tCK and tRPST = 1.5 tCK for 5600-6400 MT/s. With
+    # MR40 Read DQS offset = 0: (CL - CWL) + 2 - 0 + (1.5 - 0.5) + 3 = 8 tCK
     # = 8 * 0.357 = 2.856ns
     tRTW = "2.856ns"
 
@@ -1916,7 +1916,7 @@ class DDR5_6400_4x8(DDR5_4400_4x8):
 
     # Source: JESD79-5C.01 Table 289: 6400AN 46-46-46
     tRCD = "14.375ns"
-    # CL = 46 nCK at this tCK (tAA(min) rounds up to CL nCK)
+    # CL = 46 nCK, the speed-bin CL (JEDEC rounding rule)
     tCL = "14.352ns"
     # Source: JESD79-5C.01 Table 289: CWL = CL-2
     # CWL = CL - 2 = 44 nCK
@@ -1965,7 +1965,7 @@ class DDR5_7200_4x8(DDR5_4400_4x8):
 
     # DDR5-7200AN 52-52-52 (Table 291)
     tRCD = "14.444ns"
-    # CL = 52 nCK at this tCK (tAA(min) rounds up to CL nCK)
+    # CL = 52 nCK, the speed-bin CL (JEDEC rounding rule)
     tCL = "14.404ns"
     # Source: JESD79-5C.01 Table 291: CWL = CL-2
     # CWL = CL - 2 = 50 nCK
@@ -1987,9 +1987,9 @@ class DDR5_7200_4x8(DDR5_4400_4x8):
     # gem5 adds tCWL and tBURST itself.
     tWTR = "2.222ns"
 
-    # tCCD_L_RTW = tCCD_S_RTW: JESD79-5C.01 Table 38 (Notes 2, 4) requires
-    # tWPRE = 4 tCK and tRPST = 1.5 tCK for 6800-7200 MT/s. With MR40 Read
-    # DQS offset = 0: (CL - CWL) + 2 - 0 + (1.5 - 0.5) + 4 = 9 tCK
+    # tCCD_L_RTW = tCCD_S_RTW: JESD79-5C.01 Table 38 (Notes 2, 4, 6, 7, 8)
+    # requires tWPRE = 4 tCK and tRPST = 1.5 tCK for 6800-7200 MT/s. With
+    # MR40 Read DQS offset = 0: (CL - CWL) + 2 - 0 + (1.5 - 0.5) + 4 = 9 tCK
     # = 9 * 0.277 = 2.493ns
     tRTW = "2.493ns"
 
@@ -2017,7 +2017,7 @@ class DDR5_8400_4x8(DDR5_4400_4x8):
 
     # Source: JESD79-5C.01 Table 294: 8400AN 60-60-60
     tRCD = "14.285ns"
-    # CL = 60 nCK at this tCK (tAA(min) rounds up to CL nCK)
+    # CL = 60 nCK, the speed-bin CL (JEDEC rounding rule)
     tCL = "14.28ns"
     # Source: JESD79-5C.01 Table 294: CWL = CL-2
     # CWL = CL - 2 = 58 nCK
