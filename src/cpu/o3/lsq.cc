@@ -966,6 +966,9 @@ LSQ::pushRequest(const DynInstPtr &inst, LSQRequest *request, bool isLoad,
         // a strictly ordered load
         inst->getFault() = NoFault;
 
+        const bool htm_cmd = isLoad && (flags & Request::HTM_CMD);
+        const bool tlbi_cmd = isLoad && (flags & Request::TLBI_CMD);
+
         if (!htm_cmd && !tlbi_cmd &&
             !thread[tid]->resizeEntries(inst,
                                         requiredEntries(inst, *request))) {
