@@ -265,6 +265,13 @@ class CCRegOperandDesc(RegOperandDesc):
         super().__init__("ccRegClass", RegValOperand, *args, **kwargs)
 
 
+class RenameableMiscRegOperandDesc(RegOperandDesc):
+    def __init__(self, *args, **kwargs):
+        super().__init__(
+            "renameableMiscRegClass", RegValOperand, *args, **kwargs
+        )
+
+
 class VecElemOperandDesc(RegOperandDesc):
     def __init__(self, *args, **kwargs):
         super().__init__("vecElemClass", RegValOperand, *args, **kwargs)

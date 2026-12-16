@@ -259,14 +259,8 @@ Execute::tryToBranch(MinorDynInstPtr inst, Fault fault, BranchData &branch)
                 *inst);
 
             reason = BranchData::BadlyPredictedBranch;
-        } else if (inst->predictedTarget->fullEquals(*target)) {
-            /* Address *and* ISA extras (RVV vl/vtype, ...) match. Using
-             * fullEquals rather than == / equals(): RISC-V equals()
-             * ignores vl when new_vconf is false (#1709). A predicted
-             * taken loop branch clones the branch PCState, so the
-             * address can be right while vl is stale; treating that as
-             * CorrectlyPredictedBranch skips the stream change and
-             * leaves Minor's decoder on the old vl (#2742). */
+        } else if (*inst->predictedTarget == *target) {
+            /* Branch prediction got the right target */
             DPRINTF(Branch, "Predicted a branch from 0x%x to 0x%x correctly"
                 " inst: %s\n",
                 inst->pc->instAddr(), inst->predictedTarget->instAddr(),
@@ -475,8 +469,12 @@ Execute::executeMemRefInst(MinorDynInstPtr inst, BranchData &branch,
                 // Translation faults are dealt with in handleMemResponse()
                 init_fault = NoFault;
             } else {
-                // If we have a translation fault then it got suppressed  by
-                // initateAcc()
+                // If we have a translation fault then it got suppressed by
+                // initiateAcc(). Mark memAccPredicate false so
+                // handleMemResponse() still runs completeAcc(nullptr).
+                if (inst->translationFault != NoFault) {
+                    context.setMemAccPredicate(false);
+                }
                 inst->translationFault = NoFault;
             }
         }
@@ -1060,6 +1058,9 @@ Execute::commitInst(MinorDynInstPtr inst, bool early_memory_issue,
             DPRINTF(MinorExecute, "Fault in execute of inst: %s fault: %s\n",
                 *inst, fault->name());
             fault->invoke(thread, inst->staticInst);
+        } else if (inst->staticInst->isStallDecodeAfter()) {
+            branch.stallDecodeDone = true;
+            branch.stallDecodeTid = thread_id;
         }
 
         tryToBranch(inst, fault, branch);
@@ -1669,8 +1670,9 @@ Execute::evaluate()
         cpu.wakeupOnEvent(Pipeline::ExecuteStageId);
 
     /* Note activity of following buffer */
-    if (!branch.isBubble())
+    if (!branch.isBubble() || branch.stallDecodeDone) {
         cpu.activityRecorder->activity();
+    }
 
     /* Make sure the input (if any left) is pushed */
     if (!inp.outputWire->isBubble())

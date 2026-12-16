@@ -30,9 +30,12 @@
 #ifndef __ARCH_RISCV_DECODER_HH__
 #define __ARCH_RISCV_DECODER_HH__
 
+#include <deque>
+
 #include "arch/generic/decode_cache.hh"
 #include "arch/generic/decoder.hh"
 #include "arch/riscv/insts/vector.hh"
+#include "arch/riscv/regs/rmisc.hh"
 #include "arch/riscv/types.hh"
 #include "base/logging.hh"
 #include "base/types.hh"
@@ -48,9 +51,17 @@ class BaseISA;
 namespace RiscvISA
 {
 
+class ISA;
+
 class Decoder : public InstDecoder
 {
   private:
+    struct VtypeHistoryEntry
+    {
+        InstSeqNum seqNum;
+        VTYPE oldVtype;
+    };
+
     decode_cache::InstMap<ExtMachInst> instMap;
     bool aligned;
     bool mid;
@@ -60,14 +71,18 @@ class Decoder : public InstDecoder
     ExtMachInst emi;
     uint32_t machInst;
 
+    ISA *isa;
     uint32_t vlen;
     uint32_t elen;
     bool _hasZcd;
     Addr jvtEntry;
 
-    VTYPE vtype = (1ULL << 63); // vtype.vill = 1 at initial;
-    uint32_t vl = 0;
-    bool squashed = false;
+    VTYPE vtype = rmisc_reg::VtypeInit;
+    bool speculativeMode = false;
+    bool needsSyncFromArch = true;
+    bool hasPendingEntry = false;
+    VTYPE pendingOldVtype = rmisc_reg::VtypeInit;
+    std::deque<VtypeHistoryEntry> vtypeHistory;
 
     virtual StaticInstPtr decodeInst(ExtMachInst mach_inst);
 
@@ -80,6 +95,20 @@ class Decoder : public InstDecoder
     Decoder(const RiscvDecoderParams &p);
 
     void reset() override;
+    void takeOverFrom(InstDecoder *old) override;
+
+    void setLastDecodeSeqNum(InstSeqNum seq_num) override;
+    void squash(InstSeqNum squash_seq_num, bool full_squash = false) override;
+    void commit(InstSeqNum done_seq_num) override;
+    void resolveSync(InstSeqNum seq_num, RegVal val) override;
+
+    VTYPE
+    getSpeculativeVtype() const { return vtype; }
+    size_t
+    vtypeHistorySize() const
+    {
+        return vtypeHistory.size();
+    }
 
     inline bool compressed(ExtMachInst inst) { return inst.quadRant < 0x3; }
 

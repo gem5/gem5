@@ -52,6 +52,18 @@ env.TagImplies('riscv isa', 'gem5 lib')
 env.TagImplies('isa', 'riscv isa')
 
 Source('decoder.cc', tags=['riscv isa'])
+GTest(
+    'decoder.test',
+    'decoder.test.cc',
+    'decoder.cc',
+    '../../arch/generic/decoder.cc',
+    '../../base/stats/group.cc',
+    '../../cpu/reg_class.cc',
+    '../../cpu/static_inst.cc',
+    '../../sim/bufval.cc',
+    '../../sim/sim_object.cc',
+    with_tag('gem5 drain') | with_tag('gem5 serialize'),
+)
 Source('faults.cc', tags=['riscv isa'])
 Source('interrupts.cc', tags=['riscv isa'])
 Source('isa.cc', tags=['riscv isa'])

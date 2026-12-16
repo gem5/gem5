@@ -77,6 +77,10 @@ Scoreboard::findIndex(const RegId& reg, Index &scoreboard_index)
         scoreboard_index = matRegOffset + reg.index();
         ret = true;
         break;
+      case RenameableMiscRegClass:
+          scoreboard_index = rmiscRegOffset + reg.index();
+          ret = true;
+          break;
       case CCRegClass:
         scoreboard_index = ccRegOffset + reg.index();
         ret = true;

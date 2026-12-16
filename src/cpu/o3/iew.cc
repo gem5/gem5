@@ -1337,6 +1337,15 @@ IEW::executeInsts()
                 inst->execute();
                 if (!inst->readPredicate())
                     inst->forwardOldRegs();
+                if (inst->isStallDecodeAfter() &&
+                    inst->getFault() == NoFault) {
+                    ThreadID tid = inst->threadNumber;
+                    toFetch->iewInfo[tid].stallDecodeDone = true;
+                    toFetch->iewInfo[tid].stallDecodeSeqNum = inst->seqNum;
+                    toFetch->iewInfo[tid].stallDecodeVal =
+                        inst->staticInst->getStallDecodeValue(inst.get());
+                    wroteToTimeBuffer = true;
+                }
             }
 
             inst->setExecuted();

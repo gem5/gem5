@@ -53,7 +53,7 @@ let {{
         zero_fill = '' if is_up else 'else { Vd_vu[i] = 0; }'
 
         return '''
-            for (uint32_t i=0; i < microVl; i++) {
+            for (uint32_t i=0; i < micro_vl; i++) {
                 uint32_t vd_elem_idx = i + microIdx*micro_vlmax;
                 if (!machInst.vm && !elem_mask(v0, vd_elem_idx)) {
                     continue;
@@ -92,9 +92,11 @@ let {{
                     for (uint32_t r=0; r < num_vs2_regs; r++) {
                         auto vs2 = vs2_regs[r].as<%s>();
                         uint32_t elems_so_far = r*elems_per_reg;
+                        if (elems_so_far >= num_elems) {
+                            break;
+                        }
                         uint32_t num_reg_elems =
-                            (elems_so_far+elems_per_reg > num_elems)
-                            ? num_elems-elems_so_far : elems_per_reg;
+                            std::min(elems_per_reg, num_elems - elems_so_far);
 
                         for (uint32_t i=0; i < num_reg_elems; i++) {
                             if (this->vm || elem_mask(v0, elems_so_far+i)) {
@@ -106,32 +108,30 @@ let {{
                 };
         ''' % (vs2_type, dot_v)
     def tailMaskCondSetSrcWrapper(setSrcRegCode):
-        return "if (!_machInst.vtype8.vta || (!_machInst.vm " \
-            + "&& !_machInst.vtype8.vma)) {\n" \
-            + "oldDstIdx = _numSrcRegs;\n" \
-            + setSrcRegCode \
-            + "}\n"
+        return "oldDstIdx = _numSrcRegs;\n" + setSrcRegCode
     def setSrcVm():
-        return "if (!this->vm)\n" + \
-               "    setSrcRegIdx(_numSrcRegs++, vecRegClass[0]);"
+        return "if (!this->vm) {\n" + \
+               "    vmsrcIdx = _numSrcRegs;\n" + \
+               "    setSrcRegIdx(_numSrcRegs++, vecRegClass[0]);\n" + \
+               "}\n"
     def vmDeclAndReadData():
         return '''
             [[maybe_unused]] RiscvISA::vreg_t tmp_v0;
             [[maybe_unused]] uint8_t* v0;
             if(!machInst.vm) {
-                xc->getRegOperand(this, _numSrcRegs-1, &tmp_v0);
+                xc->getRegOperand(this, vmsrcIdx, &tmp_v0);
                 v0 = tmp_v0.as<uint8_t>();
             }
         '''
     def copyOldVd(vd_idx):
         return f"COPY_OLD_VD({vd_idx});"
     def copyOldVdIfVL(vd_idx):
-        return 'COPY_OLD_VD_IF_VL(%d);' % vd_idx
+        return f"COPY_OLD_VD_IF_VL({vd_idx});"
     def loopWrapper(code, micro_inst = True):
         if micro_inst:
-            upper_bound = "this->microVl"
+            upper_bound = "micro_vl"
         else:
-            upper_bound = "(uint32_t)machInst.vl"
+            upper_bound = "cur_vl"
         return '''
             for (uint32_t i = 0; i < %s; i++) {
                 %s
@@ -314,9 +314,9 @@ def format VectorIntFormat(code, category, *flags) {{
         set_src_reg_idx += setSrcWrapper(src1_reg_id)
     set_src_reg_idx += setSrcWrapper(src2_reg_id)
 
-    dest_set_src_reg_idx = setSrcWrapper(dest_reg_id)
-    if not is_destructive_fused:
-        dest_set_src_reg_idx = tailMaskCondSetSrcWrapper(dest_set_src_reg_idx)
+    dest_set_src_reg_idx = tailMaskCondSetSrcWrapper(
+        setSrcWrapper(dest_reg_id)
+    )
     set_src_reg_idx += dest_set_src_reg_idx
 
     if v0_required:
@@ -422,9 +422,8 @@ def format VectorCompressFormat(code, category, *flags) {{
     set_src_reg_idx = ""
     set_src_reg_idx += setSrcWrapper("vecRegClass[_machInst.vs1]")
     set_src_reg_idx += """
-{
-            const uint32_t elems_per_reg = (vlen / 8) / sizeof(ElemType);
-            const uint32_t num_vs2_regs = (_machInst.vl + elems_per_reg - 1) / elems_per_reg;
+        {
+            const uint32_t num_vs2_regs = vtype_regs_per_group(vtype);
             for (uint32_t g = 0; g < num_vs2_regs; g++)
                 setSrcRegIdx(_numSrcRegs++, vecRegClass[_machInst.vs2 + g]);
         }
@@ -558,9 +557,9 @@ def format VectorIntWideningFormat(code, category, *flags) {{
         set_src_reg_idx += setSrcWrapper(src1_reg_id)
     set_src_reg_idx += setSrcWrapper(src2_reg_id)
 
-    dest_set_src_reg_idx = setSrcWrapper(dest_reg_id)
-    if not is_destructive_fused:
-        dest_set_src_reg_idx = tailMaskCondSetSrcWrapper(dest_set_src_reg_idx)
+    dest_set_src_reg_idx = tailMaskCondSetSrcWrapper(
+        setSrcWrapper(dest_reg_id)
+    )
     set_src_reg_idx += dest_set_src_reg_idx
 
     if v0_required:
@@ -836,7 +835,8 @@ def format VectorGatherFormat(code, category, *flags) {{
             constexpr uint32_t vd_eewb = sizeof(ElemType);
             constexpr uint32_t vs1_eewb = sizeof(IndexType);
             const uint32_t vs1_elems = vlenb / vs1_eewb;
-            numVs1Regs = (microVl+vs1_elems-1) / vs1_elems;
+            const uint32_t micro_vlmax = vtype_VLMAX(vtype, vlen, true);
+            numVs1Regs = (micro_vlmax + vs1_elems - 1) / vs1_elems;
         """
         set_src_reg_idx += setVecRegGroupSrcWrapper(
             "numVs1Regs",
@@ -923,9 +923,9 @@ def format VectorFloatFormat(code, category, *flags) {{
     set_src_reg_idx += setSrcWrapper(src1_reg_id)
     set_src_reg_idx += setSrcWrapper(src2_reg_id)
 
-    dest_set_src_reg_idx = setSrcWrapper(dest_reg_id)
-    if not is_destructive_fused:
-        dest_set_src_reg_idx = tailMaskCondSetSrcWrapper(dest_set_src_reg_idx)
+    dest_set_src_reg_idx = tailMaskCondSetSrcWrapper(
+        setSrcWrapper(dest_reg_id)
+    )
     set_src_reg_idx += dest_set_src_reg_idx
 
     if v0_required:
@@ -1064,9 +1064,9 @@ def format VectorFloatWideningFormat(code, category, *flags) {{
     set_src_reg_idx += setSrcWrapper(src1_reg_id)
     set_src_reg_idx += setSrcWrapper(src2_reg_id)
 
-    dest_set_src_reg_idx = setSrcWrapper(dest_reg_id)
-    if not is_destructive_fused:
-        dest_set_src_reg_idx = tailMaskCondSetSrcWrapper(dest_set_src_reg_idx)
+    dest_set_src_reg_idx = tailMaskCondSetSrcWrapper(
+        setSrcWrapper(dest_reg_id)
+    )
     set_src_reg_idx += dest_set_src_reg_idx
 
     if v0_required:
@@ -1317,6 +1317,7 @@ def format Vector1Vs1VdMaskFormat(code, category, *flags){{
     src2_reg_id = "vecRegClass[_machInst.vs2]"
     set_src_reg_idx = ""
     set_src_reg_idx += setSrcWrapper(src2_reg_id)
+    set_src_reg_idx += tailMaskCondSetSrcWrapper(setSrcWrapper(dest_reg_id))
     set_dest_reg_idx = setDestWrapper(dest_reg_id)
     vm_decl_rd = vmDeclAndReadData()
     set_vm_idx = setSrcVm()
@@ -1372,9 +1373,9 @@ def format VectorNonSplitFormat(code, category, *flags) {{
     copy_old_vd = ""
     set_src_reg_idx = ""
     if name in ["vfmv_s_f", "vmv_s_x"]:
-        copy_old_vd = copyOldVdIfVL(1)
-        set_src_reg_idx = "if(!(machInst.vtype8.vta && this->vl))\n"
-        set_src_reg_idx += setSrcWrapper("vecRegClass[VD]")
+        copy_old_vd = copyOldVdIfVL('oldDstIdx')
+        set_src_reg_idx = tailMaskCondSetSrcWrapper(
+            setSrcWrapper("vecRegClass[VD]"))
 
     if inst_name == "vfmv" :
         varith_template = declareVArithTemplate(Name, 'float', 16)
@@ -1423,6 +1424,7 @@ def format VectorMaskFormat(code, category, *flags) {{
     set_src_reg_idx = ""
     set_src_reg_idx += setSrcWrapper(src1_reg_id)
     set_src_reg_idx += setSrcWrapper(src2_reg_id)
+    set_src_reg_idx += tailMaskCondSetSrcWrapper(setSrcWrapper(dest_reg_id))
 
     set_dest_reg_idx = setDestWrapper(dest_reg_id)
 
@@ -1473,9 +1475,7 @@ def format VectorReduceFormat(code, category, *flags) {{
     set_src_reg_idx = setSrcWrapper(src1_reg_id)
 
     set_src_reg_idx += '''
-        uint32_t num_elems = this->microVl;
-        uint32_t elems_per_reg = vtype_VLMAX(vtype, vlen, true);
-        uint32_t num_vs2_regs = (num_elems+elems_per_reg-1) / elems_per_reg;
+        uint32_t num_vs2_regs = vtype_regs_per_group(vtype);
     '''
     set_src_reg_idx += setVecRegGroupSrcWrapper("num_vs2_regs",
                                                 "_machInst.vs2")
@@ -1515,9 +1515,9 @@ def format VectorReduceFormat(code, category, *flags) {{
     )
 
     get_vs2_regs = '''
-        uint32_t num_elems = this->microVl;
+        uint32_t num_elems = cur_vl;
         uint32_t elems_per_reg = vtype_VLMAX(vtype, vlen, true);
-        uint32_t num_vs2_regs = (num_elems+elems_per_reg-1) / elems_per_reg;
+        uint32_t num_vs2_regs = vtype_regs_per_group(vtype);
     ''' + getRegOperandGroup("vs2_regs", "num_vs2_regs", "1")
 
     microiop = InstObjParams(name + "_micro",
@@ -1578,6 +1578,9 @@ def format VectorIntVxsatFormat(code, category, *flags) {{
         error("not supported category for VectorIntVxsatFormat: %s" % category)
     src2_reg_id = "vecRegClass[_machInst.vs2 + _microIdx]"
     set_dest_reg_idx = setDestWrapper(dest_reg_id)
+    set_dest_reg_idx += \
+        "setDestRegIdx(_numDestRegs++, rmisc_reg::VffTmp(_microIdx));\n" \
+        "_numTypedDestRegs[RenameableMiscRegClass]++;\n"
 
     set_src_reg_idx = ""
     if category != "OPIVI":
@@ -1611,7 +1614,7 @@ def format VectorIntVxsatFormat(code, category, *flags) {{
     decoder_output = \
         VectorIntVxsatMicroConstructor.subst(microiop) + \
         VectorIntVxsatMacroConstructor.subst(iop)
-    exec_output = VectorIntMicroExecute.subst(microiop)
+    exec_output = VectorIntVxsatMicroExecute.subst(microiop)
     decode_block = VectorIntDecodeBlock.subst(iop)
 }};
 
@@ -1669,17 +1672,23 @@ def format VectorSlideFormat(category, *flags) {{
         '''
 
     if is_slide1:
-        guard = "isFirstMicroop()" if is_up else "isLastMicroop()"
-        mask_idx = "0" if is_up else "microIdx*micro_vlmax + microVl-1"
-        elem_idx = "0" if is_up else "microVl-1"
         scalar = "Fs1_bits" if is_vf else "Rs1_vu"
-        scalar_inject = '''
-            if (%s) {
-                if (machInst.vm || elem_mask(v0, %s)) {
-                    Vd_vu[%s] = %s;
+        if is_up:
+            scalar_inject = '''
+            if (microIdx == 0 && cur_vl > 0) {
+                if (machInst.vm || elem_mask(v0, 0)) {
+                    Vd_vu[0] = %s;
                 }
             }
-        ''' % (guard, mask_idx, elem_idx, scalar)
+            ''' % scalar
+        else:
+            scalar_inject = '''
+            if (micro_vl > 0 && microIdx * micro_vlmax + micro_vl == cur_vl) {
+                if (machInst.vm || elem_mask(v0, cur_vl - 1)) {
+                    Vd_vu[micro_vl - 1] = %s;
+                }
+            }
+            ''' % scalar
     else:
         scalar_inject = ""
 

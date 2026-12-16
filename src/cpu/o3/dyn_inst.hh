@@ -600,6 +600,11 @@ class DynInst : public ExecContext, public RefCounted
         return staticInst->isSerializeAfter() || status[SerializeAfter];
     }
     bool isSquashAfter() const { return staticInst->isSquashAfter(); }
+    bool
+    isStallDecodeAfter() const
+    {
+        return staticInst->isStallDecodeAfter();
+    }
     bool isFullMemBarrier()   const { return staticInst->isFullMemBarrier(); }
     bool isReadBarrier() const { return staticInst->isReadBarrier(); }
     bool isWriteBarrier() const { return staticInst->isWriteBarrier(); }
@@ -957,6 +962,19 @@ class DynInst : public ExecContext, public RefCounted
     setMemAccPredicate(bool val) override
     {
         instFlags[MemAccPredicate] = val;
+    }
+
+    uint64_t memFaultResult = 0;
+
+    void
+    setMemFaultResult(uint64_t val) override
+    {
+        memFaultResult = val;
+    }
+    uint64_t
+    getMemFaultResult() const override
+    {
+        return memFaultResult;
     }
 
     /** Sets the thread id. */

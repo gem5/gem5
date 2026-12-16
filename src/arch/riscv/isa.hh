@@ -44,6 +44,7 @@
 #include "arch/generic/isa.hh"
 #include "arch/riscv/pcstate.hh"
 #include "arch/riscv/regs/misc.hh"
+#include "arch/riscv/regs/vector.hh"
 #include "arch/riscv/types.hh"
 #include "base/types.hh"
 
@@ -235,6 +236,8 @@ class ISA : public BaseISA
     RegVal backdoorReadCSRAllBits(ExecContext *xc, uint64_t csr);
     RegVal readCSR(ExecContext *xc, uint64_t csr);
     void writeCSR(ExecContext *xc, uint64_t csr, RegVal writeData);
+
+    VTYPE getArchVtype() const;
 };
 
 // V-bit utilities (H-extension)
@@ -251,8 +254,8 @@ void resetV(ThreadContext *tc);
 Fault updateFPUStatus(
     ExecContext *xc, ExtMachInst machInst, bool set_dirty);
 
-Fault updateVPUStatus(
-    ExecContext *xc, ExtMachInst machInst, bool set_dirty, bool check_vill);
+Fault updateVPUStatus(ExecContext *xc, ExtMachInst machInst, VTYPE vtype,
+                      bool set_dirty, bool check_vill);
 
 } // namespace RiscvISA
 } // namespace gem5

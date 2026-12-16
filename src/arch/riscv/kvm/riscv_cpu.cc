@@ -42,6 +42,7 @@
 #include "arch/riscv/regs/float.hh"
 #include "arch/riscv/regs/int.hh"
 #include "arch/riscv/regs/misc.hh"
+#include "arch/riscv/regs/rmisc.hh"
 #include "arch/riscv/regs/vector.hh"
 #include "base/logging.hh"
 #include "base/random.hh"
@@ -1082,8 +1083,8 @@ RiscvKvmCPU::updateKvmStateVec()
 {
     // Vector CSRs
     uint64_t vstart = tc->readMiscRegNoEffect(MISCREG_VSTART);
-    uint64_t vl = tc->readMiscRegNoEffect(MISCREG_VL);
-    uint64_t vtype = tc->readMiscRegNoEffect(MISCREG_VTYPE);
+    uint64_t vl = tc->getReg(rmisc_reg::Vl);
+    uint64_t vtype = tc->getReg(rmisc_reg::Vtype);
     uint64_t vcsr = (tc->readMiscRegNoEffect(MISCREG_VXRM) << 1) |
                     tc->readMiscRegNoEffect(MISCREG_VXSAT);
 
@@ -1113,8 +1114,8 @@ RiscvKvmCPU::updateTCVec()
     uint64_t vcsr = getOneRegU64(RISCV_VEC_CSR(vcsr));
 
     tc->setMiscRegNoEffect(MISCREG_VSTART, vstart);
-    tc->setMiscRegNoEffect(MISCREG_VL, vl);
-    tc->setMiscRegNoEffect(MISCREG_VTYPE, vtype);
+    tc->setReg(rmisc_reg::Vl, vl);
+    tc->setReg(rmisc_reg::Vtype, vtype);
     tc->setMiscRegNoEffect(MISCREG_VXSAT, vcsr & 0x1);
     tc->setMiscRegNoEffect(MISCREG_VXRM, (vcsr >> 1) & 0x3);
 

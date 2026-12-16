@@ -322,6 +322,41 @@ def template JumpExecute {{
     }
 }};
 
+def template CSRDeclare {{
+    class %(class_name)s : public %(base_class)s
+    {
+      private:
+        RegId srcRegIdxArr[2];
+        RegId destRegIdxArr[1];
+
+      public:
+        /// Constructor.
+        %(class_name)s(ExtMachInst machInst);
+        Fault execute(ExecContext *, trace::InstRecord *) const override;
+        using %(base_class)s::generateDisassembly;
+    };
+}};
+
+def template CSRConstructor {{
+    %(class_name)s::%(class_name)s(ExtMachInst machInst)
+        : %(base_class)s("%(mnemonic)s", machInst, %(op_class)s)
+    {
+        %(set_reg_idx_arr)s;
+        %(constructor)s;
+        if (csr == CSR_VL || csr == CSR_VTYPE) {
+            if (%(read_cond)s) {
+                csrRmiscSrcIdx = _numSrcRegs;
+                setSrcRegIdx(_numSrcRegs++,
+                             csr == CSR_VL ? rmisc_reg::Vl : rmisc_reg::Vtype);
+            }
+            if (!(%(write_cond)s)) {
+                flags[IsSerializeAfter] = false;
+                flags[IsNonSpeculative] = false;
+            }
+        }
+    }
+}};
+
 def template CSRExecute {{
     Fault
     %(class_name)s::execute(ExecContext *xc,
@@ -419,17 +454,25 @@ def template CSRExecute {{
         if (tvm_fault != NoFault) { return tvm_fault; }
 
         if (%(read_cond)s) {
-            switch (csr) {
-                case CSR_CYCLE:   case CSR_CYCLEH:
-                case CSR_TIME:    case CSR_TIMEH:
-                case CSR_INSTRET: case CSR_INSTRETH:
-                case CSR_HPMCOUNTER03 ... CSR_HPMCOUNTER31:
-                case CSR_HPMCOUNTER03H ... CSR_HPMCOUNTER31H:
-                Fault hpm_fault = isa->hpmCounterCheck(midx, machInst);
-                if (hpm_fault != NoFault)
-                    return hpm_fault;
+            if (csr == CSR_VL || csr == CSR_VTYPE) {
+                Fault vpu_fault = updateVPUStatus(
+                    xc, machInst, VTYPE(0), false, false);
+                if (vpu_fault != NoFault)
+                    return vpu_fault;
+                data = rvZext(xc->getRegOperand(this, csrRmiscSrcIdx));
+            } else {
+                switch (csr) {
+                    case CSR_CYCLE:   case CSR_CYCLEH:
+                    case CSR_TIME:    case CSR_TIMEH:
+                    case CSR_INSTRET: case CSR_INSTRETH:
+                    case CSR_HPMCOUNTER03 ... CSR_HPMCOUNTER31:
+                    case CSR_HPMCOUNTER03H ... CSR_HPMCOUNTER31H:
+                    Fault hpm_fault = isa->hpmCounterCheck(midx, machInst);
+                    if (hpm_fault != NoFault)
+                        return hpm_fault;
+                }
+                data = rvZext(isa->readCSR(xc, csr));
             }
-            data = rvZext(isa->readCSR(xc, csr));
         }
 
         %(code)s;
@@ -550,8 +593,8 @@ def format CSROp(code, read_cond, write_cond, *opt_flags) {{
     iop = InstObjParams(name, Name, 'CSROp',
         {'code': code, 'read_cond': read_cond,
          'write_cond': write_cond}, opt_flags)
-    header_output = BasicDeclare.subst(iop)
-    decoder_output = BasicConstructor.subst(iop)
+    header_output = CSRDeclare.subst(iop)
+    decoder_output = CSRConstructor.subst(iop)
     decode_block = BasicDecode.subst(iop)
     exec_output = CSRExecute.subst(iop)
 }};

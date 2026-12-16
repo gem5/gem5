@@ -174,6 +174,9 @@ class MinorDynInst : public RefCounted
     /** Trace information for this instruction's execution */
     trace::InstRecord *traceData = nullptr;
 
+    /** Per-dynamic-instruction fault-only-first payload */
+    uint64_t memFaultResult = 0;
+
     /** The fetch address of this instruction */
     std::unique_ptr<PCStateBase> pc;
 

@@ -197,6 +197,9 @@ class BaseO3CPU(BaseCPU):
         32, "Number of physical predicate registers"
     )
     numPhysMatRegs = Param.Unsigned(2, "Number of physical matrix registers")
+    numPhysRenameableMiscRegs = Param.Unsigned(
+        0, "Number of physical renameable misc registers"
+    )
     # most ISAs don't use condition-code regs, so default is 0
     numPhysCCRegs = Param.Unsigned(0, "Number of physical cc registers")
     instQueues = VectorParam.IQUnit(IQUnit(), "Vector of IQs")

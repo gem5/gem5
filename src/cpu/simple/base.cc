@@ -352,6 +352,7 @@ BaseSimpleCPU::preExecute()
     // resets predicates
     t_info.setPredicate(true);
     t_info.setMemAccPredicate(true);
+    t_info.setMemFaultResult(0);
 
     // decode the instruction
     set(preExecuteTempPC, thread->pcState());

@@ -284,9 +284,12 @@ LSQ::SingleDataRequest::finish(const Fault &fault_, const RequestPtr &request_,
             if (inst->translationFault == NoFault) {
                 completeDisabledMemAccess();
                 setState(Complete);
+            } else {
+                setState(Translated);
             }
+        } else {
+            setState(Translated);
         }
-        setState(Translated);
     } else {
         setState(Translated);
         makePacket();

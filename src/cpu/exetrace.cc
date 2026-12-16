@@ -151,7 +151,8 @@ ExeTracerRecord::traceInst(const StaticInstPtr &inst, bool ran)
 
         if (debug::ExecResult && dataStatus != DataInvalid) {
             if (dataStatus == DataReg) {
-                if (vectorLengthInBytes > 0 && inst->isVector()) {
+                if (vectorLengthInBytes > 0 && inst->isVector() &&
+                    data.asReg.isBlob()) {
                     outs << " D=" << data.asReg.asString(vectorLengthInBytes);
                 } else {
                     ccprintf(outs, " D=%s", data.asReg.asString());

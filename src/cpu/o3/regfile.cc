@@ -49,13 +49,11 @@ namespace gem5
 namespace o3
 {
 
-PhysRegFile::PhysRegFile(CPU *_cpu, unsigned _numPhysicalIntRegs,
-                         unsigned _numPhysicalFloatRegs,
-                         unsigned _numPhysicalVecRegs,
-                         unsigned _numPhysicalVecPredRegs,
-                         unsigned _numPhysicalMatRegs,
-                         unsigned _numPhysicalCCRegs,
-                         const BaseISA::RegClasses &reg_classes)
+PhysRegFile::PhysRegFile(
+    CPU *_cpu, unsigned _numPhysicalIntRegs, unsigned _numPhysicalFloatRegs,
+    unsigned _numPhysicalVecRegs, unsigned _numPhysicalVecPredRegs,
+    unsigned _numPhysicalMatRegs, unsigned _numPhysicalRenameableMiscRegs,
+    unsigned _numPhysicalCCRegs, const BaseISA::RegClasses &reg_classes)
     : cpu(_cpu),
       intRegFile(*reg_classes.at(IntRegClass), _numPhysicalIntRegs),
       floatRegFile(*reg_classes.at(FloatRegClass), _numPhysicalFloatRegs),
@@ -67,6 +65,8 @@ PhysRegFile::PhysRegFile(CPU *_cpu, unsigned _numPhysicalIntRegs,
       vecPredRegFile(*reg_classes.at(VecPredRegClass),
                      _numPhysicalVecPredRegs),
       matRegFile(*reg_classes.at(MatRegClass), _numPhysicalMatRegs),
+      rmiscRegFile(*reg_classes.at(RenameableMiscRegClass),
+                   _numPhysicalRenameableMiscRegs),
       ccRegFile(*reg_classes.at(CCRegClass), _numPhysicalCCRegs),
       numPhysicalIntRegs(_numPhysicalIntRegs),
       numPhysicalFloatRegs(_numPhysicalFloatRegs),
@@ -76,11 +76,12 @@ PhysRegFile::PhysRegFile(CPU *_cpu, unsigned _numPhysicalIntRegs,
                               reg_classes.at(VecRegClass)->numRegs())),
       numPhysicalVecPredRegs(_numPhysicalVecPredRegs),
       numPhysicalMatRegs(_numPhysicalMatRegs),
+      numPhysicalRenameableMiscRegs(_numPhysicalRenameableMiscRegs),
       numPhysicalCCRegs(_numPhysicalCCRegs),
       totalNumRegs(_numPhysicalIntRegs + _numPhysicalFloatRegs +
                    _numPhysicalVecRegs + numPhysicalVecElemRegs +
                    _numPhysicalVecPredRegs + _numPhysicalMatRegs +
-                   _numPhysicalCCRegs +
+                   _numPhysicalRenameableMiscRegs + _numPhysicalCCRegs +
                    reg_classes.at(MiscRegClass)->numRegs())
 {
     RegIndex phys_reg;
@@ -124,6 +125,13 @@ PhysRegFile::PhysRegFile(CPU *_cpu, unsigned _numPhysicalIntRegs,
     for (phys_reg = 0; phys_reg < numPhysicalMatRegs; phys_reg++) {
         matRegIds.emplace_back(*reg_classes.at(MatRegClass), phys_reg,
                 flat_reg_idx++);
+    }
+
+    // The next batch of the registers are the renameable misc physical
+    // registers; put them onto the renameable misc free list.
+    for (phys_reg = 0; phys_reg < numPhysicalRenameableMiscRegs; phys_reg++) {
+        rmiscRegIds.emplace_back(*reg_classes.at(RenameableMiscRegClass),
+                                 phys_reg, flat_reg_idx++);
     }
 
     // The rest of the registers are the condition-code physical
@@ -190,6 +198,11 @@ PhysRegFile::initFreeList(UnifiedFreeList *freeList)
         assert(matRegIds[reg_idx].index() == reg_idx);
     }
     freeList->addRegs(matRegIds.begin(), matRegIds.end());
+
+    for (reg_idx = 0; reg_idx < numPhysicalRenameableMiscRegs; reg_idx++) {
+        assert(rmiscRegIds[reg_idx].index() == reg_idx);
+    }
+    freeList->addRegs(rmiscRegIds.begin(), rmiscRegIds.end());
 
     // The rest of the registers are the condition-code physical
     // registers; put them onto the condition-code free list.

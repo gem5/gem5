@@ -42,6 +42,7 @@
 #include "arch/power/regs/misc.hh"
 #include "cpu/thread_context.hh"
 #include "debug/MatRegs.hh"
+#include "debug/RenameableMiscRegs.hh"
 #include "params/PowerISA.hh"
 
 namespace gem5
@@ -58,6 +59,9 @@ RegClass vecElemClass(VecElemClass, VecElemClassName, 2, debug::IntRegs);
 RegClass vecPredRegClass(VecPredRegClass, VecPredRegClassName, 1,
         debug::IntRegs);
 RegClass matRegClass(MatRegClass, MatRegClassName, 0, debug::MatRegs);
+RegClass renameableMiscRegClass(RenameableMiscRegClass,
+                                RenameableMiscRegClassName, 0,
+                                debug::RenameableMiscRegs);
 RegClass ccRegClass(CCRegClass, CCRegClassName, 0, debug::IntRegs);
 
 } // anonymous namespace
@@ -70,6 +74,7 @@ ISA::ISA(const Params &p) : BaseISA(p, "power")
     _regClasses.push_back(&vecElemClass);
     _regClasses.push_back(&vecPredRegClass);
     _regClasses.push_back(&matRegClass);
+    _regClasses.push_back(&renameableMiscRegClass);
     _regClasses.push_back(&ccRegClass);
     _regClasses.push_back(&miscRegClass);
     clear();

@@ -51,13 +51,14 @@
 
 #include "arch/riscv/regs/float.hh"
 #include "arch/riscv/regs/int.hh"
+#include "arch/riscv/regs/rmisc.hh"
 #include "arch/riscv/regs/vector.hh"
+#include "arch/riscv/rvk.hh"
 #include "base/types.hh"
 #include "cpu/reg_class.hh"
 #include "cpu/static_inst.hh"
 #include "cpu/thread_context.hh"
 #include "enums/RiscvType.hh"
-#include "arch/riscv/rvk.hh"
 
 namespace gem5
 {
@@ -163,7 +164,14 @@ registerName(RegId reg)
             return str.str();
         }
         return VecRegNames[reg.index()];
-    } else  {
+    } else if (reg.is(RenameableMiscRegClass)) {
+        if (reg.index() >= rmisc_reg::NumRegs) {
+            std::stringstream str;
+            str << "?? (rm" << reg.index() << ')';
+            return str.str();
+        }
+        return rmisc_reg::RegNames[reg.index()];
+    } else {
         /* It must be an InvalidRegClass, in RISC-V we should treat it as a
          * zero register for the disassembler to work correctly.
          */

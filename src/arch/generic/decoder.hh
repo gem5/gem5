@@ -32,6 +32,7 @@
 #include "base/bitfield.hh"
 #include "base/intmath.hh"
 #include "base/types.hh"
+#include "cpu/inst_seq.hh"
 #include "cpu/static_inst_fwd.hh"
 #include "params/InstDecoder.hh"
 #include "sim/sim_object.hh"
@@ -154,6 +155,41 @@ class InstDecoder : public SimObject
      * decoder isn't ready (see instReady()).
      */
     virtual StaticInstPtr decode(PCStateBase &pc) = 0;
+
+    /**
+     * Notify the decoder of the sequence number assigned to the most recently
+     * decoded instruction (used by pipelined/speculative CPUs to track
+     * speculative decoder state for rollback on squash).
+     */
+    virtual void
+    setLastDecodeSeqNum(InstSeqNum seq_num)
+    {}
+
+    /**
+     * Roll back any speculative decoder state for instructions younger than
+     * squash_seq_num. If full_squash is true, all uncommitted state is
+     * discarded and the decoder resynchronizes from architectural state on
+     * the next decode.
+     */
+    virtual void
+    squash(InstSeqNum squash_seq_num, bool full_squash = false)
+    {}
+
+    /**
+     * Prune speculative decoder history for instructions up to and including
+     * done_seq_num that have committed.
+     */
+    virtual void
+    commit(InstSeqNum done_seq_num)
+    {}
+
+    /**
+     * Deliver the resolved value of an IsStallDecodeAfter instruction so the
+     * decoder can update its speculative state before resuming decode.
+     */
+    virtual void
+    resolveSync(InstSeqNum seq_num, RegVal val)
+    {}
 };
 
 } // namespace gem5

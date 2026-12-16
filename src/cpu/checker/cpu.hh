@@ -423,6 +423,18 @@ class CheckerCPU : public BaseCPU, public ExecContext
     ThreadContext *tcBase() const override { return tc; }
     SimpleThread *threadBase() { return thread; }
 
+    uint64_t memFaultResult = 0;
+    void
+    setMemFaultResult(uint64_t val) override
+    {
+        memFaultResult = val;
+    }
+    uint64_t
+    getMemFaultResult() const override
+    {
+        return memFaultResult;
+    }
+
     InstResult unverifiedResult;
     RequestPtr unverifiedReq;
     uint8_t *unverifiedMemData;

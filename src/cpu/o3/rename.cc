@@ -147,6 +147,8 @@ Rename::RenameStats::RenameStats(statistics::Group *parent)
                "Number of vector predicate rename lookups"),
       ADD_STAT(matLookups, statistics::units::Count::get(),
                "Number of matrix rename lookups"),
+      ADD_STAT(rmiscLookups, statistics::units::Count::get(),
+               "Number of renameable misc rename lookups"),
       ADD_STAT(committedMaps, statistics::units::Count::get(),
                "Number of HB maps that are committed"),
       ADD_STAT(undoneMaps, statistics::units::Count::get(),
@@ -157,10 +159,12 @@ Rename::RenameStats::RenameStats(statistics::Group *parent)
                "count of temporary serializing insts renamed"),
       ADD_STAT(skidInsts, statistics::units::Count::get(),
                "count of insts added to the skid buffer"),
-      ADD_STAT(intReturned, statistics::units::Count::get(),
-               "count of registers freed and written back to integer free list"),
+      ADD_STAT(
+          intReturned, statistics::units::Count::get(),
+          "count of registers freed and written back to integer free list"),
       ADD_STAT(fpReturned, statistics::units::Count::get(),
-               "count of registers freed and written back to floating point free list")
+               "count of registers freed and written back to floating point "
+               "free list")
 
 {
     status.init(ThreadStatusMax).flags(statistics::pdf | statistics::nozero);
@@ -185,6 +189,7 @@ Rename::RenameStats::RenameStats(statistics::Group *parent)
     vecLookups.prereq(vecLookups);
     vecPredLookups.prereq(vecPredLookups);
     matLookups.prereq(matLookups);
+    rmiscLookups.prereq(rmiscLookups);
 
     committedMaps.prereq(committedMaps);
     undoneMaps.prereq(undoneMaps);
@@ -1087,6 +1092,9 @@ Rename::renameSrcRegs(const DynInstPtr &inst, ThreadID tid)
           case MatRegClass:
             stats.matLookups++;
             break;
+          case RenameableMiscRegClass:
+              stats.rmiscLookups++;
+              break;
           case CCRegClass:
           case MiscRegClass:
             break;
@@ -1329,13 +1337,12 @@ Rename::readFreeEntries(ThreadID tid)
         emptyROB[tid] = fromCommit->commitInfo[tid].emptyROB;
     }
 
-    DPRINTF(Rename, "[tid:%i] Free IQ: %i, Free ROB: %i, "
-                    "Free LQ: %i, Free SQ: %i, FreeRM %i(%i %i %i %i %i %i %i)\n",
-            tid,
-            freeEntries[tid].iqEntries,
-            freeEntries[tid].robEntries,
-            freeEntries[tid].lqEntries,
-            freeEntries[tid].sqEntries,
+    DPRINTF(Rename,
+            "[tid:%i] Free IQ: %i, Free ROB: %i, "
+            "Free LQ: %i, Free SQ: %i, "
+            "FreeRM %i(%i %i %i %i %i %i %i %i)\n",
+            tid, freeEntries[tid].iqEntries, freeEntries[tid].robEntries,
+            freeEntries[tid].lqEntries, freeEntries[tid].sqEntries,
             renameMap[tid]->minFreeEntries(),
             renameMap[tid]->numFreeEntries(IntRegClass),
             renameMap[tid]->numFreeEntries(FloatRegClass),
@@ -1343,6 +1350,7 @@ Rename::readFreeEntries(ThreadID tid)
             renameMap[tid]->numFreeEntries(VecElemClass),
             renameMap[tid]->numFreeEntries(VecPredRegClass),
             renameMap[tid]->numFreeEntries(MatRegClass),
+            renameMap[tid]->numFreeEntries(RenameableMiscRegClass),
             renameMap[tid]->numFreeEntries(CCRegClass));
 
     DPRINTF(Rename, "[tid:%i] %i instructions not yet in ROB\n",

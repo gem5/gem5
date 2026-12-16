@@ -124,6 +124,17 @@ ThreadContext::compare(ThreadContext *one, ThreadContext *two)
         }
     }
 
+    // Then loop through the renameable misc registers.
+    for (auto &id : *regClasses.at(RenameableMiscRegClass)) {
+        RegVal t1 = one->getReg(id);
+        RegVal t2 = two->getReg(id);
+        if (t1 != t2) {
+            panic("Renameable misc reg idx %d doesn't match, "
+                  "one: %#x, two: %#x",
+                  id.index(), t1, t2);
+        }
+    }
+
     for (int i = 0; i < regClasses.at(MiscRegClass)->numRegs(); ++i) {
         RegVal t1 = one->readMiscRegNoEffect(i);
         RegVal t2 = two->readMiscRegNoEffect(i);
@@ -198,6 +209,10 @@ serialize(const ThreadContext &tc, CheckpointOut &cp)
         // MiscRegs are serialized elsewhere.
         if (reg_class->type() == MiscRegClass)
             continue;
+        if (reg_class->type() == RenameableMiscRegClass &&
+            reg_class->numRegs() == 0) {
+            continue;
+        }
 
         const size_t reg_bytes = reg_class->regBytes();
         const size_t reg_count = reg_class->numRegs();
@@ -226,6 +241,10 @@ unserialize(ThreadContext &tc, CheckpointIn &cp)
         // MiscRegs are serialized elsewhere.
         if (reg_class->type() == MiscRegClass)
             continue;
+        if (reg_class->type() == RenameableMiscRegClass &&
+            reg_class->numRegs() == 0) {
+            continue;
+        }
 
         const size_t reg_bytes = reg_class->regBytes();
         const size_t reg_count = reg_class->numRegs();

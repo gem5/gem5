@@ -44,14 +44,15 @@ def getFaultCode():
     // Fault-only-first handling is shared with the asynchronous (timing)
     // delivery path through StaticInst::handleMemFault(); the actual trim
     // logic lives in VleMicroInst/VlSegMicroInst::handleMemFault().
-    fault = handleMemFault(fault, EA);
+    fault = handleMemFault(fault, EA, mem_size, xc);
     '''
 
 def getTailMaskPolicyCode():
     return '''
-    if (!machInst.vtype8.vta || (!machInst.vm && !machInst.vtype8.vma)) {
+    if (micro_vl == 0 || !cur_vtype.vta ||
+        (!machInst.vm && !cur_vtype.vma)) {
         RiscvISA::vreg_t old_vd;
-        xc->getRegOperand(this, 1, &old_vd);
+        xc->getRegOperand(this, oldDstIdx, &old_vd);
         tmp_d0 = old_vd;
     } else {
         tmp_d0.set(0xff);
@@ -182,7 +183,8 @@ def format VlWholeOp(
 ) {{
     (header_output, decoder_output, decode_block, exec_output) = \
         VMemBase(name, Name, ea_code, memacc_code, mem_flags, inst_flags,
-                 'VlWholeMacroInst', exec_template_base='VlWhole')
+                 'VlWholeMacroInst', decode_template=VMemWholeDecodeBlock,
+                 exec_template_base='VlWhole')
 }};
 
 def format VsWholeOp(
@@ -195,7 +197,8 @@ def format VsWholeOp(
 ) {{
     (header_output, decoder_output, decode_block, exec_output) = \
         VMemBase(name, Name, ea_code, memacc_code, mem_flags, inst_flags,
-                 'VsWholeMacroInst', exec_template_base='VsWhole')
+                 'VsWholeMacroInst', decode_template=VMemWholeDecodeBlock,
+                 exec_template_base='VsWhole')
 }};
 
 def format VlStrideOp(
@@ -270,7 +273,7 @@ def format VlSegOp(
 def format VsSegOp(
     memacc_code,
     ea_code={{
-        EA = Rs1 + mem_size * (microIdx + (field * numMicroops));
+        EA = Rs1 + elemOffset * (width_EEW(machInst.width) / 8);
     }},
     mem_flags=[],
     inst_flags=[]

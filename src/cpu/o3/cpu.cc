@@ -90,8 +90,8 @@ CPU::CPU(const BaseO3CPUParams &params)
 
       regFile(this, params.numPhysIntRegs, params.numPhysFloatRegs,
               params.numPhysVecRegs, params.numPhysVecPredRegs,
-              params.numPhysMatRegs, params.numPhysCCRegs,
-              params.isa[0]->regClasses()),
+              params.numPhysMatRegs, params.numPhysRenameableMiscRegs,
+              params.numPhysCCRegs, params.isa[0]->regClasses()),
 
       freeList(name() + ".freelist", &regFile),
 
@@ -221,6 +221,12 @@ CPU::CPU(const BaseO3CPUParams &params)
             regClasses.at(MatRegClass)->numRegs() != 0,
             "Not enough physical registers, consider increasing "
             "numPhysMatRegs\n");
+    panic_if(params.numPhysRenameableMiscRegs <=
+                     numThreads *
+                         regClasses.at(RenameableMiscRegClass)->numRegs() &&
+                 regClasses.at(RenameableMiscRegClass)->numRegs() != 0,
+             "Not enough physical registers, consider increasing "
+             "numPhysRenameableMiscRegs\n");
     panic_if(params.numPhysCCRegs <=
             numThreads * regClasses.at(CCRegClass)->numRegs() &&
             regClasses.at(CCRegClass)->numRegs() != 0,
@@ -982,6 +988,9 @@ CPU::getReg(PhysRegIdPtr phys_reg, ThreadID tid)
       case FloatRegClass:
         executeStats[tid]->numFpRegReads++;
         break;
+      case RenameableMiscRegClass:
+          executeStats[tid]->numRenameableMiscRegReads++;
+          break;
       case CCRegClass:
         executeStats[tid]->numCCRegReads++;
         break;
@@ -1008,6 +1017,9 @@ CPU::getReg(PhysRegIdPtr phys_reg, void *val, ThreadID tid)
       case FloatRegClass:
         executeStats[tid]->numFpRegReads++;
         break;
+      case RenameableMiscRegClass:
+          executeStats[tid]->numRenameableMiscRegReads++;
+          break;
       case CCRegClass:
         executeStats[tid]->numCCRegReads++;
         break;
@@ -1050,6 +1062,9 @@ CPU::setReg(PhysRegIdPtr phys_reg, RegVal val, ThreadID tid)
       case FloatRegClass:
         executeStats[tid]->numFpRegWrites++;
         break;
+      case RenameableMiscRegClass:
+          executeStats[tid]->numRenameableMiscRegWrites++;
+          break;
       case CCRegClass:
         executeStats[tid]->numCCRegWrites++;
         break;
@@ -1076,6 +1091,9 @@ CPU::setReg(PhysRegIdPtr phys_reg, const void *val, ThreadID tid)
       case FloatRegClass:
         executeStats[tid]->numFpRegWrites++;
         break;
+      case RenameableMiscRegClass:
+          executeStats[tid]->numRenameableMiscRegWrites++;
+          break;
       case CCRegClass:
         executeStats[tid]->numCCRegWrites++;
         break;

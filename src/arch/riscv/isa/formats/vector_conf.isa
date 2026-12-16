@@ -27,7 +27,40 @@
 // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
-def format VConfOp(code, write_code, declare_class, branch_class, *flags) {{
+def format VConfOp(code, write_code, *flags) {{
+    is_vsetvl = (name == 'vsetvl')
+    is_vsetivli = (name == 'vsetivli')
+    extra_ctor = ""
+    if not is_vsetivli:
+        extra_ctor += """
+        if (_machInst.rd == 0 && _machInst.rs1 == 0) {
+            vlSrcIdx = _numSrcRegs;
+            setSrcRegIdx(_numSrcRegs++, rmisc_reg::Vl);
+        }
+        """
+    if is_vsetvl:
+        extra_ctor += """
+        if (_machInst.rs2 != 0) {
+            for (int i = 0; i < _numSrcRegs; ++i) {
+                if (srcRegIdx(i) == intRegClass[_machInst.rs2]) {
+                    rs2SrcIdx = i;
+                }
+            }
+        }
+        """
+    stall_val_decl = ""
+    stall_val_def = ""
+    if is_vsetvl:
+        stall_val_decl = \
+            "RegVal getStallDecodeValue(ExecContext *xc) const override;"
+        stall_val_def = (
+            "\n    RegVal\n    " + Name +
+            "::getStallDecodeValue(ExecContext *xc) const\n    {\n"
+            "        RegVal req_vtype = (rs2SrcIdx >= 0) ?\n"
+            "            xc->getRegOperand(this, rs2SrcIdx) : 0;\n"
+            "        return computeNewVtype(req_vtype, elen);\n    }\n"
+        )
+
     iop = InstObjParams(
         name,
         Name,
@@ -35,31 +68,31 @@ def format VConfOp(code, write_code, declare_class, branch_class, *flags) {{
         {
             'code': code,
             'write_code': write_code,
+            'extra_ctor': extra_ctor,
+            'stall_val_decl': stall_val_decl,
+            'stall_val_def': stall_val_def,
         },
         flags
     )
-    declareTemplate = eval(declare_class)
 
-    header_output = declareTemplate.subst(iop)
+    header_output = VConfDeclare.subst(iop)
     decoder_output = VConfConstructor.subst(iop)
     decode_block = VConfDecodeBlock.subst(iop)
-
-    if "vsetivli" in name:
-        branchTargetTemplate = eval(branch_class)
-        exec_output = VConfExecute.subst(iop) + branchTargetTemplate.subst(iop)
-    else:
-        exec_output = VConfExecute.subst(iop)
+    exec_output = VConfExecute.subst(iop)
 }};
 
-def template VSetVlDeclare {{
+def template VConfDeclare {{
     //
     // Static instruction class for "%(mnemonic)s".
     //
     class %(class_name)s : public %(base_class)s
     {
       private:
-        %(reg_idx_arr_decl)s;
-        VTYPE getNewVtype(VTYPE, VTYPE) const;
+        RegId srcRegIdxArr[3];
+        RegId destRegIdxArr[3];
+        int vlSrcIdx = -1;
+        int rs2SrcIdx = -1;
+
         uint32_t getNewVL(
             uint32_t, uint32_t, uint32_t, uint64_t, uint64_t) const;
 
@@ -67,34 +100,9 @@ def template VSetVlDeclare {{
         /// Constructor.
         %(class_name)s(ExtMachInst machInst, uint32_t elen, uint32_t vlen);
         Fault execute(ExecContext *, trace::InstRecord *) const override;
+        %(stall_val_decl)s
 
         using %(base_class)s::generateDisassembly;
-
-    };
-}};
-
-def template VSetiVliDeclare {{
-    //
-    // Static instruction class for "%(mnemonic)s".
-    //
-    class %(class_name)s : public %(base_class)s
-    {
-      private:
-        %(reg_idx_arr_decl)s;
-        VTYPE getNewVtype(VTYPE, VTYPE) const;
-        uint32_t getNewVL(
-            uint32_t, uint32_t, uint32_t, uint64_t, uint64_t) const;
-
-      public:
-        /// Constructor.
-        %(class_name)s(ExtMachInst machInst, uint32_t elen, uint32_t vlen);
-        Fault execute(ExecContext *, trace::InstRecord *) const override;
-        std::unique_ptr<PCStateBase> branchTarget(
-                const PCStateBase &branch_pc) const override;
-
-        using StaticInst::branchTarget;
-        using %(base_class)s::generateDisassembly;
-
     };
 }};
 
@@ -103,8 +111,11 @@ def template VConfConstructor {{
                                uint32_t _vlen)
     : %(base_class)s("%(mnemonic)s", _machInst, _elen, _vlen, %(op_class)s)
     {
-        %(set_reg_idx_arr)s;
+        setRegIdxArrays(
+            reinterpret_cast<RegIdArrayPtr>(&%(class_name)s::srcRegIdxArr),
+            reinterpret_cast<RegIdArrayPtr>(&%(class_name)s::destRegIdxArr));
         %(constructor)s;
+        %(extra_ctor)s;
     }
 }};
 
@@ -113,30 +124,6 @@ def template VConfDecodeBlock {{
 }};
 
 def template VConfExecute {{
-    VTYPE
-    %(class_name)s::getNewVtype(
-        VTYPE oldVtype, VTYPE reqVtype)  const
-    {
-        VTYPE newVtype = oldVtype;
-        if (oldVtype != reqVtype) {
-            newVtype = reqVtype;
-
-            float vflmul = getVflmul(newVtype.vlmul);
-
-            uint32_t sew = getSew(newVtype.vsew);
-
-            uint32_t newVill =
-                !(vflmul >= 0.125 && vflmul <= 8) ||
-                    (float)sew > std::min(vflmul, 1.0f) * (float)elen ||
-                    bits(reqVtype, 62, 8) != 0;
-            if (newVill) {
-                newVtype = 0;
-                newVtype.vill = 1;
-            }
-        }
-        return newVtype;
-    }
-
     uint32_t
     %(class_name)s::getNewVL(uint32_t currentVl, uint32_t reqVl,
         uint32_t vlmax, uint64_t rdBits, uint64_t rs1Bits) const
@@ -154,58 +141,34 @@ def template VConfExecute {{
         return newVl;
     }
 
+    %(stall_val_def)s
+
     Fault
     %(class_name)s::execute(ExecContext *xc,
         trace::InstRecord *traceData) const
     {
-        auto tc = xc->tcBase();
         bool set_dirty = false;
         bool check_vill = false;
         Fault update_fault = updateVPUStatus(
-            xc, machInst, set_dirty, check_vill);
+            xc, machInst, VTYPE(0), set_dirty, check_vill);
         if (update_fault != NoFault) { return update_fault; }
 
         %(op_decl)s;
         %(op_rd)s;
+        uint32_t current_vl = (vlSrcIdx >= 0) ?
+            static_cast<uint32_t>(xc->getRegOperand(this, vlSrcIdx)) : 0;
         %(code)s;
 
-        tc->setMiscReg(MISCREG_VSTART, 0);
+        xc->setMiscReg(MISCREG_VSTART, 0);
 
-        VTYPE new_vtype = getNewVtype(Vtype, requested_vtype);
-        vlmax = new_vtype.vill ? 0 : getVlmax(new_vtype, vlen);
+        VTYPE new_vtype = computeNewVtype(requested_vtype, elen);
+        uint32_t vlmax = new_vtype.vill ? 0 : getVlmax(new_vtype, vlen);
         uint32_t new_vl = getNewVL(
             current_vl, requested_vl, vlmax, rd_bits, rs1_bits);
-
-
 
         %(write_code)s;
 
         %(op_wb)s;
         return NoFault;
-    }
-}};
-
-def template VSetiVliBranchTarget {{
-    std::unique_ptr<PCStateBase>
-    %(class_name)s::branchTarget(const PCStateBase &branch_pc) const
-    {
-        auto &rpc = branch_pc.as<RiscvISA::PCState>();
-
-        uint64_t rd_bits = machInst.rd;
-        uint64_t rs1_bits = -1;
-        uint64_t requested_vl = uimm;
-        uint64_t requested_vtype = zimm10;
-
-        VTYPE new_vtype = getNewVtype(rpc.vtype(), requested_vtype);
-        uint32_t vlmax = new_vtype.vill ? 0 : getVlmax(new_vtype, vlen);
-        uint32_t new_vl = getNewVL(
-            rpc.vl(), requested_vl, vlmax, rd_bits, rs1_bits);
-
-        std::unique_ptr<PCState> npc(dynamic_cast<PCState*>(rpc.clone()));
-        npc->set(rvSext(npc->pc() + 4));
-        npc->new_vconf(true);
-        npc->vtype(new_vtype);
-        npc->vl(new_vl);
-        return npc;
     }
 }};
