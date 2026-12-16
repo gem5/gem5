@@ -192,7 +192,7 @@ _EXTENSION_REGISTRY = {
     "Za64rs": {"implemented": False},
     "Zaamo": {"implemented": True},
     "Zabha": {"implemented": False},
-    "Zacas": {"implemented": False},
+    "Zacas": {"implemented": True},
     "Zalasr": {"implemented": False},
     "Zalrsc": {"implemented": True},
     "Zama16b": {"implemented": False},

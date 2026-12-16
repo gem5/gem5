@@ -96,6 +96,8 @@ def bitfield FUNCT2 <26:25>;
 def bitfield AMOFUNCT <31:27>;
 def bitfield AQ <26>;
 def bitfield RL <25>;
+def bitfield RDLSB <7>;
+def bitfield RS2LSB <20>;
 
 // Compressed
 def bitfield COPCODE <15:13>;
