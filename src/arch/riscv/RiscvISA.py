@@ -228,7 +228,7 @@ _EXTENSION_REGISTRY = {
     "Ziccamoa": {"implemented": False},
     "Ziccamoc": {"implemented": False},
     "Ziccif": {"implemented": False},
-    "Zicclsm": {"implemented": False},
+    "Zicclsm": {"implemented": True},
     "Ziccrse": {"implemented": False},
     "Zicfilp": {"implemented": False},
     "Zicfiss": {"implemented": False},

@@ -53,9 +53,10 @@ namespace gem5
 namespace RiscvISA
 {
 
-PMAChecker::PMAChecker(const Params &params) :
-BasePMAChecker(params),
-uncacheable(params.uncacheable.begin(), params.uncacheable.end())
+PMAChecker::PMAChecker(const Params &params)
+    : BasePMAChecker(params),
+      uncacheable(params.uncacheable.begin(), params.uncacheable.end()),
+      cacheableMisaligned(params.cacheable_misaligned)
 {
     for (auto& range: params.misaligned) {
         misaligned.insert(range, true);
@@ -77,8 +78,10 @@ PMAChecker::checkVAddrAlignment(
     const RequestPtr &req, BaseMMU::Mode mode)
 {
     // We need to translate address before alignment check
-    // if there are some memory ranges support misaligned load/store
-    if (hasMisaligned()) {
+    // if there are some memory ranges support misaligned load/store.
+    // AMOs and LR/SC are not covered by Zicclsm: they always require
+    // natural alignment, so they are checked here regardless of the ranges.
+    if (hasMisaligned() && !req->isAtomic() && !req->isLLSC()) {
         return NoFault;
     }
 
@@ -126,6 +129,7 @@ PMAChecker::takeOverFrom(BasePMAChecker *old)
     assert(derived_old != nullptr);
     uncacheable = derived_old->uncacheable;
     misaligned = derived_old->misaligned;
+    cacheableMisaligned = derived_old->cacheableMisaligned;
 }
 
 Fault
@@ -143,7 +147,11 @@ PMAChecker::checkPAddrAlignment(
     if (addressAlign(paddr, alignSize)) {
         return NoFault;
     }
-    if (misalignedSupport(RangeSize(paddr, req->getSize()))){
+    const AddrRange range = RangeSize(paddr, req->getSize());
+    if (cacheableMisaligned && !isUncacheable(range)) {
+        return NoFault;
+    }
+    if (misalignedSupport(range)) {
         return NoFault;
     }
     return createMisalignFault(
@@ -182,7 +190,7 @@ PMAChecker::misalignedSupport(const AddrRange &range)
 bool
 PMAChecker::hasMisaligned()
 {
-    return !misaligned.empty();
+    return cacheableMisaligned || !misaligned.empty();
 }
 
 } // namespace RiscvISA
