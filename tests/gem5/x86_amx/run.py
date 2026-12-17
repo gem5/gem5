@@ -318,7 +318,10 @@ def main():
         "pf": "unmapped address",
     }
     for cpu in args.cpus:
-        for name, encoding, expected, address in cases():
+        probes = list(cases())
+        if cpu == "atomic":
+            probes.append(("tdpbssd-checkpoint", "full", "ok", 0x402000))
+        for name, encoding, expected, address in probes:
             directory = args.outdir / cpu / name
             directory.mkdir(parents=True, exist_ok=True)
             binary = directory / "probe.elf"
@@ -336,6 +339,12 @@ def main():
                 "--cpu",
                 cpu,
             ]
+            if name == "tdpbssd-checkpoint":
+                checkpoint = str((directory / "checkpoint").resolve())
+                subprocess.run(
+                    command + ["--save", checkpoint], check=True, timeout=90
+                )
+                command.extend(["--restore", checkpoint])
             result = subprocess.run(
                 command, capture_output=True, text=True, timeout=90
             )

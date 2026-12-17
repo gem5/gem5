@@ -232,8 +232,19 @@ unserialize(ThreadContext &tc, CheckpointIn &cp)
         const size_t array_bytes = reg_bytes * reg_count;
 
         auto regs = std::make_unique<uint8_t[]>(array_bytes);
-        arrayParamIn(cp, std::string("regs.") + reg_class->name(), regs.get(),
-                array_bytes);
+        const std::string key = std::string("regs.") + reg_class->name();
+        const auto *isa = tc.getIsaPtr();
+        std::string value;
+        // Pre-AMX x86 checkpoints serialized an empty matrix register file.
+        const bool legacy_matrix =
+            reg_class->type() == MatRegClass && isa->getIsaName() == "x86" &&
+            !cp.entryExists(isa->name(), "amx_configured") &&
+            !cp.entryExists(isa->name(), "amxTmm") &&
+            cp.find(Serializable::currentSection(), key, value) &&
+            value.empty();
+        if (!legacy_matrix) {
+            arrayParamIn(cp, key, regs.get(), array_bytes);
+        }
 
         auto *reg_ptr = regs.get();
         for (const auto &id: *reg_class) {
