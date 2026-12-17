@@ -115,8 +115,10 @@ backups before overwriting live files. It refuses Workers, Listeners, any Docker
 containers or prior resource sessions. It never starts the runner itself.
 
 The public Vagrant template contains placeholders for VM IDs, host prefix,
-GitHub organization and PAT. Loupe uses IDs 1–13. Private configurations,
-keys, enrollments and generated state are intentionally not repository sources.
+GitHub organization and PAT. Select enrollment payloads using the
+[current Loupe VM list](../README.md#current-loupe-deployment).
+Keep private configurations, keys, enrollments and generated state outside
+the repository.
 Do not copy a rendered credential-bearing Vagrantfile into a public checkout.
 
 ## Build the container hooks

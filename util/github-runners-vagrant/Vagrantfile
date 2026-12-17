@@ -30,7 +30,7 @@
 require "json"
 require "shellwords"
 
-RUNNER_IDS = [] # Set explicit VM IDs, e.g., (1..13).to_a on Loupe.
+RUNNER_IDS = [] # See the README for Loupe's explicit VM IDs.
 PERSONAL_ACCESS_TOKEN = "<PERSONAL ACCESS TOKEN>"
 GITHUB_ORG = "<GITHUB_ORG>"
 HOSTNAME = "<VM NAME>"

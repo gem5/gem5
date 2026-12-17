@@ -63,18 +63,28 @@ JSON field does not migrate an existing disk or update its guest kernel.
 
 ### Current Loupe deployment
 
-As of December 6, 2026, Loupe has 13 runners: `loupe-1` through `loupe-13`.
-Set `HOSTNAME = "loupe"` and `RUNNER_IDS = (1..13).to_a` in the private
-deployment configuration. The former `loupe-14` was renamed to `loupe-13`;
-the older retired machine's recovery state remains archived separately.
-The public template starts with an empty list so it does not create VMs
-until configured.
+As of December 16, 2026, Loupe has 11 runner VMs. The public template
+starts with an empty list. The private Vagrantfile selects these VMs:
+
+```ruby
+HOSTNAME = "loupe"
+RUNNER_IDS = [1, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13]
+```
+
+Using the full range from 1 to 13 would include the retired `loupe-2`
+and `loupe-11`. Their disks and recovery state are preserved separately.
+The current `loupe-13` was renamed from `loupe-14` and still uses its
+original disk. Check the libvirt disk source before working on a VM.
+
+During the capacity trial, `loupe-8` remains powered on with its runner
+drained. The other ten VMs accept jobs. The drain is local service state,
+so `loupe-8` stays in the VM list and the settings file.
 
 [`runner-settings.loupe.json`](runner-settings.loupe.json) records the deployed
 settings without credentials. Use it as `runner-settings.json` when setting up
 an equivalent deployment. All runners have four vCPUs, 32 GiB of RAM and
 256 GiB root disks. Runners 9 and 10 use the `loupe-ssd` pool with
-`disk_cache: "none"`; the other eleven use the HDD-backed `default` pool.
+`disk_cache: "none"`; the other nine use the HDD-backed `default` pool.
 Runners 6 and 8 retain `disk_cache: "none"` after moving to HDD. The
 settings select the prebuilt `gem5/runner-ubuntu2204` box version `2026.9.8.2`
 for new VMs. Existing guests retain their original disks and kernels; changing
@@ -90,7 +100,7 @@ The provider setting controls virtual capacity. A prebuilt image's partition,
 physical volume and filesystem also need growing if they still have the old
 size; changing the provider setting alone does not grow an existing guest.
 
-Budget maximum disk growth separately for every backing filesystem. Four
+Budget maximum disk growth separately for every backing filesystem. Three
 256 GiB roots would overcommit Loupe's SSD filesystem. Moving runners 6 and 8
 to HDD keeps the remaining SSD roots' combined maximum capacity at 512 GiB.
 Retain the old, detached disks as private HDD backups rather than consuming
@@ -134,9 +144,9 @@ the guest retains its full RAM allocation. Vagrant-libvirt 0.12.2 uses QEMU
 arguments for this option; existing Loupe domains also have the native libvirt
 `freePageReporting="on"` attribute on their virtio balloon.
 
-All 13 Loupe guests negotiated reporting after activation and passed Docker,
-cache mount and runner-service checks. Existing VMs need activation at a job
-boundary: save the setting, drain the runner, confirm there are no remaining
+During the original rollout, all 13 guests negotiated reporting and passed
+Docker, cache mount and runner-service checks. To activate reporting on
+an existing VM, save the setting, drain the runner, confirm there are no remaining
 workers, listeners, simulations or containers, gracefully shut down the VM,
 and start the same domain. Verify the negotiated virtio feature, Docker and
 cache mount before clearing the drain and starting the runner service. Never
