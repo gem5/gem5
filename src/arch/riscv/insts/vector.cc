@@ -648,7 +648,7 @@ VlFFTrimVlMicroOp::VlFFTrimVlMicroOp(ExtMachInst _machInst, uint32_t _microVl,
 
     // Create data dependency with load micros
     for (uint8_t i=0; i<microIdx; i++) {
-        setSrcRegIdx(_numSrcRegs++, vecRegClass[_machInst.vd + i]);
+        setSrcRegIdx(_numSrcRegs++, microops[i]->destRegIdx(0));
     }
 
     this->flags[IsControl] = true;
