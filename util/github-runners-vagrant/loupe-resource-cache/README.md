@@ -149,6 +149,36 @@ tar -C /tmp/loupe-hooks-built -czf container-hook-bundle.tar.gz \
     index.js licenses.txt LICENSE NOTICE VERSION.json
 ```
 
+## Script failures in job containers
+
+For `run_script_step`, Docker can return the same status for a failed
+`docker exec` and for a command that ran and failed. A small `sh` wrapper
+inside the job container runs the original argument vector and reports its
+exit status on failure. The hook checks that the report matches the Docker
+status. Failures during setup, resource alias handling or Docker execution
+still fail the hook.
+
+Stock Actions runner v2.338.2 treats every nonzero hook status as a container
+implementation failure. On that runner, the hook prints the step failure and
+preserves the exit code, so the runner still appends its administrator warning.
+Removing the warning requires the companion [runner patch](runner-step-exit.patch)
+for [actions/runner v2.338.2](https://github.com/actions/runner/tree/v2.338.2)
+(`d1eb12d4b115c301201de27d667284e1a80f2ab5`, MIT, see
+[license](runner-step-exit.LICENSE)). Apply it with `git apply` in that
+source tree and build the worker separately from the hook.
+
+The patched worker advertises `supportsStepExitCode` in the script request.
+Only then can the hook report a failed step through `stepExitCode` in the
+response file and return success itself. The worker passes that status to
+the normal step handler. An unwritable response file fails the hook. Neither
+patch changes the handling of separate Docker container actions.
+
+Before rollout, verify a passing script, a script exiting 17, and an
+unavailable container on a canary. The second should fail the step with
+code 17 and no administrator warning. The third should fail the hook.
+An unpatched worker update restores the stock warning. The deployment
+hashes in `runtime-manifest.json` describe the previous bundle until rollout.
+
 ## Initial host setup and new runners
 
 Run host operations as the existing trusted `vagrant` account. Guest root

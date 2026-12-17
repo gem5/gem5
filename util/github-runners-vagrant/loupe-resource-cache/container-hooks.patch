@@ -1,17 +1,22 @@
 diff --git a/packages/docker/src/dockerCommands/container.ts b/packages/docker/src/dockerCommands/container.ts
-index 99e30ac..a2ee518 100644
+index 99e30ac..193b6d6 100644
 --- a/packages/docker/src/dockerCommands/container.ts
 +++ b/packages/docker/src/dockerCommands/container.ts
-@@ -9,7 +9,7 @@ import {
+@@ -9,7 +9,12 @@ import {
  import * as path from 'path'
  import { env } from 'process'
  import { v4 as uuidv4 } from 'uuid'
 -import { runDockerCommand, RunDockerCommandOptions } from '../utils'
-+import { fixArgs, runDockerCommand, RunDockerCommandOptions } from '../utils'
++import {
++  DockerCommandError,
++  fixArgs,
++  runDockerCommand,
++  RunDockerCommandOptions
++} from '../utils'
  import { getRunnerLabel } from './constants'
  
  export async function createContainer(
-@@ -38,7 +38,7 @@ export async function createContainer(
+@@ -38,7 +43,7 @@ export async function createContainer(
      }
    }
    if (args.createOptions) {
@@ -20,7 +25,7 @@ index 99e30ac..a2ee518 100644
    }
  
    if (args.environmentVariables) {
-@@ -71,7 +71,7 @@ export async function createContainer(
+@@ -71,7 +76,7 @@ export async function createContainer(
  
    dockerArgs.push(args.image)
    if (args.entryPointArgs) {
@@ -29,7 +34,7 @@ index 99e30ac..a2ee518 100644
        dockerArgs.push(entryPointArg)
      }
    }
-@@ -231,7 +231,7 @@ export async function containerPrune(): Promise<void> {
+@@ -231,7 +236,7 @@ export async function containerPrune(): Promise<void> {
  async function containerHealthStatus(id: string): Promise<ContainerHealth> {
    const dockerArgs = [
      'inspect',
@@ -38,7 +43,7 @@ index 99e30ac..a2ee518 100644
      id
    ]
    const result = (await runDockerCommand(dockerArgs)).trim().replace(/"/g, '')
-@@ -288,7 +288,7 @@ export async function getContainerEnvValue(
+@@ -288,7 +293,7 @@ export async function getContainerEnvValue(
  ): Promise<string> {
    const dockerArgs = [
      'inspect',
@@ -47,8 +52,12 @@ index 99e30ac..a2ee518 100644
      id
    ]
    const value = (await runDockerCommand(dockerArgs)).trim()
-@@ -362,7 +362,7 @@ export async function containerExecStep(
- ): Promise<void> {
+@@ -359,10 +364,10 @@ async function dockerLogout(configLocation: string): Promise<void> {
+ export async function containerExecStep(
+   args,
+   containerId: string
+-): Promise<void> {
++): Promise<number> {
    const dockerArgs: string[] = ['exec', '-i']
    dockerArgs.push(`--workdir=${args.workingDirectory}`)
 -  for (const [key] of Object.entries(args['environmentVariables'])) {
@@ -56,16 +65,44 @@ index 99e30ac..a2ee518 100644
      dockerArgs.push('-e')
      dockerArgs.push(key)
    }
-@@ -382,7 +382,7 @@ export async function containerExecStep(
- 
-   dockerArgs.push(containerId)
-   dockerArgs.push(args.entryPoint)
--  for (const entryPointArg of args.entryPointArgs) {
-+  for (const entryPointArg of fixArgs(args.entryPointArgs || [])) {
-     dockerArgs.push(entryPointArg)
+@@ -380,12 +385,31 @@ export async function containerExecStep(
+     )
    }
-   await runDockerCommand(dockerArgs, { env: args.environmentVariables })
-@@ -406,7 +406,7 @@ export async function containerRun(
+ 
+-  dockerArgs.push(containerId)
+-  dockerArgs.push(args.entryPoint)
+-  for (const entryPointArg of args.entryPointArgs) {
+-    dockerArgs.push(entryPointArg)
++  // Docker can return 1 both for a failed exec and for a failing step.
++  // Have the job shell confirm the latter. Pass the original argv literally.
++  dockerArgs.push(
++    containerId,
++    'sh',
++    '-c',
++    '"$@" || { rc=$?; printf "\\nWorkflow step exited with code %s.\\n" "$rc" >&2; exit "$rc"; }',
++    'runner-step',
++    args.entryPoint,
++    ...fixArgs(args.entryPointArgs || [])
++  )
++  try {
++    await runDockerCommand(dockerArgs, { env: args.environmentVariables })
++    return 0
++  } catch (error) {
++    if (
++      error instanceof DockerCommandError &&
++      error.stderr.endsWith(
++        `\nWorkflow step exited with code ${error.exitCode}.\n`
++      )
++    ) {
++      return error.exitCode
++    }
++    throw error
+   }
+-  await runDockerCommand(dockerArgs, { env: args.environmentVariables })
+ }
+ 
+ export async function containerRun(
+@@ -406,7 +430,7 @@ export async function containerRun(
    }
  
    if (args.createOptions) {
@@ -74,7 +111,7 @@ index 99e30ac..a2ee518 100644
    }
    if (args.environmentVariables) {
      for (const [key] of Object.entries(args.environmentVariables)) {
-@@ -439,10 +439,7 @@ export async function containerRun(
+@@ -439,10 +463,7 @@ export async function containerRun(
    }
    dockerArgs.push(args.image)
    if (args.entryPointArgs) {
@@ -86,7 +123,7 @@ index 99e30ac..a2ee518 100644
        dockerArgs.push(entryPointArg)
      }
    }
-@@ -456,7 +453,7 @@ export async function isContainerAlpine(containerId: string): Promise<boolean> {
+@@ -456,7 +477,7 @@ export async function isContainerAlpine(containerId: string): Promise<boolean> {
      containerId,
      'sh',
      '-c',
@@ -181,28 +218,41 @@ index 76cdec9..ae0a9bf 100644
    if (args.image) {
      const configLocation = await registryLogin(args.registry)
 diff --git a/packages/docker/src/hooks/run-script-step.ts b/packages/docker/src/hooks/run-script-step.ts
-index b7d58b5..b62ffdc 100644
+index b7d58b5..8360662 100644
 --- a/packages/docker/src/hooks/run-script-step.ts
 +++ b/packages/docker/src/hooks/run-script-step.ts
-@@ -1,9 +1,16 @@
- import { RunScriptStepArgs } from 'hooklib/lib'
+@@ -1,9 +1,25 @@
+-import { RunScriptStepArgs } from 'hooklib/lib'
++import { RunScriptStepArgs, writeToResponseFile } from 'hooklib/lib'
  import { containerExecStep } from '../dockerCommands'
 +import { isCheckoutStep, resourceAlias } from '../resource-view'
  
  export async function runScriptStep(
    args: RunScriptStepArgs,
-   state
- ): Promise<void> {
+-  state
+-): Promise<void> {
+-  await containerExecStep(args, state.container)
++  state,
++  exitCodeResponseFile?: string
++): Promise<number> {
 +  if (isCheckoutStep(args)) {
 +    await resourceAlias(state, 'remove')
 +  } else {
 +    await resourceAlias(state, 'ensure')
 +  }
-   await containerExecStep(args, state.container)
-+  await resourceAlias(state, 'ensure')
++  const code = await containerExecStep(args, state.container)
++  if (code === 0) {
++    await resourceAlias(state, 'ensure')
++  } else if (exitCodeResponseFile) {
++    // Stock runners ignore unknown response fields. Only use this channel
++    // when the worker explicitly promises to consume the step exit code.
++    writeToResponseFile(exitCodeResponseFile, { stepExitCode: code })
++    return 0
++  }
++  return code
  }
 diff --git a/packages/docker/src/index.ts b/packages/docker/src/index.ts
-index 278d951..38ac333 100644
+index 278d951..26d96ae 100644
 --- a/packages/docker/src/index.ts
 +++ b/packages/docker/src/index.ts
 @@ -13,7 +13,7 @@ import {
@@ -214,7 +264,7 @@ index 278d951..38ac333 100644
  
  async function run(): Promise<void> {
    try {
-@@ -29,7 +29,7 @@ async function run(): Promise<void> {
+@@ -29,11 +29,16 @@ async function run(): Promise<void> {
          await prepareJob(args as PrepareJobArgs, responseFile)
          return exit(0)
        case Command.CleanupJob:
@@ -222,8 +272,19 @@ index 278d951..38ac333 100644
 +        await cleanupJob(state)
          return exit(0)
        case Command.RunScriptStep:
-         await runScriptStep(args as RunScriptStepArgs, state)
-@@ -42,7 +42,7 @@ async function run(): Promise<void> {
+-        await runScriptStep(args as RunScriptStepArgs, state)
+-        return exit(0)
++        return exit(
++          await runScriptStep(
++            args as RunScriptStepArgs,
++            state,
++            input.supportsStepExitCode === true ? responseFile : undefined
++          )
++        )
+       case Command.RunContainerStep:
+         await runContainerStep(args as RunContainerStepArgs, state)
+         return exit(0)
+@@ -42,7 +47,7 @@ async function run(): Promise<void> {
      }
    } catch (error) {
      core.error(`${error}`)
@@ -276,6 +337,18 @@ index ee6abc5..43eff83 100644
    }
    return Promise.resolve(pipes.stdout)
  }
+diff --git a/packages/hooklib/src/interfaces.ts b/packages/hooklib/src/interfaces.ts
+index 66f6feb..81ff77e 100644
+--- a/packages/hooklib/src/interfaces.ts
++++ b/packages/hooklib/src/interfaces.ts
+@@ -7,6 +7,7 @@ export enum Command {
+ 
+ export interface HookData {
+   command: Command
++  supportsStepExitCode?: boolean
+   responseFile: string
+   args?: PrepareJobArgs | RunContainerStepArgs | RunScriptStepArgs
+   state?: { [key: string]: any }
 diff --git a/packages/hooklib/src/utils.ts b/packages/hooklib/src/utils.ts
 index 12b9c7c..913b92c 100644
 --- a/packages/hooklib/src/utils.ts
@@ -312,10 +385,10 @@ index 12b9c7c..913b92c 100644
  export function writeToResponseFile(filePath: string, message: any): void {
 diff --git a/LOUPE.md b/LOUPE.md
 new file mode 100644
-index 0000000..bc8c4e2
+index 0000000..7ecafe9
 --- /dev/null
 +++ b/LOUPE.md
-@@ -0,0 +1,135 @@
+@@ -0,0 +1,141 @@
 +# Loupe resource-directory container integration
 +
 +This is a local fork of `actions/runner-container-hooks` at
@@ -404,9 +477,15 @@ index 0000000..bc8c4e2
 +empty action arguments, and avoids printing invalid input JSON that can contain
 +registry credentials.
 +
++For `run_script_step`, a shell in the job container reports a failed command
++and exits with its status. The hook checks both the diagnostic and the status
++so that a failed Docker exec still fails the hook. A worker that advertises
++`supportsStepExitCode` receives the status in the `stepExitCode` response field.
++On stock workers the hook itself exits with the command status.
++
 +## Local validation
 +
-+TypeScript builds pass for hooklib and Docker. Twenty `node:test` tests cover
++TypeScript builds pass for hooklib and Docker. The `node:test` tests cover
 +real temporary-git alias behavior and mocked Docker/helper lifecycle, failure
 +cleanup, exact argv and exit preservation, mount remapping, and resource-view
 +path validation and deferred finish without mount/lease release. These are not
@@ -442,7 +521,7 @@ index 0000000..bc8c4e2
 +
 +## Reproducible package provenance
 +
-+The final notice update changes comments only. The newly authored
++The newly authored
 +`resource-view.ts` and three `gem5-*-test.cjs` files carry the UC copyright
 +notice and retain their MIT SPDX identifier. `NOTICE` accompanies the runtime
 +package; upstream `LICENSE` and bundled dependency `licenses.txt` are retained.
@@ -713,10 +792,10 @@ index 0000000..d69c63e
 +})
 diff --git a/packages/docker/tests/gem5-lifecycle-test.cjs b/packages/docker/tests/gem5-lifecycle-test.cjs
 new file mode 100644
-index 0000000..f618bb4
+index 0000000..ebe8831
 --- /dev/null
 +++ b/packages/docker/tests/gem5-lifecycle-test.cjs
-@@ -0,0 +1,200 @@
+@@ -0,0 +1,228 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 The Regents of The University of California
 +const { it, beforeEach, afterEach } = require('node:test')
@@ -786,7 +865,10 @@ index 0000000..f618bb4
 +    if (command[0] === 'inspect') return ''
 +    if (command[0] === 'port') return ''
 +    if (command[0] === 'exec' && command.includes('fail17'))
-+      throw new utils.DockerCommandError(17, '')
++      throw new utils.DockerCommandError(
++        17,
++        '\nWorkflow step exited with code 17.\n'
++      )
 +    return ''
 +  }
 +})
@@ -904,8 +986,8 @@ index 0000000..f618bb4
 +    container: 'id',
 +    resourceView: { ...view, workspace: '/__w/gem5/gem5' }
 +  }
-+  await assert.rejects(
-+    runScriptStep(
++  assert.equal(
++    await runScriptStep(
 +      {
 +        entryPoint: 'fail17',
 +        entryPointArgs: [],
@@ -913,9 +995,34 @@ index 0000000..f618bb4
 +      },
 +      state
 +    ),
-+    e => e.exitCode === 17
++    17
 +  )
 +  assert.equal(calls.filter(c => c.kind === 'docker').length, 2)
++})
++
++const step = {
++  entryPoint: 'fail17',
++  entryPointArgs: [],
++  workingDirectory: '/__w/gem5/gem5'
++}
++it('passes the failed step status to a supporting worker', async () => {
++  const file = responsePath()
++  assert.equal(await runScriptStep(step, { container: 'id' }, file), 0)
++  assert.deepEqual(JSON.parse(fs.readFileSync(file)), { stepExitCode: 17 })
++})
++it('fails the hook when it cannot report a step failure', async () => {
++  await assert.rejects(
++    runScriptStep(step, { container: 'id' }, path.join(root, 'missing'))
++  )
++})
++it('keeps a Docker exec failure distinct from a script failure', async () => {
++  const file = responsePath()
++  const error = new utils.DockerCommandError(1, 'No such container')
++  utils.runDockerCommand = async () => {
++    throw error
++  }
++  await assert.rejects(runScriptStep(step, { container: 'id' }, file), error)
++  assert.equal(fs.readFileSync(file, 'utf8'), '')
 +})
 diff --git a/packages/docker/tests/gem5-resource-view-test.cjs b/packages/docker/tests/gem5-resource-view-test.cjs
 new file mode 100644
