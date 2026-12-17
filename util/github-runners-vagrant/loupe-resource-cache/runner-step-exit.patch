@@ -1,0 +1,150 @@
+diff --git a/src/Runner.Worker/Container/ContainerHooks/ContainerHookManager.cs b/src/Runner.Worker/Container/ContainerHooks/ContainerHookManager.cs
+index cf4bdfa..8cecea1 100644
+--- a/src/Runner.Worker/Container/ContainerHooks/ContainerHookManager.cs
++++ b/src/Runner.Worker/Container/ContainerHooks/ContainerHookManager.cs
+@@ -19,7 +19,7 @@ namespace GitHub.Runner.Worker.Container.ContainerHooks
+     {
+         Task PrepareJobAsync(IExecutionContext context, List<ContainerInfo> containers);
+         Task RunContainerStepAsync(IExecutionContext context, ContainerInfo container, string dockerFile);
+-        Task RunScriptStepAsync(IExecutionContext context, ContainerInfo container, string workingDirectory, string fileName, string arguments, IDictionary<string, string> environment, string prependPath);
++        Task<int?> RunScriptStepAsync(IExecutionContext context, ContainerInfo container, string workingDirectory, string fileName, string arguments, IDictionary<string, string> environment, string prependPath);
+         Task CleanupJobAsync(IExecutionContext context, List<ContainerInfo> containers);
+         string GetContainerHookData();
+     }
+@@ -89,7 +89,7 @@ namespace GitHub.Runner.Worker.Container.ContainerHooks
+             SaveHookState(context, response.State, input);
+         }
+
+-        public async Task RunScriptStepAsync(IExecutionContext context, ContainerInfo container, string workingDirectory, string entryPoint, string entryPointArgs, IDictionary<string, string> environmentVariables, string prependPath)
++        public async Task<int?> RunScriptStepAsync(IExecutionContext context, ContainerInfo container, string workingDirectory, string entryPoint, string entryPointArgs, IDictionary<string, string> environmentVariables, string prependPath)
+         {
+             Trace.Entering();
+             var input = new HookInput
+@@ -109,11 +109,11 @@ namespace GitHub.Runner.Worker.Container.ContainerHooks
+
+             var response = await ExecuteHookScript<HookResponse>(context, input, ActionRunStage.Pre, prependPath);
+
+-            if (response == null)
++            if (response != null)
+             {
+-                return;
++                SaveHookState(context, response.State, input);
+             }
+-            SaveHookState(context, response.State, input);
++            return response?.StepExitCode;
+         }
+
+         public async Task CleanupJobAsync(IExecutionContext context, List<ContainerInfo> containers)
+diff --git a/src/Runner.Worker/Container/ContainerHooks/HookInput.cs b/src/Runner.Worker/Container/ContainerHooks/HookInput.cs
+index 2e2da54..6891781 100644
+--- a/src/Runner.Worker/Container/ContainerHooks/HookInput.cs
++++ b/src/Runner.Worker/Container/ContainerHooks/HookInput.cs
+@@ -10,6 +10,7 @@ namespace GitHub.Runner.Worker.Container.ContainerHooks
+     public class HookInput
+     {
+         public HookCommand Command { get; set; }
++        public bool SupportsStepExitCode => Command == HookCommand.RunScriptStep;
+         public string ResponseFile { get; set; }
+         public IHookArgs Args { get; set; }
+         public JObject State { get; set; }
+diff --git a/src/Runner.Worker/Container/ContainerHooks/HookResponse.cs b/src/Runner.Worker/Container/ContainerHooks/HookResponse.cs
+index 304beac..8471a5e 100644
+--- a/src/Runner.Worker/Container/ContainerHooks/HookResponse.cs
++++ b/src/Runner.Worker/Container/ContainerHooks/HookResponse.cs
+@@ -7,6 +7,7 @@ namespace GitHub.Runner.Worker.Container.ContainerHooks
+     public class HookResponse
+     {
+         public JObject State { get; set; }
++        public int? StepExitCode { get; set; }
+         public virtual void Validate(HookInput input) { }
+     }
+     public class PrepareJobResponse : HookResponse
+diff --git a/src/Runner.Worker/Handlers/StepHost.cs b/src/Runner.Worker/Handlers/StepHost.cs
+index 91f3154..c6c84ba 100644
+--- a/src/Runner.Worker/Handlers/StepHost.cs
++++ b/src/Runner.Worker/Handlers/StepHost.cs
+@@ -220,14 +220,9 @@ namespace GitHub.Runner.Worker.Handlers
+             if (FeatureManager.IsContainerHooksEnabled(context.Global.Variables))
+             {
+                 TranslateToContainerPath(environment);
+-                await containerHookManager.RunScriptStepAsync(context,
+-                                                                                   Container,
+-                                                                                   workingDirectory,
+-                                                                                   fileName,
+-                                                                                   arguments,
+-                                                                                   environment,
+-                                                                                   PrependPath);
+-                return (int)(context.Result ?? 0);
++                var exitCode = await containerHookManager.RunScriptStepAsync(
++                    context, Container, workingDirectory, fileName, arguments, environment, PrependPath);
++                return exitCode ?? (int)(context.Result ?? 0);
+             }
+
+             ArgUtil.NotNullOrEmpty(Container.ContainerId, nameof(Container.ContainerId));
+diff --git a/src/Test/L0/Worker/StepHostL0.cs b/src/Test/L0/Worker/StepHostL0.cs
+index bac7d41..2bd7c71 100644
+--- a/src/Test/L0/Worker/StepHostL0.cs
++++ b/src/Test/L0/Worker/StepHostL0.cs
+@@ -7,7 +7,9 @@ using Xunit;
+ using GitHub.Runner.Worker;
+ using GitHub.Runner.Worker.Handlers;
+ using GitHub.Runner.Worker.Container;
++using GitHub.Runner.Worker.Container.ContainerHooks;
+ using GitHub.DistributedTask.WebApi;
++using GitHub.Services.WebApi;
+
+ namespace GitHub.Runner.Common.Tests.Worker
+ {
+@@ -31,6 +33,52 @@ namespace GitHub.Runner.Common.Tests.Worker
+             return hc;
+         }
+
++        [Fact]
++        [Trait("Level", "L0")]
++        [Trait("Category", "Worker")]
++        public void ContainerHookStepExitCodeProtocol()
++        {
++            var input = new HookInput { Command = HookCommand.RunScriptStep };
++            Assert.Contains("\"supportsStepExitCode\":true", JsonUtility.ToString(input));
++            var response = JsonUtility.FromString<HookResponse>("{\"stepExitCode\":17}");
++            Assert.Equal(17, response.StepExitCode);
++            Assert.Null(JsonUtility.FromString<HookResponse>("{}").StepExitCode);
++        }
++
++        [Theory]
++        [InlineData(null, 0)]
++        [InlineData(0, 0)]
++        [InlineData(17, 17)]
++        [Trait("Level", "L0")]
++        [Trait("Category", "Worker")]
++        public async Task ReturnsContainerScriptExitCode(int? response, int expected)
++        {
++            using var hc = CreateTestContext();
++            var host = new ContainerStepHost { Container = new ContainerInfo() };
++            host.Initialize(hc);
++            var hooks = new Mock<IContainerHookManager>();
++            hooks.Setup(x => x.RunScriptStepAsync(_ec.Object, host.Container, "/work", "sh", "test.sh",
++                It.IsAny<IDictionary<string, string>>(), It.IsAny<string>())).ReturnsAsync(response);
++            hc.SetSingleton(hooks.Object);
++            _ec.Object.Global.Variables = new Variables(hc, new Dictionary<string, VariableValue>
++            {
++                [Constants.Runner.Features.AllowRunnerContainerHooks] = "true"
++            });
++            var oldPath = Environment.GetEnvironmentVariable(Constants.Hooks.ContainerHooksPath);
++            try
++            {
++                Environment.SetEnvironmentVariable(Constants.Hooks.ContainerHooksPath, "hooks.js");
++                var code = await host.ExecuteAsync(_ec.Object, "/work", "sh", "test.sh",
++                    new Dictionary<string, string>(), false, null, false, false, null, default);
++                Assert.Equal(expected, code);
++                hooks.VerifyAll();
++            }
++            finally
++            {
++                Environment.SetEnvironmentVariable(Constants.Hooks.ContainerHooksPath, oldPath);
++            }
++        }
++
+ #if OS_LINUX
+         [Fact]
+         [Trait("Level", "L0")]
