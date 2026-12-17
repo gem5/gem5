@@ -1,6 +1,7 @@
 /*
  * Copyright (c) 2022-2023 The University of Edinburgh
  * Copyright (c) 2025 Arm Limited
+ * Copyright (c) 2026 Google LLC
  * All rights reserved
  *
  * The license below extends only to copyright in the software and shall
@@ -278,6 +279,13 @@ class FTQ
 
     /** Returns whether or not a specific thread's queue is empty. */
     bool isEmpty(ThreadID tid) const;
+
+    /** Returns a read-only view of the thread's fetch target queue. */
+    const std::list<FetchTargetPtr> &
+    entries(ThreadID tid) const
+    {
+        return ftq[tid];
+    }
 
     /** Invalidates all fetch targets in the FTQ.
      * Requires squash to recover. */
