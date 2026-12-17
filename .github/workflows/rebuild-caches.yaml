@@ -1,16 +1,246 @@
 ---
-# Dispatch on develop. Until this file reaches the default branch, use:
-# gh workflow run daily-tests.yaml --ref develop -f rebuild-caches=true
-name: Rebuild gem5 caches
+name: Rebuild caches
 
 on:
     workflow_dispatch:
 
+permissions:
+    contents: read
+
+concurrency: rebuild-gem5-caches
+
 jobs:
-    rebuild:
+    prepare:
+        runs-on: ubuntu-26.04
+        container: ghcr.io/gem5/ubuntu-26.04_all-dependencies:latest
+        outputs:
+            suffix: ${{ steps.key.outputs.suffix }}
+            started: ${{ steps.key.outputs.started }}
+            targets: ${{ steps.testlib.outputs.targets }}
+        steps:
+            - name: Choose a fresh key for each build on develop
+              id: key
+              run: |
+                  if [ "$GITHUB_REF" != refs/heads/develop ]; then
+                      echo "::error::Select develop to rebuild caches."
+                      exit 1
+                  fi
+                  echo "suffix=rebuild-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+                  echo "started=$(date -u +%FT%TZ)" >> "$GITHUB_OUTPUT"
+
+            - uses: actions/checkout@v7
+            - name: Discover the daily TestLib targets and include ALL for PRs
+              id: testlib
+              working-directory: tests
+              run: |
+                  ./main.py list gem5 --length=long --host x86_64 --build-targets -q > "$RUNNER_TEMP/build-targets"
+                  targets=$(jq -Rsc '
+                      split("\n") | map(select(length > 0) | split("/")[-2]) |
+                      . + ["ALL"] | unique
+                  ' "$RUNNER_TEMP/build-targets")
+                  echo "targets=$targets" >> "$GITHUB_OUTPUT"
+
+    # Match the paths and restore prefixes used by CI. Each job starts
+    # without a cache and only saves its build after compilation succeeds.
+    macos:
+        needs: prepare
+        runs-on: macos-26
+        strategy:
+            fail-fast: false
+            matrix:
+                type: [fast, opt]
+        steps:
+            - uses: actions/checkout@v7
+            - name: Install the gem5 dependencies
+              run: |
+                  brew update
+                  brew install scons python pkg-config protobuf grpc boost
+            - name: Build gem5.${{ matrix.type }}
+              run: scons build/ALL/gem5.${{ matrix.type }} -j "$(sysctl -n hw.ncpu)"
+            - uses: actions/cache/save@v6
+              with:
+                  path: build/ALL
+                  key: macos-all-gem5-${{ matrix.type }}-${{ needs.prepare.outputs.suffix }}
+
+    clang:
+        needs: prepare
+        runs-on: [self-hosted, linux, x64]
+        container: ghcr.io/gem5/clang-version-23:latest
+        timeout-minutes: 180
+        steps:
+            - uses: actions/checkout@v7
+            - name: Build gem5.fast with Clang
+              run: scons build/ALL/gem5.fast -j "$(nproc)"
+            - uses: actions/cache/save@v6
+              with:
+                  path: build/ALL
+                  key: clang-23-build-ALL-fast-${{ needs.prepare.outputs.suffix }}
+
+    testlib:
+        needs: prepare
+        runs-on: [self-hosted, linux, x64]
+        container: ghcr.io/gem5/ubuntu-26.04_all-dependencies:latest
+        timeout-minutes: 180
+        strategy:
+            fail-fast: false
+            max-parallel: 2
+            matrix:
+                target: ${{ fromJSON(needs.prepare.outputs.targets) }}
+        steps:
+            - uses: actions/checkout@v7
+            - name: Build the TestLib binary
+              env:
+                  TARGET: ${{ matrix.target }}
+              run: |
+                  scons --ignore-style defconfig "build/$TARGET" "build_opts/$TARGET"
+                  scons --ignore-style setconfig "build/$TARGET" USE_TEST_OBJECTS=y
+                  scons --ignore-style "build/$TARGET/gem5.opt" -j "$(nproc)"
+            - uses: actions/cache/save@v6
+              with:
+                  path: build/${{ matrix.target }}
+                  key: testlib-build-ubuntu-26.04-${{ matrix.target }}-${{ needs.prepare.outputs.suffix }}
+
+    sst:
+        needs: prepare
+        runs-on: [self-hosted, linux, x64]
+        container: ghcr.io/gem5/sst-env:latest
+        timeout-minutes: 240
+        steps:
+            - uses: actions/checkout@v7
+            - name: Build RISCV/libgem5_opt.so for SST
+              run: |
+                  scons defconfig build/RISCV build_opts/RISCV --ignore-style
+                  scons build/RISCV/libgem5_opt.so --without-tcmalloc \
+                      --duplicate-sources --ignore-style -j "$(nproc)"
+            - uses: actions/cache/save@v6
+              with:
+                  path: build/*
+                  key: sst-build-ubuntu-26.04-${{ needs.prepare.outputs.suffix }}
+
+    systemc:
+        needs: prepare
+        runs-on: [self-hosted, linux, x64]
+        container: ghcr.io/gem5/ubuntu-24.04_all-dependencies:latest
+        timeout-minutes: 180
+        steps:
+            - uses: actions/checkout@v7
+            - name: Compile the SystemC regression tests
+              run: |
+                  scons defconfig build/NULL build_opts/NULL --ignore-style
+                  python3 src/systemc/tests/verify.py build/NULL -j "$(nproc)" \
+                      --update-json --filter-file src/systemc/tests/working.filt \
+                      --phase compile --duplicate-sources --ignore-style
+            - uses: actions/cache/save@v6
+              with:
+                  path: build/NULL
+                  key: systemc-regression-build-${{ needs.prepare.outputs.suffix }}
+
+    dramsys:
+        needs: prepare
+        runs-on: [self-hosted, linux, x64]
+        container: ghcr.io/gem5/ubuntu-26.04_all-dependencies:latest
+        timeout-minutes: 360
+        steps:
+            - uses: actions/checkout@v7
+            - name: Check out DRAMSys
+              working-directory: ext/dramsys
+              run: git clone https://github.com/tukl-msd/DRAMSys --branch v5.6.0 --depth 1 DRAMSys
+            - name: Build gem5 with DRAMSys
+              run: |
+                  scons defconfig build/ALL build_opts/ALL
+                  scons build/ALL/gem5.opt -j "$(nproc)"
+            - uses: actions/cache/save@v6
+              with:
+                  path: build/*
+                  key: dramsys-build-ubuntu-26.04-${{ needs.prepare.outputs.suffix }}
+
+    # ci-daily-codecov.yaml uses a separate, lowercase "all" cache.
+    coverage:
+        needs: prepare
+        runs-on: [self-hosted, linux, x64]
+        container: ghcr.io/gem5/ubuntu-26.04_all-dependencies:latest
+        timeout-minutes: 360
+        steps:
+            - uses: actions/checkout@v7
+            - name: Build the instrumented TestLib binary
+              run: |
+                  scons --ignore-style defconfig build/ALL build_opts/ALL
+                  scons --ignore-style setconfig build/ALL USE_TEST_OBJECTS=y
+                  scons --ignore-style --gcov build/ALL/gem5.opt -j "$(nproc)"
+                  # Match the cleanup performed by Gem5Fixture.
+                  find build/ALL \( -name '*.gcda' -o -name '*.py.gcno' \) -delete
+            - uses: actions/cache/save@v6
+              with:
+                  path: build/ALL
+                  key: testlib-build-ubuntu-26.04-all-${{ needs.prepare.outputs.suffix }}
+
+    prune-build-caches:
+        needs: [prepare, macos, clang, testlib, sst, systemc, dramsys, coverage]
+        runs-on: ubuntu-26.04
         permissions:
-            contents: read
             actions: write
-        uses: ./.github/workflows/daily-tests.yaml
-        with:
-            rebuild-caches: true
+        steps:
+            - name: Verify replacements before deleting older build caches
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  SUFFIX: ${{ needs.prepare.outputs.suffix }}
+                  STARTED: ${{ needs.prepare.outputs.started }}
+                  TARGETS: ${{ needs.prepare.outputs.targets }}
+              shell: python
+              run: |
+                  import json
+                  import os
+                  import re
+                  import subprocess
+                  from datetime import datetime
+
+                  endpoint = f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/caches"
+                  ref = os.environ["GITHUB_REF"]
+                  pages = subprocess.check_output([
+                      "gh", "api", "--paginate", "--slurp",
+                      f"{endpoint}?ref={ref}&per_page=100",
+                  ])
+                  caches = [
+                      cache for page in json.loads(pages)
+                      for cache in page["actions_caches"] if cache["ref"] == ref
+                  ]
+                  families = [
+                      "macos-all-gem5-fast", "macos-all-gem5-opt",
+                      "clang-23-build-ALL-fast", "sst-build-ubuntu-26.04",
+                      "systemc-regression-build", "dramsys-build-ubuntu-26.04",
+                      "testlib-build-ubuntu-26.04-all",
+                  ]
+                  for target in json.loads(os.environ["TARGETS"]):
+                      families.append(f"testlib-build-ubuntu-26.04-{target}")
+
+                  # A failed cache upload may only issue a warning. Check the
+                  # entire set before deleting anything, including on reruns.
+                  suffix = os.environ["SUFFIX"]
+                  versions = {}
+                  for family in families:
+                      key = f"{family}-{suffix}"
+                      matches = [
+                          c for c in caches
+                          if c["key"] == key and c["size_in_bytes"] > 0
+                      ]
+                      if len(matches) != 1:
+                          raise SystemExit(f"Expected one replacement for {key}")
+                      versions[family] = matches[0]["version"]
+
+                  # Never remove another run's concurrent uploads or a cache
+                  # with a different path or compression format.
+                  started = datetime.fromisoformat(os.environ["STARTED"])
+                  for cache in caches:
+                      if cache["key"].endswith(f"-{suffix}"):
+                          continue
+                      match = re.fullmatch(
+                          r"(.+)-(?:\d{4}-\d{2}-\d{2}|rebuild-\d+-\d+)", cache["key"]
+                      )
+                      if not match or versions.get(match[1]) != cache["version"]:
+                          continue
+                      if datetime.fromisoformat(cache["created_at"]) >= started:
+                          continue
+                      print(f"Deleting {cache['key']} ({cache['id']})")
+                      subprocess.run([
+                          "gh", "api", "--method", "DELETE", f"{endpoint}/{cache['id']}"
+                      ], check=True)
