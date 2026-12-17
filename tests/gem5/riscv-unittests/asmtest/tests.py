@@ -398,38 +398,41 @@ rv32_binaries = (
     "rv32uzbs-ps-bseti",
 )
 
+zfa_binaries = ("fcvtmod-w-d", "fminmax-h")
+
 cpu_types = ("atomic", "timing", "minor", "o3")
 
 for cpu_type in cpu_types:
-    gem5_verify_config(
-        name=f"asm-riscv-zfa-fminmax-h-{cpu_type}",
-        verifiers=(),
-        config=joinpath(
-            config.base_dir,
-            "tests",
-            "gem5",
-            "riscv-unittests",
-            "asmtest",
-            "configs",
-            "riscv_asmtest.py",
-        ),
-        config_args=[
-            joinpath(
+    for binary in zfa_binaries:
+        gem5_verify_config(
+            name=f"asm-riscv-zfa-{binary}-{cpu_type}",
+            verifiers=(),
+            config=joinpath(
                 config.base_dir,
                 "tests",
-                "test-progs",
-                "riscv-zfa",
-                "bin",
-                "riscv",
-                "linux",
-                "fminmax-h",
+                "gem5",
+                "riscv-unittests",
+                "asmtest",
+                "configs",
+                "riscv_asmtest.py",
             ),
-            cpu_type,
-            "--local-binary",
-        ],
-        valid_isas=(constants.all_compiled_tag,),
-        valid_hosts=constants.supported_hosts,
-    )
+            config_args=[
+                joinpath(
+                    config.base_dir,
+                    "tests",
+                    "test-progs",
+                    "riscv-zfa",
+                    "bin",
+                    "riscv",
+                    "linux",
+                    binary,
+                ),
+                cpu_type,
+                "--local-binary",
+            ],
+            valid_isas=(constants.all_compiled_tag,),
+            valid_hosts=constants.supported_hosts,
+        )
     for binary in rv64_binaries:
         gem5_verify_config(
             name=f"asm-riscv-{binary}-{cpu_type}",
