@@ -86,6 +86,7 @@
 #include <unistd.h>
 
 #include <cerrno>
+#include <limits>
 #include <memory>
 #include <string>
 
@@ -1487,6 +1488,17 @@ mremapFunc(SyscallDesc *desc, ThreadContext *tc,
         return -EINVAL;
     }
 
+    // SE cannot duplicate shareable mappings (zero old length). Both
+    // lengths must remain nonzero when rounded in the guest size type.
+    constexpr Addr max_addr = std::numeric_limits<typename OS::size_t>::max();
+    const Addr max_length = max_addr - (page_bytes - 1);
+    if (!old_length || !new_length || old_length > max_length ||
+        new_length > max_length) {
+        warn("mremap failing: invalid length");
+        return -EINVAL;
+    }
+
+    old_length = roundUp(old_length, page_bytes);
     new_length = roundUp(new_length, page_bytes);
 
     if (new_length > old_length) {
