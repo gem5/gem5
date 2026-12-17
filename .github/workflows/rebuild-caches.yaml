@@ -1,0 +1,16 @@
+---
+# Dispatch on develop. Until this file reaches the default branch, use:
+# gh workflow run daily-tests.yaml --ref develop -f rebuild-caches=true
+name: Rebuild gem5 caches
+
+on:
+    workflow_dispatch:
+
+jobs:
+    rebuild:
+        permissions:
+            contents: read
+            actions: write
+        uses: ./.github/workflows/daily-tests.yaml
+        with:
+            rebuild-caches: true

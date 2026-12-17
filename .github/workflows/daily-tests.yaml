@@ -4,21 +4,51 @@
 name: Daily Tests
 
 on:
-    # This is triggered weekly via the 'scheduler.yaml' workflow.
+    # The scheduler runs the normal daily tests without inputs.
     workflow_dispatch:
+        inputs:
+            rebuild-caches:
+                description: Rebuild only the gem5 build caches on develop
+                type: boolean
+                default: false
+    workflow_call:
+        inputs:
+            rebuild-caches:
+                type: boolean
+                required: true
+
+permissions:
+    contents: read
+
+concurrency:
+    group: ${{ inputs.rebuild-caches && 'rebuild-gem5-caches' || github.run_id }}
 
 jobs:
-
-    get-date:
+    # For rebuilds, lookup-only skips the download. The unique key lets
+    # actions/cache save the clean build in its normal success-only post step.
+    cache-key:
         runs-on: ubuntu-26.04
         outputs:
-            date: ${{ steps.date.outputs.date }}
+            suffix: ${{ steps.key.outputs.suffix }}
+            started: ${{ steps.key.outputs.started }}
         steps:
-            - name: Get the current date
-              id: date
-              run: echo "date=$(date +'%Y-%m-%d')" >> $GITHUB_OUTPUT
+            - name: Choose the cache key suffix
+              id: key
+              run: |
+                  if [[ "${{ inputs.rebuild-caches }}" == true ]]; then
+                      if [[ "$GITHUB_REF" != refs/heads/develop ]]; then
+                          echo "::error::Select develop to rebuild caches."
+                          exit 1
+                      fi
+                      suffix="rebuild-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+                  else
+                      suffix=$(date -u +%F)
+                  fi
+                  echo "suffix=$suffix" >> "$GITHUB_OUTPUT"
+                  echo "started=$(date -u +%FT%TZ)" >> "$GITHUB_OUTPUT"
 
     pre-commit:
+        if: ${{ !inputs.rebuild-caches }}
         runs-on: ubuntu-26.04
         steps:
             - uses: actions/checkout@v7
@@ -39,7 +69,7 @@ jobs:
         # build upon a cache. Putting this in the daily tests means that the
         # cache is refreshed on a daily basis.
         runs-on: macos-26
-        needs: get-date
+        needs: cache-key
 
         strategy:
             fail-fast: false
@@ -65,8 +95,9 @@ jobs:
             - name: Cache macOS build/ALL
               uses: actions/cache@v6
               with:
+                  lookup-only: ${{ inputs.rebuild-caches }}
                   path: build/ALL
-                  key: macos-all-gem5-${{ matrix.type }}-${{ needs.get-date.outputs.date }}
+                  key: macos-all-gem5-${{ matrix.type }}-${{ needs.cache-key.outputs.suffix }}
                   restore-keys: |
                       macos-all-gem5-${{ matrix.type }}
 
@@ -89,7 +120,7 @@ jobs:
         runs-on: [self-hosted, linux, x64]
         container: ghcr.io/gem5/clang-version-23:latest
         timeout-minutes: 180
-        needs: get-date
+        needs: cache-key
 
         steps:
             - name: Repo checkout
@@ -98,8 +129,9 @@ jobs:
             - name: Clang compilation cache
               uses: actions/cache@v6
               with:
+                  lookup-only: ${{ inputs.rebuild-caches }}
                   path: build/ALL
-                  key: clang-23-build-ALL-fast-${{ needs.get-date.outputs.date }}
+                  key: clang-23-build-ALL-fast-${{ needs.cache-key.outputs.suffix }}
                   restore-keys: |
                       clang-23-build-ALL-fast
 
@@ -110,7 +142,7 @@ jobs:
         runs-on: [self-hosted, linux, x64]
         container: ghcr.io/gem5/ubuntu-26.04_all-dependencies:latest
         timeout-minutes: 180
-        needs: [get-date, get-testlib-long-dirs]
+        needs: [cache-key, get-testlib-long-dirs]
         strategy:
             fail-fast: false
             max-parallel: 2
@@ -122,8 +154,9 @@ jobs:
             - name: Cache the incremental build
               uses: actions/cache@v6
               with:
+                  lookup-only: ${{ inputs.rebuild-caches }}
                   path: build/${{ matrix.target }}
-                  key: testlib-build-ubuntu-26.04-${{ matrix.target }}-${{ needs.get-date.outputs.date }}
+                  key: testlib-build-ubuntu-26.04-${{ matrix.target }}-${{ needs.cache-key.outputs.suffix }}
                   restore-keys: |
                       testlib-build-ubuntu-26.04-${{ matrix.target }}
 
@@ -137,12 +170,14 @@ jobs:
                   scons --ignore-style "build/$BUILD_TARGET/gem5.opt" -j "$(nproc)"
 
             - name: Tarball the build executable
+              if: ${{ !inputs.rebuild-caches }}
               env:
                   BUILD_TARGET: ${{ matrix.target }}
               run: |
                   tar -czf "gem5-$BUILD_TARGET.tar.gz" "build/$BUILD_TARGET/gem5.opt"
 
             - name: Publish the build executable as artifact
+              if: ${{ !inputs.rebuild-caches }}
               uses: actions/upload-artifact@v7
               with:
                   # Keep names stable when rerunning only failed consumers.
@@ -155,6 +190,7 @@ jobs:
 
   # this builds and runs unittests.debug
     unittests-debug:
+        if: ${{ !inputs.rebuild-caches }}
         strategy:
             matrix:
                 type: [debug]
@@ -168,6 +204,7 @@ jobs:
               run: scons build/ALL/unittests.${{ matrix.type }} -j $(nproc)
 
     get-testlib-long-dirs:
+        needs: cache-key
         runs-on: ubuntu-26.04
         container: ghcr.io/gem5/ubuntu-26.04_all-dependencies:latest
         outputs:
@@ -176,6 +213,7 @@ jobs:
         steps:
             - uses: actions/checkout@v7
             - name: Get directories for testlib-long
+              if: ${{ !inputs.rebuild-caches }}
               working-directory: ${{ github.workspace }}/tests
               id: dir-matrix
               run: |
@@ -200,6 +238,7 @@ jobs:
 
   # start running all of the long tests
     testlib-long-tests:
+        if: ${{ !inputs.rebuild-caches }}
         name: long-tests
         runs-on: [self-hosted, linux, x64]
         container:
@@ -212,7 +251,6 @@ jobs:
         needs:
             - build-testlib-gem5
             - get-testlib-long-dirs
-            - get-date
         strategy:
             fail-fast: false
             matrix:
@@ -283,7 +321,7 @@ jobs:
         runs-on: [self-hosted, linux, x64]
         container: ghcr.io/gem5/sst-env:latest
         timeout-minutes: 240
-        needs: get-date
+        needs: cache-key
 
         steps:
             - uses: actions/checkout@v7
@@ -291,8 +329,9 @@ jobs:
             - name: Cache the SST build
               uses: actions/cache@v6
               with:
+                  lookup-only: ${{ inputs.rebuild-caches }}
                   path: build/*
-                  key: sst-build-ubuntu-26.04-${{ needs.get-date.outputs.date }}
+                  key: sst-build-ubuntu-26.04-${{ needs.cache-key.outputs.suffix }}
                   restore-keys: |
                       sst-build-ubuntu-26.04-
 
@@ -313,6 +352,7 @@ jobs:
   # This runs the gem5 within SystemC ingration and runs a simple hello-world
   # simulation with it.
     systemc-test:
+        if: ${{ !inputs.rebuild-caches }}
         runs-on: [self-hosted, linux, x64]
         container: ghcr.io/gem5/systemc-env:latest
         timeout-minutes: 180
@@ -341,7 +381,7 @@ jobs:
         runs-on: [self-hosted, linux, x64]
         container: ghcr.io/gem5/ubuntu-24.04_all-dependencies:latest
         timeout-minutes: 180
-        needs: get-date
+        needs: cache-key
 
         steps:
             - uses: actions/checkout@v7
@@ -349,8 +389,9 @@ jobs:
             - name: Cache the SystemC regression build
               uses: actions/cache@v6
               with:
+                  lookup-only: ${{ inputs.rebuild-caches }}
                   path: build/NULL
-                  key: systemc-regression-build-${{ needs.get-date.outputs.date }}
+                  key: systemc-regression-build-${{ needs.cache-key.outputs.suffix }}
                   restore-keys: |
                       systemc-regression-build
 
@@ -373,7 +414,7 @@ jobs:
         env:
             GEM5_RESOURCE_DIR: /gem5-resource-cache
         timeout-minutes: 360 # 6 hours
-        needs: get-date
+        needs: cache-key
         steps:
             - uses: actions/checkout@v7
             - name: Checkout DRAMSys
@@ -383,8 +424,9 @@ jobs:
             - name: Cache the build
               uses: actions/cache@v6
               with:
+                  lookup-only: ${{ inputs.rebuild-caches }}
                   path: build/*
-                  key: dramsys-build-ubuntu-26.04-${{ needs.get-date.outputs.date }}
+                  key: dramsys-build-ubuntu-26.04-${{ needs.cache-key.outputs.suffix }}
                   restore-keys: |
                       dramsys-build-ubuntu-26.04-
 
@@ -401,3 +443,105 @@ jobs:
                   ./build/ALL/gem5.opt configs/example/gem5_library/dramsys/arm-hello-dramsys.py
                   ./build/ALL/gem5.opt configs/example/gem5_library/dramsys/dramsys-traffic.py
                   ./build/ALL/gem5.opt configs/example/dramsys.py
+
+    # ci-daily-codecov.yaml uses a separate, lowercase "all" cache.
+    build-coverage-cache:
+        if: inputs.rebuild-caches
+        needs: cache-key
+        runs-on: [self-hosted, linux, x64]
+        container: ghcr.io/gem5/ubuntu-26.04_all-dependencies:latest
+        timeout-minutes: 360
+        steps:
+            - uses: actions/checkout@v7
+            - name: Build the instrumented TestLib binary
+              run: |
+                  scons --ignore-style defconfig build/ALL build_opts/ALL
+                  scons --ignore-style setconfig build/ALL USE_TEST_OBJECTS=y
+                  scons --ignore-style --gcov build/ALL/gem5.opt -j "$(nproc)"
+                  # Match the cleanup performed by Gem5Fixture.
+                  find build/ALL \( -name '*.gcda' -o -name '*.py.gcno' \) -delete
+            - uses: actions/cache/save@v6
+              with:
+                  path: build/ALL
+                  key: testlib-build-ubuntu-26.04-all-${{ needs.cache-key.outputs.suffix }}
+
+    prune-build-caches:
+        if: inputs.rebuild-caches && github.ref == 'refs/heads/develop'
+        needs:
+            - cache-key
+            - get-testlib-long-dirs
+            - macos-compilation
+            - build-clang-gem5-fast
+            - build-testlib-gem5
+            - sst-test
+            - systemc-regression-tests
+            - dramsys-tests
+            - build-coverage-cache
+        runs-on: ubuntu-26.04
+        permissions:
+            actions: write
+        steps:
+            - name: Verify replacements before deleting older build caches
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  SUFFIX: ${{ needs.cache-key.outputs.suffix }}
+                  STARTED: ${{ needs.cache-key.outputs.started }}
+                  TARGETS: ${{ needs.get-testlib-long-dirs.outputs.build-matrix }}
+              shell: python
+              run: |
+                  import json
+                  import os
+                  import re
+                  import subprocess
+                  from datetime import datetime
+
+                  endpoint = f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/caches"
+                  ref = os.environ["GITHUB_REF"]
+                  pages = subprocess.check_output([
+                      "gh", "api", "--paginate", "--slurp",
+                      f"{endpoint}?ref={ref}&per_page=100",
+                  ])
+                  caches = [
+                      cache for page in json.loads(pages)
+                      for cache in page["actions_caches"] if cache["ref"] == ref
+                  ]
+                  families = [
+                      "macos-all-gem5-fast", "macos-all-gem5-opt",
+                      "clang-23-build-ALL-fast", "sst-build-ubuntu-26.04",
+                      "systemc-regression-build", "dramsys-build-ubuntu-26.04",
+                      "testlib-build-ubuntu-26.04-all",
+                  ]
+                  for target in json.loads(os.environ["TARGETS"]):
+                      families.append(f"testlib-build-ubuntu-26.04-{target}")
+
+                  # A failed cache upload may only issue a warning. Check the
+                  # entire set before deleting anything, including on reruns.
+                  suffix = os.environ["SUFFIX"]
+                  versions = {}
+                  for family in families:
+                      key = f"{family}-{suffix}"
+                      matches = [
+                          c for c in caches
+                          if c["key"] == key and c["size_in_bytes"] > 0
+                      ]
+                      if len(matches) != 1:
+                          raise SystemExit(f"Expected one replacement for {key}")
+                      versions[family] = matches[0]["version"]
+
+                  # Never remove another run's concurrent uploads or a cache
+                  # with a different path or compression format.
+                  started = datetime.fromisoformat(os.environ["STARTED"])
+                  for cache in caches:
+                      if cache["key"].endswith(f"-{suffix}"):
+                          continue
+                      match = re.fullmatch(
+                          r"(.+)-(?:\d{4}-\d{2}-\d{2}|rebuild-\d+-\d+)", cache["key"]
+                      )
+                      if not match or versions.get(match[1]) != cache["version"]:
+                          continue
+                      if datetime.fromisoformat(cache["created_at"]) >= started:
+                          continue
+                      print(f"Deleting {cache['key']} ({cache['id']})")
+                      subprocess.run([
+                          "gh", "api", "--method", "DELETE", f"{endpoint}/{cache['id']}"
+                      ], check=True)
