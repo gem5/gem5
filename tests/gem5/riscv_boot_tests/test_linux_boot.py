@@ -29,6 +29,8 @@ from typing import Optional
 
 from testlib import *
 
+from gem5.boot_resources import boot_resource_args
+
 if config.bin_path:
     resource_path = config.bin_path
 else:
@@ -62,8 +64,7 @@ def test_boot(
         cache_type,
         "--dram-class",
         memory_class,
-        "--resource-directory",
-        resource_path,
+        *boot_resource_args(resource_path),
     ]
 
     if to_tick:

@@ -66,6 +66,11 @@ RUN apt -y update && apt -y upgrade && apt -y install \
     gpg \
     zstd
 
+# Ubuntu's gcovr 7.2 lacks the suspicious_hits.warn option used by TestLib.
+RUN python3 -m venv /opt/gcovr && \
+    /opt/gcovr/bin/pip install --no-cache-dir gcovr==8.9 && \
+    ln -s /opt/gcovr/bin/gcovr /usr/local/bin/gcovr
+
 # pre-commit, as installed via apt, attempts to create a cache directory at
 # "${HOME}/.cache/pre-commit". If running docker with non-root, the HOME
 # directory is set to "/". Since non-root users do not have permission to write

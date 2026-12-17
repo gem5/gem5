@@ -49,8 +49,21 @@ class PyBindProperty(PyBindExport):
         self.writable = writable
 
     def export(self, code, cname):
-        export = "def_readwrite" if self.writable else "def_readonly"
-        code('.${export}("${{self.name}}", &${cname}::${{self.cxx_name}})')
+        if self.writable:
+            code(
+                '.def_readwrite("${{self.name}}", '
+                "&${cname}::${{self.cxx_name}})"
+            )
+        else:
+            # SimObjects use py::nodelete. An explicit getter avoids
+            # instantiating def_readonly's unused smart-holder path,
+            # which triggers -Wmaybe-uninitialized with GCC 15 and gcov.
+            code(
+                '.def_property_readonly("${{self.name}}", '
+                "[](const ${cname} &obj) -> const auto & { "
+                "return obj.${{self.cxx_name}}; }, "
+                "py::return_value_policy::reference_internal)"
+            )
 
 
 class PyBindMethod(PyBindExport):

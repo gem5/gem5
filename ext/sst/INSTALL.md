@@ -2,23 +2,22 @@
 
 The links to download SST source code are available at
 <http://sst-simulator.org/SSTPages/SSTMainDownloads/>.
-This guide is using the most recent SST version (14.0.0) as of September 2024.
-The following guide assumes `$SST_CORE_HOME` as the location where SST will be
-installed.
+This guide uses SST Core and SST Elements 16.1.0. Set `$SST_CORE_HOME` to
+the absolute path where both packages will be installed.
 
 ## SST-Core
 
 ### Downloading the SST-Core Source Code
 
 ```sh
-wget https://github.com/sstsimulator/sst-core/releases/download/v14.0.0_Final/sstcore-14.0.0.tar.gz
-tar xzf sstcore-14.0.0.tar.gz
+wget https://github.com/sstsimulator/sst-core/releases/download/v16.1.0_Final/sstcore-16.1.0.tar.gz
+tar xzf sstcore-16.1.0.tar.gz
 ```
 
 ### Installing SST-Core
 
 ```sh
-cd sstcore-14.0.0
+cd sstcore-16.1.0
 ./configure --prefix=$SST_CORE_HOME --with-python=/usr/bin/python3-config \
             --disable-mpi # optional, used when MPI is not available.
 make all -j$(nproc)
@@ -36,24 +35,23 @@ export PATH=$SST_CORE_HOME/bin:$PATH
 ### Downloading the SST-Elements Source Code
 
 ```sh
-wget https://github.com/sstsimulator/sst-elements/releases/download/v14.0.0_Final/sstelements-14.0.0.tar.gz
-tar xzf sstelements-14.0.0.tar.gz
+wget https://github.com/sstsimulator/sst-elements/releases/download/v16.1.0_Final/sstelements-16.1.0.tar.gz
+tar xzf sstelements-16.1.0.tar.gz
 ```
 
 ### Installing SST-Elements
 
 ```sh
-cd sst-elements-library-14.0.0
-./configure --prefix=$SST_CORE_HOME --with-python=/usr/bin/python3-config \
-            --with-sst-core=$SST_CORE_HOME
+cd sst-elements-library-16.1.0
+./configure --prefix=$SST_CORE_HOME --with-sst-core=$SST_CORE_HOME
 make all -j$(nproc)
 make install
 ```
 
-Adding `PKG_CONFIG_PATH` to `.bashrc` (so pkg-config can find SST .pc file),
+Set `PKG_CONFIG_PATH` so that `pkg-config` can find `SST-16.1.0.pc`.
 
 ```sh
-echo "export PKG_CONFIG_PATH=$PKG_CONFIG_PATH:$SST_CORE_HOME/lib/pkgconfig/" >> ~/.bashrc
+export PKG_CONFIG_PATH="$SST_CORE_HOME/lib/pkgconfig:${PKG_CONFIG_PATH}"
 ```
 
 ### Building gem5 library

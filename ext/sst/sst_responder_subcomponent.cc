@@ -51,10 +51,8 @@ SSTResponderSubComponent::~SSTResponderSubComponent()
 }
 
 void
-SSTResponderSubComponent::setTimeConverter(SST::TimeConverter* tc)
+SSTResponderSubComponent::setTimeConverter(SST::TimeConverter tc)
 {
-    timeConverter = tc;
-
     // Get the memory interface
     SST::Params interface_params;
     // This is how you tell the interface the name of the port it should use
@@ -67,9 +65,10 @@ SSTResponderSubComponent::setTimeConverter(SST::TimeConverter* tc)
     memoryInterface = loadAnonymousSubComponent<SST::Interfaces::StandardMem>(
         "memHierarchy.standardInterface", "memory", 0,
         SST::ComponentInfo::SHARE_PORTS | SST::ComponentInfo::INSERT_STATS,
-        interface_params, timeConverter,
-        new SST::Interfaces::StandardMem::Handler<SSTResponderSubComponent>(
-            this, &SSTResponderSubComponent::portEventHandler)
+        interface_params, tc,
+        new SST::Interfaces::StandardMem::Handler<
+            SSTResponderSubComponent,
+            &SSTResponderSubComponent::portEventHandler>(this)
     );
     assert(memoryInterface != NULL);
 }

@@ -19,6 +19,11 @@ lines). Their timing, latency, and request counts reflect this indexing. These
 references were captured by CI run 39322231942 at commit `55a47ed6dfdb` and
 agree across both attempts of that run.
 
+The SingleChannelHBM references reflect MemCtrl keeping a command window's
+slots until the window has closed, as HBMCtrl does. The RandomGenerator and
+GUPSGenerator references changed with that fix; the LinearGenerator ones did
+not.
+
 To run these tests by themselves, you can run the following command in the tests directory:
 
 ```bash
