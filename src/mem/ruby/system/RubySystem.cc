@@ -70,7 +70,9 @@ namespace ruby
 // of RubySystems that need to be warmed up on checkpoint restore.
 
 RubySystem::RubySystem(const Params &p)
-    : ClockedObject(p), m_access_backing_store(p.access_backing_store),
+    : ClockedObject(p),
+      m_access_backing_store(p.access_backing_store),
+      lineTransitionHistory(p.sequencer_history_depth, p.block_size_bytes),
       m_cache_recorder(NULL)
 {
     m_randomization = p.randomization;
