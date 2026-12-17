@@ -123,12 +123,12 @@ def template VConfExecute {{
 
             float vflmul = getVflmul(newVtype.vlmul);
 
-            uint32_t sew = getSew(newVtype.vsew);
-
             uint32_t newVill =
+                reqVtype.vill || newVtype.vsew > 3 ||
                 !(vflmul >= 0.125 && vflmul <= 8) ||
-                    (float)sew > std::min(vflmul, 1.0f) * (float)elen ||
-                    bits(reqVtype, 62, 8) != 0;
+                (float)getSew(newVtype.vsew) >
+                    std::min(vflmul, 1.0f) * (float)elen ||
+                bits(reqVtype, 62, 8) != 0;
             if (newVill) {
                 newVtype = 0;
                 newVtype.vill = 1;

@@ -13,6 +13,7 @@
  * modified or unmodified, in source code or in binary form.
  *
  * Copyright (c) 2004-2005 The Regents of The University of Michigan
+ * Copyright (c) 2026 Google LLC
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -530,6 +531,7 @@ Commit::squashAll(ThreadID tid)
 
     toIEW->commitInfo[tid].mispredictInst = NULL;
     toIEW->commitInfo[tid].squashInst = NULL;
+    toIEW->commitInfo[tid].clearFetchBuffer = true;
 
     set(toIEW->commitInfo[tid].pc, pc[tid]);
 }

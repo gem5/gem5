@@ -184,6 +184,8 @@ rv64_binaries = (
     "rv64uzabha-ps-amoswap_b",
     "rv64uzabha-ps-amoxor_h",
     "rv64uzabha-ps-amoxor_b",
+    "rv64uzabha_zacas-ps-amocas_b",
+    "rv64uzabha_zacas-ps-amocas_h",
     "rv64uzfh-ps-fadd",
     "rv64uzfh-ps-fclass",
     "rv64uzfh-ps-fcmp",
@@ -349,6 +351,8 @@ rv32_binaries = (
     "rv32uzabha-ps-amoswap_b",
     "rv32uzabha-ps-amoxor_h",
     "rv32uzabha-ps-amoxor_b",
+    "rv32uzabha_zacas-ps-amocas_b",
+    "rv32uzabha_zacas-ps-amocas_h",
     "rv32uzfh-ps-fadd",
     "rv32uzfh-ps-fclass",
     "rv32uzfh-ps-fcmp",
@@ -423,7 +427,7 @@ for cpu_type in cpu_types:
             cpu_type,
             "--local-binary",
         ],
-        valid_isas=(constants.all_compiled_tag, constants.riscv_tag),
+        valid_isas=(constants.all_compiled_tag,),
         valid_hosts=constants.supported_hosts,
     )
     for binary in rv64_binaries:
