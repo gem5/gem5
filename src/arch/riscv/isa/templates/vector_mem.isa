@@ -831,8 +831,8 @@ def template VlStrideConstructor {{
                     return;
                 }
 
-                microop = new VPinVdMicroInst(machInst, segIdx + i,
-                    micro_vl, elen, vlen);
+                microop = new VPinVdMicroInst(machInst, segIdx + i, i,
+                    micro_vl, eew / 8, elen, vlen);
                 this->microops.push_back(microop);
 
                 for (int j = 0; j < micro_vl; ++j) {
@@ -955,7 +955,8 @@ template<typename ElemType>
     for (uint32_t i = 0; i < num_pinvd_microops; i++) {
         uint32_t vdNumElems = (vl >= vd_vlmax*(i+1)) ? vd_vlmax:vl-vd_vlmax*i;
 
-        microop = new VPinVdMicroInst(machInst, i, vdNumElems, elen, vlen);
+        microop = new VPinVdMicroInst(machInst, i, i, vdNumElems, vd_eewb,
+            elen, vlen);
         this->microops.push_back(microop);
     }
 
