@@ -40,7 +40,6 @@ namespace gem5
 namespace prefetch
 {
 
-// A shift of -3 converts a bit-vector index to a byte offset.
 static Addr
 indexOffset(Addr index, int shift)
 {
