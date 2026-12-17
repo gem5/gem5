@@ -423,7 +423,7 @@ for cpu_type in cpu_types:
             cpu_type,
             "--local-binary",
         ],
-        valid_isas=(constants.all_compiled_tag, constants.riscv_tag),
+        valid_isas=(constants.all_compiled_tag,),
         valid_hosts=constants.supported_hosts,
     )
     for binary in rv64_binaries:
