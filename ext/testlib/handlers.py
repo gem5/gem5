@@ -330,7 +330,7 @@ class TerminalHandler:
             print(record.data["buffer"], file=sys.stdout, end="")
 
     def handle_testmessage(self, record):
-        if self.stream:
+        if self.stream or record["level"] <= log.LogLevel.Error:
             print(self._colorize(record["message"], record["level"]))
 
     def handle_librarymessage(self, record):
