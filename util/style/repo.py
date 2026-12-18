@@ -69,7 +69,7 @@ class AbstractRepo(metaclass=ABCMeta):
         to the current working directory.
 
         """
-        return os.path.relpath(fname, self.repo_base())
+        return os.path.relpath(fname, self.repo_base()).replace(os.sep, "/")
 
     def get_file(self, name):
         """Get the contents of a file in the file system using a path relative
