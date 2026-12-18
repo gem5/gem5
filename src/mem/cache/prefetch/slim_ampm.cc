@@ -43,12 +43,11 @@ SlimAMPM::SlimAMPM(const SlimAMPMPrefetcherParams &p)
 
 void
 SlimAMPM::calculatePrefetch(const PrefetchInfo &pfi,
-                  std::vector<AddrPriority> &addresses,
-                  const CacheAccessor &cache)
+                            std::vector<AddrPriority> &addresses)
 {
-    dcpt.calculatePrefetch(pfi, addresses, cache);
+    dcpt.calculatePrefetch(pfi, addresses);
     if (addresses.empty()) {
-        ampm.calculatePrefetch(pfi, addresses, cache);
+        ampm.calculatePrefetch(pfi, addresses);
     }
 }
 

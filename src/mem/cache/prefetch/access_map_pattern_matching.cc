@@ -158,9 +158,9 @@ AccessMapPatternMatching::setEntryState(AccessMapEntry &entry,
 }
 
 void
-AccessMapPatternMatching::calculatePrefetch(const Base::PrefetchInfo &pfi,
-    std::vector<Queued::AddrPriority> &addresses,
-    const CacheAccessor &cache)
+AccessMapPatternMatching::calculatePrefetch(
+    const Base::PrefetchInfo &pfi,
+    std::vector<Queued::AddrPriority> &addresses)
 {
     assert(addresses.empty());
 
@@ -266,10 +266,9 @@ AMPM::AMPM(const AMPMPrefetcherParams &p)
 
 void
 AMPM::calculatePrefetch(const PrefetchInfo &pfi,
-    std::vector<AddrPriority> &addresses,
-    const CacheAccessor &cache)
+                        std::vector<AddrPriority> &addresses)
 {
-    ampm.calculatePrefetch(pfi, addresses, cache);
+    ampm.calculatePrefetch(pfi, addresses);
 }
 
 } // namespace prefetch

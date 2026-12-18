@@ -192,8 +192,7 @@ class AccessMapPatternMatching : public ClockedObject
 
     void startup() override;
     void calculatePrefetch(const Base::PrefetchInfo &pfi,
-        std::vector<Queued::AddrPriority> &addresses,
-        const CacheAccessor &cache);
+                           std::vector<Queued::AddrPriority> &addresses);
 };
 
 class AMPM : public Queued
@@ -204,8 +203,7 @@ class AMPM : public Queued
     ~AMPM() = default;
 
     void calculatePrefetch(const PrefetchInfo &pfi,
-                           std::vector<AddrPriority> &addresses,
-                           const CacheAccessor &cache) override;
+                           std::vector<AddrPriority> &addresses) override;
 };
 
 } // namespace prefetch

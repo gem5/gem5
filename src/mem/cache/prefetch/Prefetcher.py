@@ -45,6 +45,7 @@ from m5.objects.Tags import *
 from m5.params import *
 from m5.proxy import *
 from m5.SimObject import *
+from m5.util import warn
 
 
 class HWPProbeEvent:
@@ -736,22 +737,13 @@ class FetchDirectedPrefetcher(BasePrefetcher):
     type = "FetchDirectedPrefetcher"
     cxx_class = "gem5::prefetch::FetchDirectedPrefetcher"
     cxx_header = "mem/cache/prefetch/fdp.hh"
-    cxx_exports = [PyBindMethod("setCache")]
-
-    def __init__(self, **kwargs):
-        super().__init__(**kwargs)
-        self._cache = None
-
-    def createCCObject(self):
-        super().createCCObject()
-
-        if self._cache:
-            self.getCCObject().setCache(self._cache.getCCObject())
 
     def registerCache(self, simObj):
-        if not isinstance(simObj, SimObject):
-            raise TypeError("argument must be a SimObject type")
-        self._cache = simObj
+        warn(
+            "FetchDirectedPrefetcher.registerCache() is deprecated and has "
+            "no effect; the owning cache registers its CacheAccessor "
+            "automatically."
+        )
 
     cpu = Param.BaseCPU(Parent.any, "The CPU to train the predictor")
 

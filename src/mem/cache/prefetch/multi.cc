@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2014, 2019, 2023 ARM Limited
+ * Copyright (c) 2026 Google LLC
  * All rights reserved
  *
  * The license below extends only to copyright in the software and shall
@@ -57,6 +58,15 @@ Multi::setParentInfo(System *sys, ProbeManager *pm, unsigned blk_size)
 {
     for (auto pf : prefetchers)
         pf->setParentInfo(sys, pm, blk_size);
+}
+
+void
+Multi::setCacheAccessor(CacheAccessor *accessor)
+{
+    Base::setCacheAccessor(accessor);
+    for (auto pf : prefetchers) {
+        pf->setCacheAccessor(accessor);
+    }
 }
 
 Tick
