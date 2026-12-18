@@ -29,7 +29,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
-#include "arch/amdgpu/vega/insts/instructions.hh"
+#include "arch/amdgpu/common/insts/instructions.hh"
 #include "debug/GPUSync.hh"
 #include "gpu-compute/shader.hh"
 
@@ -39,8 +39,6 @@ namespace gem5
 namespace AMDGPU
 {
 
-namespace VegaISA
-{
 // --- Inst_SOPP__S_NOP class methods ---
 
 Inst_SOPP__S_NOP::Inst_SOPP__S_NOP(InFmt_SOPP *iFmt) : Inst_SOPP(iFmt, "s_nop")
@@ -874,6 +872,5 @@ Inst_SOPP__S_SET_GPR_IDX_MODE::execute(GPUDynInstPtr gpuDynInst)
 {
     panicUnimplemented();
 } // execute
-} // namespace VegaISA
 } // namespace AMDGPU
 } // namespace gem5
