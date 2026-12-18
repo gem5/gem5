@@ -43,6 +43,7 @@ from importlib import import_module
 import m5
 from m5.defines import buildEnv
 from m5.objects import *
+from m5.proxy import Parent
 from m5.util import (
     addToPath,
     fatal,
@@ -132,14 +133,7 @@ def define_options(parser):
 
 
 def setup_memory_controllers(system, ruby, dir_cntrls, options):
-    if options.numa_high_bit:
-        block_size_bits = (
-            options.numa_high_bit + 1 - int(math.log(options.num_dirs, 2))
-        )
-        ruby.block_size_bytes = 2 ** (block_size_bits)
-    else:
-        ruby.block_size_bytes = options.cacheline_size
-
+    ruby.block_size_bytes = options.cacheline_size
     ruby.memory_size_bits = 48
 
     index = 0
@@ -153,6 +147,16 @@ def setup_memory_controllers(system, ruby, dir_cntrls, options):
         # if the numa_bit is not specified, set the directory bits as the
         # lowest bits above the block offset bits
         intlv_size = options.cacheline_size
+
+    if options.num_dirs > 1 and (
+        intlv_size < options.cacheline_size
+        or intlv_size % options.cacheline_size != 0
+    ):
+        fatal(
+            f"Directory interleaving size ({intlv_size} bytes) must be a "
+            f"positive multiple of the cache line size "
+            f"({options.cacheline_size} bytes)."
+        )
 
     # Sets bits to be used for interleaving.  Creates memory controllers
     # attached to a directory controller.  A separate controller is created
@@ -328,11 +332,12 @@ def create_directories(options, bootmem, ruby_system, system):
         )
 
     dir_cntrl_nodes = []
+    # Resolve the block size after setup_memory_controllers() sets it.
     for i in range(options.num_dirs):
         dir_cntrl = Directory_Controller()
         dir_cntrl.version = i
         dir_cntrl.directory = RubyDirectoryMemory(
-            block_size=ruby_system.block_size_bytes
+            block_size=Parent.ruby_system.block_size_bytes
         )
         dir_cntrl.ruby_system = ruby_system
 
@@ -342,7 +347,7 @@ def create_directories(options, bootmem, ruby_system, system):
     if bootmem is not None:
         rom_dir_cntrl = Directory_Controller()
         rom_dir_cntrl.directory = RubyDirectoryMemory(
-            block_size=ruby_system.block_size_bytes
+            block_size=Parent.ruby_system.block_size_bytes
         )
         rom_dir_cntrl.ruby_system = ruby_system
         rom_dir_cntrl.version = i + 1

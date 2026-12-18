@@ -77,3 +77,24 @@ for isa in ["arm", "x86", "riscv"]:
 
 for isa in ["arm", "x86", "riscv"]:
     run_hello_world_binary_test(isa)
+
+
+gem5_verify_config(
+    name="ruby-mesi-32B-line-128B-interleave",
+    config=joinpath(config.base_dir, "configs/deprecated/example/se.py"),
+    config_args=[
+        "--ruby",
+        "--protocol=MESI_Two_Level",
+        "--cpu-type=RiscvTimingSimpleCPU",
+        "--cacheline_size=32",
+        "--num-dirs=2",
+        "--numa-high-bit=7",
+        "--mem-size=128MiB",
+        "-c",
+        joinpath(
+            config.base_dir, "tests/test-progs/hello/bin/riscv/linux/hello"
+        ),
+    ],
+    verifiers=(verifier.MatchRegex(r"^Hello world!$"),),
+    valid_isas=(constants.all_compiled_tag,),
+)
