@@ -549,6 +549,7 @@ Commit::squashFromTrap(ThreadID tid)
     toIEW->commitInfo[tid].trapPending = false;
 
     trapSquash[tid] = false;
+    squashAfterInst[tid] = nullptr;
 
     commitStatus[tid] = ROBSquashing;
     cpu->activityThisCycle();
@@ -563,6 +564,10 @@ Commit::squashFromTC(ThreadID tid)
 
     thread[tid]->noSquashFromTC = false;
     assert(!thread[tid]->trapPending);
+
+    // This squash replaces any pending squash-after request, since both
+    // squash everything after the last committed instruction.
+    squashAfterInst[tid] = nullptr;
 
     commitStatus[tid] = ROBSquashing;
     cpu->activityThisCycle();
