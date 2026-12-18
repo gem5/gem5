@@ -84,9 +84,10 @@ board = X86Board(
 )
 
 # Set the Full System workload.
-board.set_kernel_disk_workload(
-    kernel=obtain_resource("x86-linux-kernel-5.4.49"),
-    disk_image=obtain_resource("x86-ubuntu-18.04-img"),
+board.set_workload(
+    obtain_resource(
+        "x86-ubuntu-24.04-boot-with-systemd", resource_version="5.0.0"
+    )
 )
 
 sim = Simulator(board=board, full_system=True, max_ticks=10**6)
