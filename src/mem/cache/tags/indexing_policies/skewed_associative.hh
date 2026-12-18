@@ -95,6 +95,12 @@ class SkewedAssociative : public BaseIndexingPolicy
      */
     const int msbShift;
 
+    /** Mask used by the power-of-two skewing functions. */
+    const unsigned setMask;
+
+    /** The amount to shift an address to get its tag. */
+    const int tagShift;
+
     /**
      * The hash function itself. Uses the hash function H, as described in
      * "Skewed-Associative Caches", from Seznec et al. (section 3.3): It
