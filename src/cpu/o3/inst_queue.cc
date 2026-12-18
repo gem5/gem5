@@ -41,6 +41,7 @@
 
 #include "cpu/o3/inst_queue.hh"
 
+#include <iterator>
 #include <vector>
 
 #include "arch/generic/isa.hh"
@@ -537,14 +538,9 @@ InstructionQueue::resetState()
         squashedSeqNum[tid] = 0;
     }
 
-    for (int i = 0; i < Num_OpClasses; ++i) {
-        while (!readyInsts[i].empty())
-            readyInsts[i].pop();
-        queueOnList[i] = false;
-        readyIt[i] = listOrder.end();
-    }
     nonSpecInsts.clear();
     listOrder.clear();
+    readyQueues.clear();
     deferredMemInsts.clear();
     blockedMemInsts.clear();
     retryMemInsts.clear();
@@ -676,17 +672,7 @@ InstructionQueue::allFUPools()
 bool
 InstructionQueue::hasReadyInsts()
 {
-    if (!listOrder.empty()) {
-        return true;
-    }
-
-    for (int i = 0; i < Num_OpClasses; ++i) {
-        if (!readyInsts[i].empty()) {
-            return true;
-        }
-    }
-
-    return false;
+    return !listOrder.empty();
 }
 
 IQUnit *
@@ -849,54 +835,58 @@ InstructionQueue::getInstToExecute()
 }
 
 void
-InstructionQueue::addToOrderList(OpClass op_class)
+InstructionQueue::enqueueReadyInst(const DynInstPtr &inst)
 {
-    assert(!readyInsts[op_class].empty());
+    const OpClass op_class = inst->opClass();
+    assert(op_class < Num_OpClasses);
 
-    ListOrderEntry queue_entry;
+    // A squashed memory instruction may return from a retry with its IQ
+    // entry already released. Keep it under the null key for issue to discard.
+    assert(inst->iq || inst->isSquashed());
+    const auto *fu_pool = inst->iq ? inst->iq->fuPool() : nullptr;
+    auto &queue = readyQueues[fu_pool][op_class];
+    const bool was_empty = queue.insts.empty();
+    queue.insts.push(inst);
 
-    queue_entry.queueType = op_class;
+    DPRINTF(IQ,
+            "Instruction is ready to issue, putting it onto "
+            "the ready list, PC %s opclass:%i [sn:%llu].\n",
+            inst->pcState(), op_class, inst->seqNum);
 
-    queue_entry.oldestInst = readyInsts[op_class].top()->seqNum;
-
-    ListOrderIt list_it = listOrder.begin();
-    ListOrderIt list_end_it = listOrder.end();
-
-    while (list_it != list_end_it) {
-        if ((*list_it).oldestInst > queue_entry.oldestInst) {
-            break;
+    const InstSeqNum oldest = queue.insts.top()->seqNum;
+    if (!was_empty) {
+        if (oldest >= queue.orderIt->oldestInst) {
+            return;
         }
-
-        list_it++;
+        listOrder.erase(queue.orderIt);
     }
 
-    readyIt[op_class] = listOrder.insert(list_it, queue_entry);
-    queueOnList[op_class] = true;
+    auto pos = listOrder.begin();
+    while (pos != listOrder.end() && pos->oldestInst <= oldest) {
+        ++pos;
+    }
+    queue.orderIt = listOrder.insert(pos, {&queue, op_class, oldest});
 }
 
-void
-InstructionQueue::moveToYoungerInst(ListOrderIt list_order_it)
+InstructionQueue::ListOrderIt
+InstructionQueue::popReadyInst(ListOrderIt order_it)
 {
-    // Get iterator of next item on the list
-    // Delete the original iterator
-    // Determine if the next item is either the end of the list or younger
-    // than the new instruction.  If so, then add in a new iterator right here.
-    // If not, then move along.
-    ListOrderEntry queue_entry;
-    OpClass op_class = (*list_order_it).queueType;
-    ListOrderIt next_it = list_order_it;
+    auto &queue = *order_it->queue;
+    queue.insts.pop();
 
-    ++next_it;
-
-    queue_entry.queueType = op_class;
-    queue_entry.oldestInst = readyInsts[op_class].top()->seqNum;
-
-    while (next_it != listOrder.end() &&
-           (*next_it).oldestInst < queue_entry.oldestInst) {
-        ++next_it;
+    if (queue.insts.empty()) {
+        queue.orderIt = listOrder.end();
+    } else {
+        const InstSeqNum oldest = queue.insts.top()->seqNum;
+        auto pos = std::next(order_it);
+        while (pos != listOrder.end() && pos->oldestInst < oldest) {
+            ++pos;
+        }
+        queue.orderIt =
+            listOrder.insert(pos, {&queue, order_it->queueType, oldest});
     }
 
-    readyIt[op_class] = listOrder.insert(next_it, queue_entry);
+    return listOrder.erase(order_it);
 }
 
 void
@@ -949,18 +939,18 @@ InstructionQueue::scheduleReadyInsts()
     // If successful, change the oldestInst to the new top of the list, put
     // the queue in the proper place in the list.
     // Increment the iterator.
-    // This will avoid trying to schedule a certain op class if there are no
-    // FUs that handle it.
+    // Skip a busy (FU pool, op class) pair for the rest of this cycle.
+    // Repeating a NoFreeFU probe can change the next FU selected.
     int total_issued = 0;
     ListOrderIt order_it = listOrder.begin();
     ListOrderIt order_end_it = listOrder.end();
 
     while (total_issued < totalWidth && order_it != order_end_it) {
-        OpClass op_class = (*order_it).queueType;
+        const OpClass op_class = order_it->queueType;
+        const auto &ready = order_it->queue->insts;
+        assert(!ready.empty());
 
-        assert(!readyInsts[op_class].empty());
-
-        DynInstPtr issuing_inst = readyInsts[op_class].top();
+        DynInstPtr issuing_inst = ready.top();
 
         if (issuing_inst->isFloating()) {
             iqIOStats.fpInstQueueReads++;
@@ -973,17 +963,7 @@ InstructionQueue::scheduleReadyInsts()
         assert(issuing_inst->seqNum == (*order_it).oldestInst);
 
         if (issuing_inst->isSquashed()) {
-            readyInsts[op_class].pop();
-
-            if (!readyInsts[op_class].empty()) {
-                moveToYoungerInst(order_it);
-            } else {
-                readyIt[op_class] = listOrder.end();
-                queueOnList[op_class] = false;
-            }
-
-            listOrder.erase(order_it++);
-
+            order_it = popReadyInst(order_it);
             ++iqStats.squashedInstsIssued;
 
             continue;
@@ -1057,14 +1037,7 @@ InstructionQueue::scheduleReadyInsts()
                     tid, issuing_inst->pcState(),
                     issuing_inst->seqNum);
 
-            readyInsts[op_class].pop();
-
-            if (!readyInsts[op_class].empty()) {
-                moveToYoungerInst(order_it);
-            } else {
-                readyIt[op_class] = listOrder.end();
-                queueOnList[op_class] = false;
-            }
+            order_it = popReadyInst(order_it);
 
             issuing_inst->setIssued();
             ++total_issued;
@@ -1084,7 +1057,6 @@ InstructionQueue::scheduleReadyInsts()
                 memDepUnit[tid].issue(issuing_inst);
             }
 
-            listOrder.erase(order_it++);
             iqStats.issuedInstType[tid][op_class]++;
         } else {
             assert(idx == FUPool::NoFreeFU);
@@ -1276,25 +1248,7 @@ InstructionQueue::wakeDependents(const DynInstPtr &completed_inst)
 void
 InstructionQueue::addReadyMemInst(const DynInstPtr &ready_inst)
 {
-    OpClass op_class = ready_inst->opClass();
-
-    assert(op_class < Num_OpClasses);
-
-    readyInsts[op_class].push(ready_inst);
-
-    // Will need to reorder the list if either a queue is not on the list,
-    // or it has an older instruction than last time.
-    if (!queueOnList[op_class]) {
-        addToOrderList(op_class);
-    } else if (readyInsts[op_class].top()->seqNum  <
-               (*readyIt[op_class]).oldestInst) {
-        listOrder.erase(readyIt[op_class]);
-        addToOrderList(op_class);
-    }
-
-    DPRINTF(IQ, "Instruction is ready to issue, putting it onto "
-            "the ready list, PC %s opclass:%i [sn:%llu].\n",
-            ready_inst->pcState(), op_class, ready_inst->seqNum);
+    enqueueReadyInst(ready_inst);
 }
 
 void
@@ -1663,35 +1617,21 @@ InstructionQueue::addIfReady(const DynInstPtr &inst)
             return;
         }
 
-        OpClass op_class = inst->opClass();
-
-        assert(op_class < Num_OpClasses);
-
-        DPRINTF(IQ, "Instruction is ready to issue, putting it onto "
-                "the ready list, PC %s opclass:%i [sn:%llu].\n",
-                inst->pcState(), op_class, inst->seqNum);
-
-        readyInsts[op_class].push(inst);
-
-        // Will need to reorder the list if either a queue is not on the list,
-        // or it has an older instruction than last time.
-        if (!queueOnList[op_class]) {
-            addToOrderList(op_class);
-        } else if (readyInsts[op_class].top()->seqNum  <
-                   (*readyIt[op_class]).oldestInst) {
-            listOrder.erase(readyIt[op_class]);
-            addToOrderList(op_class);
-        }
+        enqueueReadyInst(inst);
     }
 }
 
 void
 InstructionQueue::dumpLists()
 {
-    for (int i = 0; i < Num_OpClasses; ++i) {
-        cprintf("Ready list %i size: %i\n", i, readyInsts[i].size());
-
-        cprintf("\n");
+    for (const auto &[fu_pool, queues] : readyQueues) {
+        for (int i = 0; i < Num_OpClasses; ++i) {
+            if (!queues[i].insts.empty()) {
+                cprintf("%s ready list %i size: %i\n",
+                        fu_pool ? fu_pool->name() : "<squashed>", i,
+                        queues[i].insts.size());
+            }
+        }
     }
 
     cprintf("Non speculative list size: %i\n", nonSpecInsts.size());
