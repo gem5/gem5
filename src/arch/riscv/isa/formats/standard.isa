@@ -423,6 +423,14 @@ def template CSRExecute {{
             if (fp_fault != NoFault) { return fp_fault; }
         }
 
+        if (csr == CSR_VSTART || csr == CSR_VXSAT || csr == CSR_VXRM ||
+                csr == CSR_VCSR || csr == CSR_VL || csr == CSR_VTYPE ||
+                csr == CSR_VLENB) {
+            bool set_dirty = %(write_cond)s && bits(csr, 11, 10) != 0x3;
+            Fault v_fault = updateVPUStatus(xc, machInst, set_dirty, false);
+            if (v_fault != NoFault) { return v_fault; }
+        }
+
         if (%(read_cond)s) {
             switch (csr) {
                 case CSR_CYCLE:   case CSR_CYCLEH:
