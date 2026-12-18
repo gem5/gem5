@@ -526,13 +526,21 @@ Gicv3Distributor::write(Addr addr, uint64_t data, size_t size,
             return;
         }
 
+        bool changed = false;
         for (int i = 0, int_id = first_intid; i < 8 * size && int_id < itLines;
              i++, int_id++) {
-            irqGroup[int_id] = data & (1 << i) ? 1 : 0;
+            uint8_t new_group = data & (1 << i) ? 1 : 0;
+            if (irqGroup[int_id] != new_group) {
+                irqGroup[int_id] = new_group;
+                changed = true;
+            }
             DPRINTF(GIC, "Gicv3Distributor::write(): int_id %d group %d\n",
                     int_id, irqGroup[int_id]);
         }
 
+        if (changed) {
+            update();
+        }
         return;
     } else if (GICD_ISENABLER.contains(addr)) {
         // Interrupt Set-Enable Registers
@@ -542,6 +550,7 @@ Gicv3Distributor::write(Addr addr, uint64_t data, size_t size,
             return;
         }
 
+        bool changed = false;
         for (int i = 0, int_id = first_intid; i < 8 * size && int_id < itLines;
              i++, int_id++) {
 
@@ -556,12 +565,16 @@ Gicv3Distributor::write(Addr addr, uint64_t data, size_t size,
                 if (!irqEnabled[int_id]) {
                     DPRINTF(GIC, "Gicv3Distributor::write(): "
                             "int_id %d enabled\n", int_id);
+                    changed = true;
                 }
 
                 irqEnabled[int_id] = true;
             }
         }
 
+        if (changed) {
+            update();
+        }
         return;
     } else if (GICD_ICENABLER.contains(addr)) {
         // Interrupt Clear-Enable Registers
@@ -571,6 +584,7 @@ Gicv3Distributor::write(Addr addr, uint64_t data, size_t size,
             return;
         }
 
+        bool changed = false;
         for (int i = 0, int_id = first_intid; i < 8 * size && int_id < itLines;
              i++, int_id++) {
 
@@ -585,12 +599,16 @@ Gicv3Distributor::write(Addr addr, uint64_t data, size_t size,
                 if (irqEnabled[int_id]) {
                     DPRINTF(GIC, "Gicv3Distributor::write(): "
                             "int_id %d disabled\n", int_id);
+                    changed = true;
                 }
 
                 irqEnabled[int_id] = false;
             }
         }
 
+        if (changed) {
+            update();
+        }
         return;
     } else if (GICD_ISPENDR.contains(addr)) {
         // Interrupt Set-Pending Registers
@@ -660,6 +678,7 @@ Gicv3Distributor::write(Addr addr, uint64_t data, size_t size,
             return;
         }
 
+        bool changed = false;
         for (int i = 0, int_id = first_intid; i < 8 * size && int_id < itLines;
              i++, int_id++) {
 
@@ -670,11 +689,15 @@ Gicv3Distributor::write(Addr addr, uint64_t data, size_t size,
 
             bool active = data & (1 << i) ? 1 : 0;
 
-            if (active) {
+            if (active && !irqActive[int_id]) {
                 irqActive[int_id] = 1;
+                changed = true;
             }
         }
 
+        if (changed) {
+            update();
+        }
         return;
     } else if (GICD_ICACTIVER.contains(addr)) {
         // Interrupt Clear-Active Registers
@@ -684,6 +707,7 @@ Gicv3Distributor::write(Addr addr, uint64_t data, size_t size,
             return;
         }
 
+        bool changed = false;
         for (int i = 0, int_id = first_intid; i < 8 * size && int_id < itLines;
              i++, int_id++) {
 
@@ -698,12 +722,16 @@ Gicv3Distributor::write(Addr addr, uint64_t data, size_t size,
                 if (irqActive[int_id]) {
                     DPRINTF(GIC, "Gicv3Distributor::write(): "
                             "int_id %d active cleared\n", int_id);
+                    changed = true;
                 }
 
                 irqActive[int_id] = false;
             }
         }
 
+        if (changed) {
+            update();
+        }
         return;
     } else if (GICD_IPRIORITYR.contains(addr)) {
         // Interrupt Priority Registers
@@ -713,6 +741,7 @@ Gicv3Distributor::write(Addr addr, uint64_t data, size_t size,
             return;
         }
 
+        bool changed = false;
         for (int i = 0, int_id = first_intid; i < size && int_id < itLines;
                 i++, int_id++) {
             uint8_t prio = bits(data, (i + 1) * 8 - 1, (i * 8));
@@ -726,11 +755,17 @@ Gicv3Distributor::write(Addr addr, uint64_t data, size_t size,
                 }
             }
 
-            irqPriority[int_id] = prio;
+            if (irqPriority[int_id] != prio) {
+                irqPriority[int_id] = prio;
+                changed = true;
+            }
             DPRINTF(GIC, "Gicv3Distributor::write(): int_id %d priority %d\n",
                     int_id, irqPriority[int_id]);
         }
 
+        if (changed) {
+            update();
+        }
         return;
     } else if (GICD_ITARGETSR.contains(addr)) {
         // Interrupt Processor Targets Registers
@@ -781,12 +816,20 @@ Gicv3Distributor::write(Addr addr, uint64_t data, size_t size,
                     return;
                 }
 
+                bool changed = false;
                 for (int i = 0, int_id = first_intid;
                      i < 8 * size && int_id < itLines; i++, int_id++) {
-                    irqGrpmod[int_id] = bits(data, i);
+                    uint8_t new_grpmod = bits(data, i);
+                    if (irqGrpmod[int_id] != new_grpmod) {
+                        irqGrpmod[int_id] = new_grpmod;
+                        changed = true;
+                    }
                 }
 
-                return ;
+                if (changed) {
+                    update();
+                }
+                return;
             }
         }
 
@@ -825,6 +868,7 @@ Gicv3Distributor::write(Addr addr, uint64_t data, size_t size,
             }
         }
 
+        const uint64_t old_route = irqAffinityRouting[int_id];
         if (size == 4) {
             if (addr & 7) { // high half of 64 bit register
                 irqAffinityRouting[int_id] =
@@ -841,6 +885,9 @@ Gicv3Distributor::write(Addr addr, uint64_t data, size_t size,
         DPRINTF(GIC, "Gicv3Distributor::write(): "
                 "int_id %d GICD_IROUTER %#llx\n",
                 int_id, irqAffinityRouting[int_id]);
+        if (irqAffinityRouting[int_id] != old_route) {
+            update();
+        }
         return;
     }
 
@@ -1087,6 +1134,18 @@ Gicv3Distributor::update()
 {
     if (gic->blockIntUpdate())
         return;
+
+    // Reset cached HPPI on all CPU interfaces before recomputing from
+    // current Distributor and Redistributor state so that rerouting,
+    // disabling, deactivating, reprioritizing, regrouping, or clearing
+    // pending state cannot leave a stale HPPI on any PE.
+    for (int i = 0; i < gic->getSystem()->threads.size(); i++) {
+        Gicv3CPUInterface *cpu_interface =
+            gic->getRedistributor(i)->getCPUInterface();
+        cpu_interface->hppi.intid = Gicv3::INTID_SPURIOUS;
+        cpu_interface->hppi.prio = 0xff;
+        cpu_interface->hppi.group = Gicv3::G0S;
+    }
 
     // Find the highest priority pending SPI
     for (int int_id = Gicv3::SGI_MAX + Gicv3::PPI_MAX; int_id < itLines;
