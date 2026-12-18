@@ -61,7 +61,7 @@ struct PWCEntry : public ReplaceableEntry
     using KeyType = Addr;
 
     // The data stored in PTE
-    PageTableEntry pteEntry;
+    GenericPTE pteEntry;
 
     // The physical address of the page table entry
     Addr paddr;
@@ -158,7 +158,7 @@ class PageWalkCache : public AssociativeCache<PWCEntry>
         return nullptr;
     }
     void
-    insert(const KeyType &key, const PageTableEntry &pte_entry)
+    insert(const KeyType &key, const GenericPTE &pte_entry)
     {
         PWCEntry *vict = findVictim(key);
         vict->pteEntry = pte_entry;

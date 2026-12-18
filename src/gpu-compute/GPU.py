@@ -45,7 +45,15 @@ class PrefetchType(Enum):
 
 
 class GfxVersion(ScopedEnum):
-    vals = ["gfx900", "gfx902", "gfx908", "gfx90a", "gfx942", "gfx950"]
+    vals = [
+        "gfx900",
+        "gfx902",
+        "gfx908",
+        "gfx90a",
+        "gfx942",
+        "gfx950",
+        "gfx1250",
+    ]
 
 
 class PoolManager(SimObject):
