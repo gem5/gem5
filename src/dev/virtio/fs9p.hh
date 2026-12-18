@@ -116,7 +116,27 @@ class VirtIO9PBase : public VirtIODeviceBase
     VirtIO9PBase(const Params &params);
     virtual ~VirtIO9PBase();
 
-    void readConfig(PacketPtr pkt, Addr cfgOffset);
+    void readConfig(PacketPtr pkt, Addr cfgOffset) override;
+
+    /** @{
+     * @name Draining and checkpointing
+     *
+     * A drain stops taking requests from the ring. If the backend can
+     * flush (flushOnDrain()), it also sends the server a Tflush for
+     * every request still there and waits, inside drain(), until each
+     * flush is answered. A request the server finished is answered to
+     * the guest as usual. A request that never ran, or that
+     * the flush interrupted before it had any effect, is held instead:
+     * drainResume() sends it again, after a restore if need be, so the
+     * guest never sees the drain. Without a flushing backend a drain
+     * completes at once, and requests at the server do not survive a
+     * checkpoint.
+     */
+    DrainState drain() override;
+    void drainResume() override;
+    void serialize(CheckpointOut &cp) const override;
+    void unserialize(CheckpointIn &cp) override;
+    /** @} */
 
   protected:
     /**
@@ -157,7 +177,9 @@ class VirtIO9PBase : public VirtIODeviceBase
             : VirtQueue(proxy, bo, size), parent(_parent) {}
         virtual ~FSQueue() {}
 
-        void onNotifyDescriptor(VirtDescriptor *desc);
+        /** Take new requests, unless a drain holds them in the ring */
+        void onNotify() override;
+        void onNotifyDescriptor(VirtDescriptor *desc) override;
 
         std::string name() const { return parent.name() + ".queue"; }
 
@@ -177,13 +199,38 @@ class VirtIO9PBase : public VirtIODeviceBase
      */
     virtual void recvTMsg(const P9MsgHeader &header, const uint8_t *data, size_t size) = 0;
     /**
-     * Send a 9p RPC message reply.
+     * Handle a 9p RPC message reply from the backend.
+     *
+     * A reply to a guest request goes to the guest, unless a drain
+     * flush interrupted the request before it had any effect; then the
+     * request is held for drainResume(). A reply to the device's own
+     * Tflush is consumed here.
      *
      * @param header 9p message header.
      * @param data Pointer to data in message.
      * @param size Size of data (excluding header)
      */
     void sendRMsg(const P9MsgHeader &header, const uint8_t *data, size_t size);
+
+    /**
+     * Whether drain() may flush the requests the server has not yet
+     * answered.
+     *
+     * A backend may only say yes if its server answers a flushed
+     * request before the Rflush that ends it, answers a queued request
+     * it drops with the Rflush alone, and interrupts a blocked request
+     * so that it fails with EINTR and no effect. The device relies on
+     * all three to tell which flushed requests it may send again, and
+     * on the third also to keep the wait in drain() short.
+     */
+    virtual bool flushOnDrain() const { return false; }
+
+    /**
+     * Block until the backend has passed the server's next reply to
+     * sendRMsg(). drain() calls it, when flushOnDrain() is true, until
+     * nothing is left at the server.
+     */
+    virtual void awaitReply() = 0;
 
     /**
      * Dump a 9p RPC message on the debug output
@@ -195,6 +242,25 @@ class VirtIO9PBase : public VirtIODeviceBase
     void dumpMsg(const P9MsgHeader &header, const uint8_t *data, size_t size);
 
   private:
+    /** Read the request in desc and pass it to the backend */
+    void forwardRequest(VirtDescriptor *desc);
+    /** Write a reply into the request's chain and return it to the guest */
+    void deliverReply(VirtDescriptor *desc, const P9MsgHeader &header,
+                      const uint8_t *data, size_t size);
+    /** Return a request the guest flushed, which gets no reply */
+    void releaseAbandoned(P9Tag tag);
+
+    /** Send the server a Tflush for each request a drain may abandon */
+    void flushRequests();
+    /** Send the server a Tflush for the request with tag oldtag */
+    void sendFlush(P9Tag oldtag);
+    /** Whether a drain flush is outstanding for the request tag */
+    bool isDrainFlushed(P9Tag tag) const;
+    /** A tag no request, held request or flush is using */
+    P9Tag freeTag() const;
+    /** Move a pending request, if still pending, to the held set */
+    void holdRequest(P9Tag tag);
+
     /**
      * Map between 9p transaction tags and descriptors where they
      * appeared.
@@ -205,6 +271,16 @@ class VirtIO9PBase : public VirtIODeviceBase
      * and replies, which we use here to find the relevant descriptor.
      */
     std::map<P9Tag, VirtDescriptor *> pendingTransactions;
+
+    /** The device's outstanding drain flushes: flush tag to flushed tag */
+    std::map<P9Tag, P9Tag> drainFlushes;
+
+    /**
+     * Requests taken from the ring that a drain left without effect at
+     * the server: tag to the index of the chain's first descriptor.
+     * drainResume() sends them again.
+     */
+    std::map<P9Tag, VirtDescriptor::Index> heldRequests;
 };
 
 struct VirtIO9PProxyParams;
@@ -229,8 +305,19 @@ class VirtIO9PProxy : public VirtIO9PBase
     void recvTMsg(const P9MsgHeader &header, const uint8_t *data,
                   size_t size) override;
 
-    /** Notification of pending data from server */
-    void serverDataReady();
+    /**
+     * Notification of pending data from the server on fd.
+     *
+     * Reads every reply already queued on fd: SIGIO is not queued, so a
+     * single poll event can stand for several replies, and one left
+     * unread would wait for the server's next message.
+     *
+     * @param fd Descriptor the server's replies arrive on.
+     */
+    void serverDataReady(int fd);
+
+    /** Read the server's next reply, blocking until it arrives */
+    void awaitReply() override;
 
     /**
      * Read data from the server behind the proxy.
@@ -286,6 +373,10 @@ class VirtIO9PProxy : public VirtIO9PBase
      * host and guest.
      */
      bool deviceUsed;
+
+  private:
+    /** Read one reply from the server and hand it to sendRMsg() */
+    void readReply();
 };
 
 struct VirtIO9PDiodParams;
