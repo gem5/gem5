@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021 ARM Limited
+ * Copyright (c) 2021, 2026 Arm Limited
  * All rights reserved
  *
  * The license below extends only to copyright in the software and shall
@@ -85,8 +85,11 @@ class Throttle : public Consumer
     std::string name()
     { return csprintf("Throttle-%i", m_switch_id); }
 
-    void addLinks(const std::vector<MessageBuffer*>& in_vec,
-                  const std::vector<MessageBuffer*>& out_vec);
+    // Buffers for individual vnet, indexed by channel
+    typedef std::vector<MessageBuffer *> VNetBuffers;
+
+    void addLinks(const std::vector<VNetBuffers> &in_vec,
+                  const std::vector<VNetBuffers> &out_vec);
     void wakeup();
 
     // The average utilization (a fraction) since last clearStats()
@@ -116,8 +119,8 @@ class Throttle : public Consumer
     Throttle(const Throttle& obj);
     Throttle& operator=(const Throttle& obj);
 
-    std::vector<MessageBuffer*> m_in;
-    std::vector<MessageBuffer*> m_out;
+    std::vector<VNetBuffers> m_in;
+    std::vector<VNetBuffers> m_out;
     unsigned int m_vnets;
     std::vector<std::vector<int>> m_units_remaining;
 

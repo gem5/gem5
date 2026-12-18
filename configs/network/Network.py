@@ -293,9 +293,9 @@ def init_network(options, network, InterfaceClass):
 
     if options.network == "simple":
         if options.simple_physical_channels:
-            network.physical_vnets_channels = [1] * int(
-                network.number_of_virtual_networks
-            )
+            channels = [1] * int(network.number_of_virtual_networks)
+            network.physical_vnets_int_channels = channels
+            network.physical_vnets_ext_channels = channels
         network.setup_buffers()
         network.trace_routes = options.simple_trace_routes
 
