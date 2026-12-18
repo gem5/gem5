@@ -634,11 +634,10 @@ VxsatMicroInst::generateDisassembly(Addr pc,
 }
 
 VlFFTrimVlMicroOp::VlFFTrimVlMicroOp(ExtMachInst _machInst, uint32_t _microVl,
-    uint32_t _microIdx, uint32_t _elen, uint32_t _vlen,
-    std::vector<StaticInstPtr>& _microops)
-    : VectorMicroInst("vlff_trimvl_v_micro", _machInst, SimdConfigOp,
-                      _microVl, _microIdx, _elen, _vlen),
-      microops(_microops)
+                                     uint32_t _microIdx, uint32_t _elen,
+                                     uint32_t _vlen)
+    : VectorMicroInst("vlff_trimvl_v_micro", _machInst, SimdConfigOp, _microVl,
+                      _microIdx, _elen, _vlen)
 {
     setRegIdxArrays(
         reinterpret_cast<RegIdArrayPtr>(
@@ -646,9 +645,10 @@ VlFFTrimVlMicroOp::VlFFTrimVlMicroOp(ExtMachInst _machInst, uint32_t _microVl,
         nullptr
     );
 
-    // Create data dependency with load micros
-    for (uint8_t i=0; i<microIdx; i++) {
-        setSrcRegIdx(_numSrcRegs++, vecRegClass[_machInst.vd + i]);
+    // Depend on all load micro-ops via the pinned fault-only-first status
+    // vector register.
+    if (microIdx > 0) {
+        setSrcRegIdx(_numSrcRegs++, vecRegClass[VecFoFInternalReg]);
     }
 
     this->flags[IsControl] = true;
@@ -658,25 +658,14 @@ VlFFTrimVlMicroOp::VlFFTrimVlMicroOp(ExtMachInst _machInst, uint32_t _microVl,
 }
 
 uint32_t
-VlFFTrimVlMicroOp::calcVl() const
+VlFFTrimVlMicroOp::calcVl(const vreg_t &fof_reg) const
 {
     uint32_t vl = 0;
+    auto fof_slots = fof_reg.as<uint64_t>();
     for (uint32_t i = 0; i < microIdx; i++) {
-        if (microops[i]->opClass() ==
-            SimdUnitStrideSegmentedFaultOnlyFirstLoadOp) {
-            const auto &micro =
-                static_cast<const VlSegMicroInst &>(*microops[i]);
-            vl += micro.faultIdx;
-            if (micro.trimVl) {
-                break;
-            }
-        } else {
-            const auto &micro =
-                static_cast<const VleMicroInst &>(*microops[i]);
-            vl += micro.faultIdx;
-            if (micro.trimVl) {
-                break;
-            }
+        vl += unpackVlFFFaultIdx(fof_slots[i]);
+        if (unpackVlFFTrimVl(fof_slots[i])) {
+            break;
         }
     }
     // Count only complete segments in the contiguous raw-slot prefix.
@@ -695,7 +684,12 @@ VlFFTrimVlMicroOp::execute(ExecContext *xc, trace::InstRecord *traceData) const
     PCState pc;
     set(pc, xc->pcState());
 
-    uint32_t new_vl = calcVl();
+    uint32_t new_vl = 0;
+    if (microIdx > 0) {
+        vreg_t fof_reg;
+        xc->getRegOperand(this, 0, &fof_reg);
+        new_vl = calcVl(fof_reg);
+    }
 
     tc->setMiscReg(MISCREG_VSTART, 0);
 
@@ -716,7 +710,12 @@ VlFFTrimVlMicroOp::branchTarget(ThreadContext *tc) const
 {
     PCStateBase *pc_ptr = tc->pcState().clone();
 
-    uint32_t new_vl = calcVl();
+    uint32_t new_vl = 0;
+    if (microIdx > 0) {
+        vreg_t fof_reg;
+        tc->getReg(vecRegClass[VecFoFInternalReg], &fof_reg);
+        new_vl = calcVl(fof_reg);
+    }
 
     pc_ptr->as<PCState>().vl(new_vl);
     return std::unique_ptr<PCStateBase>{pc_ptr};
@@ -740,41 +739,52 @@ namespace
  *
  * Per the RVV spec such an access only traps when element 0 faults.  If a
  * later element faults the trap is suppressed and vl is trimmed down to the
- * leading elements that loaded cleanly.  The trailing VlFFTrimVlMicroOp later
- * reads back trimVl/faultIdx from every load microop to compute the new vl.
+ * leading elements that loaded cleanly.  Each load micro-op records its
+ * per-execution {faultIdx, trimVl} in its slot of the pinned internal
+ * VecFoFInternalReg destination register, and the trailing VlFFTrimVlMicroOp
+ * reads that register to compute the new vl.
  *
  * This runs from StaticInst::handleMemFault() so that it is applied both when
- * the fault is returned synchronously (atomic CPU) and when it is delivered
- * asynchronously after translation (timing CPU).
+ * the fault is returned synchronously (atomic/O3/minor CPU) and when it is
+ * delivered asynchronously after translation (timing CPU).
  *
- * @param fault     Fault raised by the memory access.
- * @param vaddr     Virtual address the access was initiated at, i.e. the EA
- *                  of element 0 of this microop.
- * @param elem_offset Offset of this microop in raw EEW slots relative to
- *                    the start of the entire access.
- * @param micro_vl  Number of elements this microop covers.
- * @param eew_bytes Size of a single element in bytes.
- * @param num_fields Number of fields per segment; 1 for unit-stride loads.
- * @param trim_vl   Set when the fault is suppressed.
- * @param fault_idx Receives the index of the first faulting element within
- *                  this microop (== number of cleanly loaded elements).
+ * @param fault        Fault raised by the memory access.
+ * @param vaddr        Virtual address the access was initiated at, i.e. the
+ *                     EA of element 0 of this microop.
+ * @param elem_offset  Offset of this microop in raw EEW slots relative to
+ *                     the start of the entire access.
+ * @param micro_vl     Number of elements this microop covers.
+ * @param eew_bytes    Size of a single element in bytes.
+ * @param num_fields   Number of fields per segment; 1 for unit-stride loads.
+ * @param fof_slot_idx Slot index for this microop in VecFoFInternalReg.
+ * @param inst         The load microop writing VecFoFInternalReg as dest 1.
+ * @param xc           Execution context for this dynamic instruction.
  * @return NoFault if the fault was suppressed, otherwise the original fault.
  */
 Fault
 faultOnlyFirstTrim(const Fault &fault, Addr vaddr, uint32_t elem_offset,
                    uint32_t micro_vl, uint64_t eew_bytes, uint32_t num_fields,
-                   bool &trim_vl, uint32_t &fault_idx)
+                   uint32_t fof_slot_idx, const StaticInst *inst,
+                   ExecContext *xc)
 {
+    if (fault == NoFault) {
+        return NoFault;
+    }
+
+    assert(xc != nullptr);
     Addr fault_addr;
-    if (fault != NoFault && getFaultVAddr(fault, fault_addr)) {
+    if (getFaultVAddr(fault, fault_addr)) {
         assert(fault_addr >= vaddr);
         // Clamp to this access's slot count so an out-of-range fault
         // address cannot inflate vl.
-        fault_idx =
+        const uint32_t fault_idx =
             std::min<uint64_t>((fault_addr - vaddr) / eew_bytes, micro_vl);
         // All fields of a segment belong to the same architectural element.
         if ((elem_offset + fault_idx) / num_fields != 0) {
-            trim_vl = true;
+            auto &fof_reg =
+                *static_cast<vreg_t *>(xc->getWritableRegOperand(inst, 1));
+            fof_reg.as<uint64_t>()[fof_slot_idx] =
+                packVlFFSlot(fault_idx, true);
             return NoFault;
         }
     }
@@ -784,7 +794,8 @@ faultOnlyFirstTrim(const Fault &fault, Addr vaddr, uint32_t elem_offset,
 } // anonymous namespace
 
 Fault
-VleMicroInst::handleMemFault(const Fault &fault, Addr vaddr) const
+VleMicroInst::handleMemFault(const Fault &fault, Addr vaddr,
+                             ExecContext *xc) const
 {
     // Only fault-only-first loads may suppress a fault; every other
     // unit-stride load must take the fault normally.
@@ -794,19 +805,64 @@ VleMicroInst::handleMemFault(const Fault &fault, Addr vaddr) const
 
     return faultOnlyFirstTrim(
         fault, vaddr, microIdx * (vlen / width_EEW(machInst.width)), microVl,
-        width_EEW(machInst.width) / 8, 1, trimVl, faultIdx);
+        width_EEW(machInst.width) / 8, 1, microIdx, this, xc);
+}
+
+void
+VleMicroInst::initFoFSlot(ExecContext *xc) const
+{
+    if (opClass() != SimdUnitStrideFaultOnlyFirstLoadOp) {
+        return;
+    }
+    assert(xc != nullptr);
+    auto &fof_reg = *static_cast<vreg_t *>(xc->getWritableRegOperand(this, 1));
+    fof_reg.as<uint64_t>()[microIdx] = packVlFFSlot(microVl, false);
+}
+
+uint32_t
+VleMicroInst::readFoFFaultIdx(ExecContext *xc) const
+{
+    if (opClass() != SimdUnitStrideFaultOnlyFirstLoadOp) {
+        return microVl;
+    }
+    const auto &fof_reg =
+        *static_cast<const vreg_t *>(xc->getWritableRegOperand(this, 1));
+    return unpackVlFFFaultIdx(fof_reg.as<uint64_t>()[microIdx]);
 }
 
 Fault
-VlSegMicroInst::handleMemFault(const Fault &fault, Addr vaddr) const
+VlSegMicroInst::handleMemFault(const Fault &fault, Addr vaddr,
+                               ExecContext *xc) const
 {
     if (opClass() != SimdUnitStrideSegmentedFaultOnlyFirstLoadOp) {
         return fault;
     }
 
     return faultOnlyFirstTrim(fault, vaddr, elemOffset, microVl,
-                              width_EEW(machInst.width) / 8, numFields, trimVl,
-                              faultIdx);
+                              width_EEW(machInst.width) / 8, numFields,
+                              fofSlotIdx, this, xc);
+}
+
+void
+VlSegMicroInst::initFoFSlot(ExecContext *xc) const
+{
+    if (opClass() != SimdUnitStrideSegmentedFaultOnlyFirstLoadOp) {
+        return;
+    }
+    assert(xc != nullptr);
+    auto &fof_reg = *static_cast<vreg_t *>(xc->getWritableRegOperand(this, 1));
+    fof_reg.as<uint64_t>()[fofSlotIdx] = packVlFFSlot(microVl, false);
+}
+
+uint32_t
+VlSegMicroInst::readFoFFaultIdx(ExecContext *xc) const
+{
+    if (opClass() != SimdUnitStrideSegmentedFaultOnlyFirstLoadOp) {
+        return microVl;
+    }
+    const auto &fof_reg =
+        *static_cast<const vreg_t *>(xc->getWritableRegOperand(this, 1));
+    return unpackVlFFFaultIdx(fof_reg.as<uint64_t>()[fofSlotIdx]);
 }
 
 std::string VlSegMacroInst::generateDisassembly(Addr pc,
