@@ -1,6 +1,7 @@
 // -*- mode:c++ -*-
 
 // Copyright (c) 2011-2014, 2017, 2019-2020 ARM Limited
+// Copyright 2026 Google LLC
 // All rights reserved
 //
 // The license below extends only to copyright in the software and shall
@@ -46,7 +47,8 @@ let {{
         micro = False
 
         def __init__(self, mnem, Name, size=4, sign=False, user=False,
-                     literal=False, flavor="normal", top=False):
+                     literal=False, flavor="normal", top=False,
+                     widen=False, ext=None):
             super().__init__()
 
             self.name = mnem
@@ -57,6 +59,8 @@ let {{
             self.literal = literal
             self.flavor = flavor
             self.top = top
+            self.widen = widen
+            self.ext = ext
 
             self.memFlags = []
             self.instFlags = []
@@ -86,15 +90,15 @@ let {{
                 # Only the first microop should perform alignment checking.
                 self.memFlags.append("%d" % int(math.log(self.size, 2)))
 
-            if self.flavor not in ("acquire", "acex", "exclusive",
-                                   "acexp", "exp"):
+            if self.flavor not in ("acquire", "acquire_pc", "acex",
+                                   "exclusive", "acexp", "exp"):
                 self.memFlags.append("ArmISA::MMU::AllowUnaligned")
 
             if self.flavor in ("acquire", "acex", "acexp"):
                 self.instFlags.extend(["IsWriteBarrier", "IsReadBarrier"])
                 self.memFlags.append("Request::ACQUIRE")
 
-            if self.flavor in ("acquire_pc"):
+            if self.flavor in ("acquire_pc",):
                 self.instFlags.extend(["IsWriteBarrier", "IsReadBarrier"])
                 self.memFlags.append("Request::ACQUIRE_PC")
 
@@ -111,6 +115,13 @@ let {{
         def buildEACode(self):
             # Address computation code
             eaCode = ""
+            if self.ext:
+                eaCode += (
+                    "if (!HaveExt(xc->tcBase(), %s)) {\n"
+                    "    return std::make_shared<UndefinedInstruction>("
+                    "machInst, true);\n"
+                    "}\n" % self.ext
+                )
             if self.flavor == "fp":
                 eaCode += vfp64EnabledCheckCode
 
@@ -153,7 +164,9 @@ let {{
                 assert not wbDecl
 
             fa_code = None
-            if not self.micro and self.flavor in ("normal", "widen", "acquire"):
+            if not self.micro and self.flavor in (
+                "normal", "acquire", "acquire_pc"
+            ):
                 fa_code = '''
                     fault->annotate(ArmISA::ArmFault::SAS, %s);
                     fault->annotate(ArmISA::ArmFault::SSE, %s);
@@ -165,8 +178,10 @@ let {{
                        "2" if self.size == 4 else "3",
                        "true" if self.sign else "false",
                        "true" if (self.size == 8 or
-                                  self.flavor == "widen") else "false",
-                       "true" if self.flavor == "acquire" else "false")
+                                  self.widen) else "false",
+                       "true" if self.flavor in (
+                           "acquire", "acquire_pc"
+                       ) else "false")
 
             (newHeader, newDecoder, newExec) = \
                 self.fillTemplates(self.name, self.Name, self.codeBlobs,
@@ -237,7 +252,7 @@ let {{
                     AA64FpDestP2_uw = (uint32_t)data[1];
                     AA64FpDestP3_uw = (data[1] >> 32);
                     '''
-            elif self.flavor == "widen" or self.size == 8:
+            elif self.widen or self.size == 8:
                 accCode = "XDest = cSwap(Mem%s, isBigEndian64(xc->tcBase()));"
             else:
                 accCode = "WDest = cSwap(Mem%s, isBigEndian64(xc->tcBase()));"
@@ -400,11 +415,16 @@ let {{
         writeback = False
         post = False
 
-    def buildLoads64(mnem, NameBase, size, sign, flavor="normal"):
-        LoadImm64(mnem, NameBase + "_IMM", size, sign, flavor=flavor).emit()
-        LoadPre64(mnem, NameBase + "_PRE", size, sign, flavor=flavor).emit()
-        LoadPost64(mnem, NameBase + "_POST", size, sign, flavor=flavor).emit()
-        LoadReg64(mnem, NameBase + "_REG", size, sign, flavor=flavor).emit()
+    def buildLoads64(mnem, NameBase, size, sign, flavor="normal",
+                     widen=False):
+        LoadImm64(mnem, NameBase + "_IMM", size, sign, flavor=flavor,
+                  widen=widen).emit()
+        LoadPre64(mnem, NameBase + "_PRE", size, sign, flavor=flavor,
+                  widen=widen).emit()
+        LoadPost64(mnem, NameBase + "_POST", size, sign, flavor=flavor,
+                   widen=widen).emit()
+        LoadReg64(mnem, NameBase + "_REG", size, sign, flavor=flavor,
+                  widen=widen).emit()
 
     LoadPre64("ldraa", "LDRAA_PRE", size=8, sign=False, flavor="authDA").emit()
     LoadImm64("ldraa", "LDRAA_REG", size=8, sign=False, flavor="authDA").emit()
@@ -413,11 +433,11 @@ let {{
 
     buildLoads64("ldrb", "LDRB64", size=1, sign=False)
     buildLoads64("ldrsb", "LDRSBW64", size=1, sign=True)
-    buildLoads64("ldrsb", "LDRSBX64", size=1, sign=True, flavor="widen")
+    buildLoads64("ldrsb", "LDRSBX64", size=1, sign=True, widen=True)
     buildLoads64("ldrh", "LDRH64", size=2, sign=False)
     buildLoads64("ldrsh", "LDRSHW64", size=2, sign=True)
-    buildLoads64("ldrsh", "LDRSHX64", size=2, sign=True, flavor="widen")
-    buildLoads64("ldrsw", "LDRSW64", size=4, sign=True, flavor="widen")
+    buildLoads64("ldrsh", "LDRSHX64", size=2, sign=True, widen=True)
+    buildLoads64("ldrsw", "LDRSW64", size=4, sign=True, widen=True)
     buildLoads64("ldr", "LDRW64", size=4, sign=False)
     buildLoads64("ldr", "LDRX64", size=8, sign=False)
     buildLoads64("ldr", "LDRBFP64", size=1, sign=False, flavor="fp")
@@ -434,13 +454,13 @@ let {{
     LoadImm64("ldurb", "LDURB64_IMM", size=1, sign=False).emit()
     LoadImm64("ldursb", "LDURSBW64_IMM", size=1, sign=True).emit()
     LoadImm64("ldursb", "LDURSBX64_IMM", size=1,
-              sign=True, flavor="widen").emit()
+              sign=True, widen=True).emit()
     LoadImm64("ldurh", "LDURH64_IMM", size=2, sign=False).emit()
     LoadImm64("ldursh", "LDURSHW64_IMM", size=2, sign=True).emit()
     LoadImm64("ldursh", "LDURSHX64_IMM", size=2,
-              sign=True, flavor="widen").emit()
+              sign=True, widen=True).emit()
     LoadImm64("ldursw", "LDURSW64_IMM", size=4,
-              sign=True, flavor="widen").emit()
+              sign=True, widen=True).emit()
     LoadImm64("ldur", "LDURW64_IMM", size=4, sign=False).emit()
     LoadImm64("ldur", "LDURX64_IMM", size=8, sign=False).emit()
     LoadImm64("ldur", "LDURBFP64_IMM", size=1, flavor="fp").emit()
@@ -453,22 +473,22 @@ let {{
     LoadImm64("ldtrsb", "LDTRSBW64_IMM", size=1,
               sign=True, user=True).emit()
     LoadImm64("ldtrsb", "LDTRSBX64_IMM", size=1,
-              sign=True, user=True, flavor="widen").emit()
+              sign=True, user=True, widen=True).emit()
     LoadImm64("ldtrh", "LDTRH64_IMM", size=2,
               sign=False, user=True).emit()
     LoadImm64("ldtrsh", "LDTRSHW64_IMM", size=2,
               sign=True, user=True).emit()
     LoadImm64("ldtrsh", "LDTRSHX64_IMM", size=2,
-              sign=True, user=True, flavor="widen").emit()
+              sign=True, user=True, widen=True).emit()
     LoadImm64("ldtrsw", "LDTRSW64_IMM", size=4,
-              sign=True, user=True, flavor="widen").emit()
+              sign=True, user=True, widen=True).emit()
     LoadImm64("ldtr", "LDTRW64_IMM", size=4,
               sign=False, user=True).emit()
     LoadImm64("ldtr", "LDTRX64_IMM", size=8,
               sign=False, user=True).emit()
 
     LoadLit64("ldrsw", "LDRSWL64_LIT", size=4, sign=True, \
-              literal=True, flavor="widen").emit()
+              literal=True, widen=True).emit()
     LoadLit64("ldr", "LDRWL64_LIT", size=4, sign=False, literal=True).emit()
     LoadLit64("ldr", "LDRXL64_LIT", size=8, sign=False, literal=True).emit()
     LoadLit64("ldr", "LDRSFP64_LIT", size=4, literal=True, flavor="fp").emit()
@@ -480,23 +500,32 @@ let {{
     LoadRaw64("ldarb", "LDARB64", size=1, flavor="acquire").emit()
 
     LoadImm64("ldapurb", "LDAPURB64_IMM", size=1,
-              sign=False, flavor="acquire_pc").emit()
+              sign=False, flavor="acquire_pc",
+              ext="ArmExtension::FEAT_LRCPC2").emit()
     LoadImm64("ldapursb", "LDAPURSBW64_IMM", size=1,
-              sign=True, flavor="acquire_pc").emit()
+              sign=True, flavor="acquire_pc",
+              ext="ArmExtension::FEAT_LRCPC2").emit()
     LoadImm64("ldapursb", "LDAPURSBX64_IMM", size=1,
-              sign=True, flavor="acquire_pc").emit()
+              sign=True, flavor="acquire_pc", widen=True,
+              ext="ArmExtension::FEAT_LRCPC2").emit()
     LoadImm64("ldapurh", "LDAPURH64_IMM", size=2,
-              sign=False, flavor="acquire_pc").emit()
+              sign=False, flavor="acquire_pc",
+              ext="ArmExtension::FEAT_LRCPC2").emit()
     LoadImm64("ldapursh", "LDAPURSHW64_IMM", size=2,
-              sign=True, flavor="acquire_pc").emit()
+              sign=True, flavor="acquire_pc",
+              ext="ArmExtension::FEAT_LRCPC2").emit()
     LoadImm64("ldapursh", "LDAPURSHX64_IMM", size=2,
-              sign=True, flavor="acquire_pc").emit()
+              sign=True, flavor="acquire_pc", widen=True,
+              ext="ArmExtension::FEAT_LRCPC2").emit()
     LoadImm64("ldapursw", "LDAPURSW64_IMM", size=4,
-              sign=True, flavor="acquire_pc").emit()
+              sign=True, flavor="acquire_pc", widen=True,
+              ext="ArmExtension::FEAT_LRCPC2").emit()
     LoadImm64("ldapur", "LDAPURW64_IMM", size=4,
-              sign=False, flavor="acquire_pc").emit()
+              sign=False, flavor="acquire_pc",
+              ext="ArmExtension::FEAT_LRCPC2").emit()
     LoadImm64("ldapur", "LDAPURX64_IMM", size=8,
-              sign=False, flavor="acquire_pc").emit()
+              sign=False, flavor="acquire_pc",
+              ext="ArmExtension::FEAT_LRCPC2").emit()
 
     LoadEx64("ldaxr", "LDAXRX64", size=8, flavor="acex").emit()
     LoadEx64("ldaxr", "LDAXRW64", size=4, flavor="acex").emit()
