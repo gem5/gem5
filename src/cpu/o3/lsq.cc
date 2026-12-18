@@ -839,6 +839,12 @@ bool
 LSQ::hasStoresToWB(ThreadID tid)
 { return thread.at(tid)->hasStoresToWB(); }
 
+bool
+LSQ::isStoreCanWB(ThreadID tid, InstSeqNum seq_num)
+{
+    return thread.at(tid)->isStoreCanWB(seq_num);
+}
+
 int
 LSQ::numStoresToWB(ThreadID tid)
 { return thread.at(tid)->numStoresToWB(); }
