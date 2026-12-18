@@ -555,20 +555,6 @@ AtomicSimpleCPU::amoMem(Addr addr, uint8_t* data, unsigned size,
     if (traceData)
         traceData->setMem(addr, size, flags);
 
-    //The address of the second part of this access if it needs to be split
-    //across a cache line boundary.
-    Addr secondAddr = roundDown(addr + size - 1, cacheLineSize());
-
-    // AMO requests that access across a cache line boundary are not
-    // allowed since the cache does not guarantee AMO ops to be executed
-    // atomically in two cache lines
-    // For ISAs such as x86 that requires AMO operations to work on
-    // accesses that cross cache-line boundaries, the cache needs to be
-    // modified to support locking both cache lines to guarantee the
-    // atomicity.
-    panic_if(secondAddr > addr,
-        "AMO request should not access across a cache line boundary.");
-
     dcache_latency = 0;
 
     req->taskId(taskId());
@@ -581,6 +567,18 @@ AtomicSimpleCPU::amoMem(Addr addr, uint8_t* data, unsigned size,
 
     // Now do the access.
     if (fault == NoFault && !req->getFlags().isSet(Request::NO_ACCESS)) {
+        // AMO requests that access across a cache line boundary are not
+        // allowed since the cache does not guarantee AMO ops to be executed
+        // atomically in two cache lines.
+        // For ISAs such as x86 that require AMO operations to work on
+        // accesses that cross cache-line boundaries, the cache needs to be
+        // modified to support locking both cache lines to guarantee the
+        // atomicity.
+        panic_if(
+            transferNeedsBurst(req->getPaddr(), req->getSize(),
+                               cacheLineSize()),
+            "AMO request should not access across a cache line boundary.");
+
         // We treat AMO accesses as Write accesses with SwapReq command
         // data will hold the return data of the AMO access
         Packet pkt(req, Packet::makeWriteCmd(req));

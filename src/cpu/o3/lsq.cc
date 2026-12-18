@@ -1,6 +1,7 @@
 /*
  * Copyright (c) 2011-2012, 2014, 2017-2019, 2021 ARM Limited
  * Copyright (c) 2013 Advanced Micro Devices, Inc.
+ * Copyright 2026 Google LLC
  * All rights reserved
  *
  * The license below extends only to copyright in the software and shall
@@ -879,20 +880,12 @@ LSQ::buildRequest(const DynInstPtr &inst, bool isLoad, uint8_t *data,
     // This comming request can be either load, store or atomic.
     // Atomic request has a corresponding pointer to its atomic memory
     // operation
-    [[maybe_unused]] bool isAtomic = !isLoad && amo_op;
+    bool isAtomic = !isLoad && amo_op;
 
     ThreadID tid = cpu->contextToThread(inst->contextId());
     const unsigned split_grain = splitGrain(inst);
     bool needs_burst = transferNeedsBurst(addr, size, split_grain);
     LSQRequest* request = nullptr;
-
-    // Atomic requests that access data across cache line boundary are
-    // currently not allowed since the cache does not guarantee corresponding
-    // atomic memory operations to be executed atomically across a cache line.
-    // For ISAs such as x86 that supports cross-cache-line atomic instructions,
-    // the cache needs to be modified to perform atomic update to both cache
-    // lines. For now, such cross-line update is not supported.
-    assert(!isAtomic || (isAtomic && !needs_burst));
 
     const bool htm_cmd = isLoad && (flags & Request::HTM_CMD);
     const bool tlbi_cmd = isLoad && (flags & Request::TLBI_CMD);
@@ -906,7 +899,7 @@ LSQ::buildRequest(const DynInstPtr &inst, bool isLoad, uint8_t *data,
             assert(size == 8);
             request =
                 new UnsquashableDirectRequest(thread[tid].get(), inst, flags);
-        } else if (needs_burst) {
+        } else if (needs_burst && !isAtomic) {
             request = new SplitDataRequest(thread[tid].get(), inst, isLoad,
                                            addr, size, flags, data, res);
         } else {
@@ -1004,8 +997,10 @@ LSQ::pushRequest(const DynInstPtr &inst, LSQRequest *request, bool isLoad,
                 inst->effSize =
                     nc_request->spanEnd() - nc_request->spanStart();
             } else {
-                inst->effAddr = request->getVaddr();
-                inst->effSize = size;
+                inst->effAddr = cpu->mmu->getValidAddr(
+                    request->mainReq()->getVaddr(), inst->thread->getTC(),
+                    isLoad ? BaseMMU::Read : BaseMMU::Write);
+                inst->effSize = request->mainReq()->getSize();
             }
             inst->effAddrValid(true);
 
