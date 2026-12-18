@@ -320,6 +320,53 @@ MMU::finalizePhysical(const RequestPtr &req,
     return NoFault;
 }
 
+bool
+MMU::checkAlignmentFault(const RequestPtr &req, Addr vaddr,
+                         const CachedState &state) const
+{
+    const Request::Flags &flags = req->getFlags();
+    const unsigned align_bits = flags & AlignmentMask;
+    if ((vaddr & mask(align_bits)) == 0) {
+        return false;
+    }
+
+    if (state.sctlr.a) {
+        return true;
+    }
+
+    if (flags & AllowUnaligned) {
+        return false;
+    }
+
+    // Armv8.4-A FEAT_LSE2: when SCTLR_ELx.A == 0, unaligned AArch64 atomics
+    // and exclusives within a single 16-byte aligned granule do not generate
+    // an Alignment fault. Acquire/release accesses also avoid faulting when
+    // SCTLR_ELx.nAA == 1 or within a 16-byte granule. Gate on the PE's active
+    // execution width (not state.aarch64, which reflects the translation
+    // regime or EL2 width under directToStage2), and do not relax Stage 1
+    // MMU-off StronglyOrdered accesses under directToStage2 when HCR.DC == 0.
+    // Device/StronglyOrdered memory still enforces natural alignment later in
+    // translateMmuOff / translateMmuOn / checkPermissions*.
+    const bool aarch64_pe = opModeIs64(
+        static_cast<OperatingMode>(static_cast<uint8_t>(state.cpsr.mode)));
+    const bool s1_mmu_off_device =
+        state.isStage2 && !state.sctlr.m && !state.hcr.dc;
+    if (aarch64_pe && !s1_mmu_off_device &&
+        _release->has(ArmExtension::FEAT_LSE2)) {
+        const Addr access_size = Addr(1) << align_bits;
+        const bool crosses_16b = ((vaddr & 0xF) + access_size) > 16;
+
+        if (req->isAtomic() || req->isLLSC()) {
+            return crosses_16b;
+        }
+
+        if (req->isAcquire() || req->isAcquirePC() || req->isRelease()) {
+            return !state.sctlr.naa && crosses_16b;
+        }
+    }
+
+    return true;
+}
 
 Fault
 MMU::translateSe(const RequestPtr &req, ThreadContext *tc, Mode mode,
@@ -335,22 +382,15 @@ MMU::translateSe(const RequestPtr &req, ThreadContext *tc, Mode mode,
     } else {
         vaddr = vaddr_tainted;
     }
-    Request::Flags flags = req->getFlags();
 
     bool is_fetch = (mode == Execute);
     bool is_write = (mode == Write);
 
-    if (!is_fetch) {
-        if (state.sctlr.a || !(flags & AllowUnaligned)) {
-            if (vaddr & mask(flags & AlignmentMask)) {
-                // LPAE is always disabled in SE mode
-                return std::make_shared<DataAbort>(
-                    vaddr_tainted,
-                    DomainType::NoAccess, is_write,
-                    ArmFault::AlignmentFault, state.isStage2,
-                    TranMethod::VmsaTran);
-            }
-        }
+    if (!is_fetch && checkAlignmentFault(req, vaddr, state)) {
+        // LPAE is always disabled in SE mode
+        return std::make_shared<DataAbort>(
+            vaddr_tainted, DomainType::NoAccess, is_write,
+            ArmFault::AlignmentFault, state.isStage2, TranMethod::VmsaTran);
     }
 
     Process *p = tc->getProcessPtr();
@@ -1069,6 +1109,17 @@ MMU::translateMmuOff(ThreadContext *tc, const RequestPtr &req, Mode mode,
         temp_te.outerShareable = false;
     }
     temp_te.setAttributes(long_desc_format);
+    if (!is_fetch && !state.isStage2 &&
+        temp_te.mtype != TlbEntry::MemoryType::Normal &&
+        (vaddr & mask(req->getFlags() & AlignmentMask))) {
+        stats.alignFaults++;
+        const bool is_atomic = req->isAtomic() || req->isSwap();
+        return std::make_shared<DataAbort>(
+            req->getVaddr(), DomainType::NoAccess,
+            is_atomic ? false : mode == Write, ArmFault::AlignmentFault,
+            state.isStage2,
+            long_desc_format ? TranMethod::LpaeTran : TranMethod::VmsaTran);
+    }
     DPRINTF(MMU, "(No MMU) setting memory attributes: shareable: "
             "%d, innerAttrs: %d, outerAttrs: %d, stage2: %d\n",
             temp_te.shareable, temp_te.innerAttrs, temp_te.outerAttrs,
@@ -1189,17 +1240,12 @@ MMU::translateFs(const RequestPtr &req, ThreadContext *tc, Mode mode,
             req->setFlags(Request::STRICT_ORDER);
         }
     }
-    if (!is_fetch) {
-        if (state.sctlr.a || !(flags & AllowUnaligned)) {
-            if (vaddr & mask(flags & AlignmentMask)) {
-                stats.alignFaults++;
-                return std::make_shared<DataAbort>(
-                    vaddr_tainted,
-                    DomainType::NoAccess, is_write,
-                    ArmFault::AlignmentFault, state.isStage2,
-                    tran_method);
-            }
-        }
+    if (!is_fetch && checkAlignmentFault(req, vaddr, state)) {
+        stats.alignFaults++;
+        const bool is_atomic = req->isAtomic() || req->isSwap();
+        return std::make_shared<DataAbort>(
+            vaddr_tainted, DomainType::NoAccess, is_atomic ? false : is_write,
+            ArmFault::AlignmentFault, state.isStage2, tran_method);
     }
 
     bool vm = state.hcr.vm;
