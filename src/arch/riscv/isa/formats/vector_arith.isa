@@ -1489,7 +1489,8 @@ def format VectorReduceFormat(code, category, *flags) {{
     vrm_required = "VRM_REQUIRED;\n" if is_float else ""
 
     if is_float:
-        code = fflags_wrapper(code)
+        # Reductions round with frm like other vector FP instructions.
+        code = "VRM_REQUIRED;\n" + fflags_wrapper(code)
         type_def = '''
             using et = ElemType;
             using vu = decltype(et::v);
