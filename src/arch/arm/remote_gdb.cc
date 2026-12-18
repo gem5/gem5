@@ -143,6 +143,7 @@
 #include "arch/arm/gdb-xml/gdb_xml_arm_target.hh"
 #include "arch/arm/gdb-xml/gdb_xml_arm_vfpv3.hh"
 #include "arch/arm/pagetable.hh"
+#include "arch/arm/regs/misc.hh"
 #include "arch/arm/regs/vec.hh"
 #include "arch/arm/system.hh"
 #include "arch/arm/utility.hh"
@@ -255,8 +256,8 @@ RemoteGDB::AArch64GdbRegCache::getRegs(ThreadContext *context)
             base++;
         }
     }
-    r.fpsr = context->readMiscRegNoEffect(MISCREG_FPSR);
-    r.fpcr = context->readMiscRegNoEffect(MISCREG_FPCR);
+    r.fpsr = context->readMiscReg(MISCREG_FPSR);
+    r.fpcr = context->readMiscReg(MISCREG_FPCR);
 }
 
 void
@@ -285,8 +286,8 @@ RemoteGDB::AArch64GdbRegCache::setRegs(ThreadContext *context) const
             base++;
         }
     }
-    context->setMiscRegNoEffect(MISCREG_FPSR, r.fpsr);
-    context->setMiscRegNoEffect(MISCREG_FPCR, r.fpcr);
+    context->setMiscReg(MISCREG_FPSR, r.fpsr);
+    context->setMiscReg(MISCREG_FPCR, r.fpcr);
 }
 
 void

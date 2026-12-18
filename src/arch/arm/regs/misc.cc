@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2010-2013, 2015-2026 Arm Limited
+ * Copyright 2026 Google LLC
  * All rights reserved
  *
  * The license below extends only to copyright in the software and shall
@@ -37,6 +38,7 @@
 
 #include "arch/arm/regs/misc.hh"
 
+#include <cstdint>
 #include <tuple>
 
 #include "arch/arm/insts/misc64.hh"
@@ -6165,6 +6167,7 @@ ISA::initializeMiscRegMetadata()
       .fault(EL3, faultFpcrEL3);
     InitReg(MISCREG_FPSR)
       .allPrivileges()
+      .raz(~uint64_t{FpscrFpsrMask})
       .fault(EL0, faultFpcrEL0)
       .fault(EL1, faultFpcrEL1)
       .fault(EL2, faultFpcrEL2)

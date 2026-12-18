@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2020-2021 ARM Limited
+ * Copyright 2026 Google LLC
  * All rights reserved
  *
  * The license below extends only to copyright in the software and shall
@@ -38,8 +39,10 @@
 #include "arch/arm/faults.hh"
 #include "arch/arm/htm.hh"
 #include "arch/arm/insts/tme64.hh"
+#include "arch/arm/utility.hh"
 #include "arch/generic/memhelpers.hh"
 #include "debug/ArmTme.hh"
+#include "enums/ArmExtension.hh"
 #include "mem/packet_access.hh"
 #include "mem/request.hh"
 
@@ -54,6 +57,10 @@ Fault
 Tstart64::initiateAcc(ExecContext *xc,
                       trace::InstRecord *traceData) const
 {
+    if (!HaveExt(xc->tcBase(), ArmExtension::TME)) {
+        return undefined();
+    }
+
     Fault fault = NoFault;
     const uint64_t htm_depth = xc->getHtmTransactionalDepth();
 
@@ -135,6 +142,10 @@ Tstart64::completeAcc(PacketPtr pkt, ExecContext *xc,
 Fault
 Ttest64::execute(ExecContext *xc, trace::InstRecord *traceData) const
 {
+    if (!HaveExt(xc->tcBase(), ArmExtension::TME)) {
+        return undefined();
+    }
+
     Fault fault = NoFault;
     uint64_t Dest64 = 0;
     const uint64_t htm_depth = xc->getHtmTransactionalDepth();
@@ -165,6 +176,10 @@ Ttest64::execute(ExecContext *xc, trace::InstRecord *traceData) const
 Fault
 Tcancel64::initiateAcc(ExecContext *xc, trace::InstRecord *traceData) const
 {
+    if (!HaveExt(xc->tcBase(), ArmExtension::TME)) {
+        return undefined();
+    }
+
     Fault fault = NoFault;
 
     // sanity check
@@ -172,10 +187,12 @@ Tcancel64::initiateAcc(ExecContext *xc, trace::InstRecord *traceData) const
         fault = std::make_shared<IllegalInstSetStateFault>();
     }
 
-    Request::Flags memAccessFlags =
-        Request::STRICT_ORDER|Request::PHYSICAL|Request::HTM_CANCEL;
+    if (fault == NoFault) {
+        Request::Flags memAccessFlags =
+            Request::STRICT_ORDER | Request::PHYSICAL | Request::HTM_CANCEL;
 
-    fault = xc->initiateMemMgmtCmd(memAccessFlags);
+        fault = xc->initiateMemMgmtCmd(memAccessFlags);
+    }
 
     return fault;
 }
@@ -211,6 +228,10 @@ Fault
 MicroTcommit64::initiateAcc(ExecContext *xc,
                             trace::InstRecord *traceData) const
 {
+    if (!HaveExt(xc->tcBase(), ArmExtension::TME)) {
+        return undefined();
+    }
+
     Fault fault = NoFault;
     const uint64_t htm_depth = xc->getHtmTransactionalDepth();
 
@@ -221,17 +242,19 @@ MicroTcommit64::initiateAcc(ExecContext *xc,
 
     DPRINTF(ArmTme, "tme depth is %d\n", htm_depth);
 
-    Request::Flags memAccessFlags =
-        Request::STRICT_ORDER|Request::PHYSICAL|Request::HTM_COMMIT;
+    if (fault == NoFault) {
+        Request::Flags memAccessFlags =
+            Request::STRICT_ORDER | Request::PHYSICAL | Request::HTM_COMMIT;
 
-    // Nested transaction start/stops never leave the core.
-    // These Requests are marked as NO_ACCESS to indicate that the request
-    // should not be sent to the cache controller.
-    if (htm_depth > 1) {
-        memAccessFlags.set(Request::NO_ACCESS);
+        // Nested transaction start/stops never leave the core.
+        // These Requests are marked as NO_ACCESS to indicate that the request
+        // should not be sent to the cache controller.
+        if (htm_depth > 1) {
+            memAccessFlags.set(Request::NO_ACCESS);
+        }
+
+        fault = xc->initiateMemMgmtCmd(memAccessFlags);
     }
-
-    fault = xc->initiateMemMgmtCmd(memAccessFlags);
 
     return fault;
 }

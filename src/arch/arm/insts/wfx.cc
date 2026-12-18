@@ -13,6 +13,7 @@
  * modified or unmodified, in source code or in binary form.
  *
  * Copyright (c) 2007-2008 The Florida State University
+ * Copyright 2026 Google LLC
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -44,6 +45,7 @@
 #include "arch/arm/faults.hh"
 #include "arch/arm/insts/pred_inst.hh"
 #include "arch/arm/insts/static_inst.hh"
+#include "arch/arm/regs/misc.hh"
 #include "arch/arm/system.hh"
 #include "cpu/thread_context.hh"
 #include "dev/arm/generic_timer.hh"
@@ -194,15 +196,28 @@ WFxOpBase::localTimeout(ThreadContext *tc, RegVal timeout) const
 {
     if (auto system = dynamic_cast<ArmSystem *>(tc->getSystemPtr()); system) {
         // FS mode (system != nullptr)
-        const auto timer = system->getGenericTimer();
-        auto cntv_timer = timer->coreTimer(tc->contextId(),
-                                           GenericTimer::CoreTimersType::Cntv);
+        if (const auto timer = system->getGenericTimer(); timer) {
+            auto cntv_timer = timer->coreTimer(
+                tc->contextId(), GenericTimer::CoreTimersType::Cntv);
 
-        return cntv_timer->whenValue(timeout);
-    } else {
-        // SE mode (system == nullptr). Just return next cycle
-        return tc->getCpuPtr()->nextCycle() + 1;
+            return cntv_timer->whenValue(timeout);
+        }
     }
+    // SE mode (system == nullptr) or FS mode without a GenericTimer.
+    // Just return next cycle.
+    return tc->getCpuPtr()->nextCycle() + 1;
+}
+
+bool
+WFxOpBase::localTimeoutExpired(ThreadContext *tc, RegVal timeout) const
+{
+    if (auto system = dynamic_cast<ArmSystem *>(tc->getSystemPtr()); system) {
+        if (const auto timer = system->getGenericTimer(); timer) {
+            const RegVal local_time = tc->readMiscReg(MISCREG_CNTVCT_EL0);
+            return localTimeout(tc, local_time) >= localTimeout(tc, timeout);
+        }
+    }
+    return true;
 }
 
 } // namespace gem5
