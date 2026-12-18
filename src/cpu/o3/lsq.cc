@@ -872,7 +872,7 @@ LSQ::dumpInsts(ThreadID tid) const
 
 Fault
 LSQ::buildRequest(const DynInstPtr &inst, bool isLoad, uint8_t *data,
-                  unsigned int size, Addr addr, Request::Flags flags,
+                  unsigned int size, Addr addr, const Request::Flags &flags,
                   uint64_t *res, AtomicOpFunctorPtr amo_op,
                   const std::vector<bool> &byte_enable)
 {
@@ -894,8 +894,8 @@ LSQ::buildRequest(const DynInstPtr &inst, bool isLoad, uint8_t *data,
     // lines. For now, such cross-line update is not supported.
     assert(!isAtomic || (isAtomic && !needs_burst));
 
-    const bool htm_cmd = isLoad && (flags & Request::HTM_CMD);
-    const bool tlbi_cmd = isLoad && (flags & Request::TLBI_CMD);
+    const bool htm_cmd = isLoad && flags.isSet(Request::HTM_CMD);
+    const bool tlbi_cmd = isLoad && flags.isSet(Request::TLBI_CMD);
 
     if (inst->translationStarted()) {
         request = inst->savedRequest;
@@ -924,8 +924,9 @@ LSQ::buildRequest(const DynInstPtr &inst, bool isLoad, uint8_t *data,
 Fault
 LSQ::buildRequest(const DynInstPtr &inst, bool isLoad, uint8_t *data,
                   const std::vector<Addr> &addrs,
-                  const std::vector<unsigned int> &sizes, Request::Flags flags,
-                  uint64_t *res, const std::vector<bool> &byte_enable)
+                  const std::vector<unsigned int> &sizes,
+                  const Request::Flags &flags, uint64_t *res,
+                  const std::vector<bool> &byte_enable)
 {
     ThreadID tid = cpu->contextToThread(inst->contextId());
     LSQRequest *request = nullptr;
@@ -966,8 +967,8 @@ LSQ::pushRequest(const DynInstPtr &inst, LSQRequest *request, bool isLoad,
         // a strictly ordered load
         inst->getFault() = NoFault;
 
-        const bool htm_cmd = isLoad && (flags & Request::HTM_CMD);
-        const bool tlbi_cmd = isLoad && (flags & Request::TLBI_CMD);
+        const bool htm_cmd = isLoad && flags.isSet(Request::HTM_CMD);
+        const bool tlbi_cmd = isLoad && flags.isSet(Request::TLBI_CMD);
 
         if (!htm_cmd && !tlbi_cmd &&
             !thread[tid]->resizeEntries(inst,
@@ -1232,7 +1233,7 @@ LSQRequest::LSQRequest(LSQUnit *port, const DynInstPtr &inst, bool isLoad)
       _res(nullptr),
       _addr(0),
       _size(0),
-      _flags(0),
+      _flags(),
       _numOutstandingPackets(0),
       _amo_op(nullptr)
 {
