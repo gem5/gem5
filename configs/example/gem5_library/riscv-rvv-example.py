@@ -28,7 +28,7 @@
 
 """
 This script demonstrates how to run RISC-V vector-enabled binaries in SE mode
-with gem5. It accepts the number of CORES, VLEN, and ELEN as optional
+with gem5. It accepts the CPU model, number of CORES, VLEN, and ELEN as optional
 parameters, as well as the resource name to run. If no resource name is
 provided, a list of available resources will be displayed. If one is given the
 simulation will then execute the specified resource binary with the selected
@@ -43,32 +43,22 @@ scons build/ALL/gem5.opt
 
 # Run the simulation
 ./build/ALL/gem5.opt configs/example/gem5_library/riscv-rvv-example.py \
-    [-c CORES] [-v VLEN] [-e ELEN] <resource>
+    [--cpu {atomic,timing,minor,o3}] [-c CORES] [-v VLEN] [-e ELEN] <resource>
 
 """
 
 import argparse
-
-from m5.objects import RiscvO3CPU
 
 from gem5.components.boards.simple_board import SimpleBoard
 from gem5.components.cachehierarchies.classic.private_l1_private_l2_cache_hierarchy import (
     PrivateL1PrivateL2CacheHierarchy,
 )
 from gem5.components.memory import SingleChannelDDR3_1600
-from gem5.components.processors.base_cpu_core import BaseCPUCore
-from gem5.components.processors.base_cpu_processor import BaseCPUProcessor
+from gem5.components.processors.cpu_types import get_cpu_type_from_str
+from gem5.components.processors.simple_processor import SimpleProcessor
 from gem5.isas import ISA
 from gem5.resources.resource import obtain_resource
 from gem5.simulate.simulator import Simulator
-
-
-class RVVCore(BaseCPUCore):
-    def __init__(self, elen, vlen, cpu_id):
-        super().__init__(core=RiscvO3CPU(cpu_id=cpu_id), isa=ISA.RISCV)
-        self.core.isa[0].elen = elen
-        self.core.isa[0].vlen = vlen
-
 
 resources = [
     "rvv-branch",
@@ -90,6 +80,9 @@ parser.add_argument("resource", type=str, choices=resources)
 parser.add_argument("-c", "--cores", required=False, type=int, default=1)
 parser.add_argument("-v", "--vlen", required=False, type=int, default=256)
 parser.add_argument("-e", "--elen", required=False, type=int, default=64)
+parser.add_argument(
+    "--cpu", choices=("atomic", "timing", "minor", "o3"), default="o3"
+)
 
 args = parser.parse_args()
 
@@ -99,10 +92,15 @@ cache_hierarchy = PrivateL1PrivateL2CacheHierarchy(
 
 memory = SingleChannelDDR3_1600()
 
-processor = BaseCPUProcessor(
-    cores=[RVVCore(args.elen, args.vlen, i) for i in range(args.cores)],
+processor = SimpleProcessor(
+    cpu_type=get_cpu_type_from_str(args.cpu),
+    num_cores=args.cores,
+    isa=ISA.RISCV,
     clk_freq="1GHz",
 )
+for core in processor.get_cores():
+    core.get_simobject().isa[0].elen = args.elen
+    core.get_simobject().isa[0].vlen = args.vlen
 
 board = SimpleBoard(
     clk_freq="1GHz",
