@@ -338,6 +338,18 @@ class StaticInst : public RefCounted, public StaticInstFlags
         return fault;
     }
 
+    /**
+     * Complete a multi-fragment access which faulted before all fragments
+     * finished. The packet contains the aggregate data completed so far and
+     * fault_fragment identifies the first fragment which did not complete.
+     */
+    virtual Fault
+    completeAccFault(Packet *pkt, unsigned fault_fragment, const Fault &fault,
+                     ExecContext *xc, trace::InstRecord *trace_data) const
+    {
+        return fault;
+    }
+
     virtual void advancePC(PCStateBase &pc_state) const = 0;
     virtual void advancePC(ThreadContext *tc) const;
 

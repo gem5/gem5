@@ -394,8 +394,18 @@ TimingSimpleCPU::sendSplitData(const RequestPtr &req1, const RequestPtr &req2,
 }
 
 void
-TimingSimpleCPU::translationFault(const Fault &fault)
+TimingSimpleCPU::translationFault(const Fault &translation_fault)
 {
+    Fault fault = translation_fault;
+    if (multiFragmentAccess && fault != NoFault) {
+        PacketPtr pkt = buildMultiFragmentPacket(true);
+        fault = curStaticInst->completeAccFault(
+            pkt, multiFragmentAccess->fragment, fault, threadInfo[curThread],
+            traceData);
+        delete pkt;
+        multiFragmentAccess.reset();
+    }
+
     // fault may be NoFault in cases where a fault is suppressed,
     // for instance prefetches.
     updateCycleCounts();
@@ -513,6 +523,85 @@ TimingSimpleCPU::initiateMemRead(Addr addr, unsigned size,
     }
 
     return NoFault;
+}
+
+Fault
+TimingSimpleCPU::initiateMemReadFragments(const MultiFragmentRequest &request,
+                                          const uint8_t *initial_data)
+{
+    panic_if(multiFragmentAccess,
+             "nested multi-fragment memory access is not supported");
+    panic_if(!request.valid(), "invalid multi-fragment read request");
+
+    multiFragmentAccess = std::make_unique<MultiFragmentAccess>();
+    multiFragmentAccess->request = request;
+    multiFragmentAccess->data.resize(request.dataSize);
+    multiFragmentAccess->read = true;
+    if (initial_data) {
+        std::memcpy(multiFragmentAccess->data.data(), initial_data,
+                    request.dataSize);
+    }
+    startMultiFragmentAccess();
+    return NoFault;
+}
+
+Fault
+TimingSimpleCPU::writeMemFragments(const uint8_t *data,
+                                   const MultiFragmentRequest &request)
+{
+    panic_if(multiFragmentAccess,
+             "nested multi-fragment memory access is not supported");
+    panic_if(!request.valid(), "invalid multi-fragment write request");
+    panic_if(!data, "multi-fragment write requires data");
+
+    multiFragmentAccess = std::make_unique<MultiFragmentAccess>();
+    multiFragmentAccess->request = request;
+    multiFragmentAccess->data.assign(data, data + request.dataSize);
+    multiFragmentAccess->read = false;
+    startMultiFragmentAccess();
+    return NoFault;
+}
+
+void
+TimingSimpleCPU::startMultiFragmentAccess()
+{
+    assert(multiFragmentAccess);
+    auto &access = *multiFragmentAccess;
+    assert(access.fragment < access.request.fragments.size());
+    const auto &fragment = access.request.fragments[access.fragment];
+    if (fragment.addressFault != NoFault) {
+        translationFault(fragment.addressFault);
+        return;
+    }
+    const std::vector<bool> byte_enable(fragment.size, true);
+
+    if (access.read) {
+        initiateMemRead(fragment.addr, fragment.size, access.request.flags,
+                        byte_enable);
+    } else {
+        writeMem(access.data.data() + fragment.dataOffset, fragment.size,
+                 fragment.addr, access.request.flags, nullptr, byte_enable);
+    }
+}
+
+PacketPtr
+TimingSimpleCPU::buildMultiFragmentPacket(bool response)
+{
+    assert(multiFragmentAccess);
+    auto &access = *multiFragmentAccess;
+    SimpleThread *thread = threadInfo[curThread]->thread;
+    const Addr pc = thread->pcState().instAddr();
+    RequestPtr req = std::make_shared<Request>(
+        0, access.request.dataSize, access.request.flags, dataRequestorId(),
+        pc, thread->contextId());
+    PacketPtr pkt = buildPacket(req, access.read);
+    auto *data = new uint8_t[access.request.dataSize];
+    std::memcpy(data, access.data.data(), access.request.dataSize);
+    pkt->dataDynamic<uint8_t>(data);
+    if (response) {
+        pkt->makeResponse();
+    }
+    return pkt;
 }
 
 bool
@@ -1077,6 +1166,25 @@ TimingSimpleCPU::completeDataAccess(PacketPtr pkt)
             big_pkt->senderState = NULL;
             pkt = big_pkt;
         }
+    }
+
+    if (multiFragmentAccess) {
+        auto &access = *multiFragmentAccess;
+        const auto &fragment = access.request.fragments[access.fragment];
+        if (access.read) {
+            std::memcpy(access.data.data() + fragment.dataOffset,
+                        pkt->getConstPtr<uint8_t>(), fragment.size);
+        }
+        delete pkt;
+        ++access.fragment;
+        if (access.fragment < access.request.fragments.size()) {
+            _status = BaseSimpleCPU::Running;
+            startMultiFragmentAccess();
+            return;
+        }
+
+        pkt = buildMultiFragmentPacket(true);
+        multiFragmentAccess.reset();
     }
 
     _status = BaseSimpleCPU::Running;
