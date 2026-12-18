@@ -418,6 +418,11 @@ def template CSRExecute {{
         Fault tvm_fault = isa->tvmChecks(csr, pm, machInst);
         if (tvm_fault != NoFault) { return tvm_fault; }
 
+        if (csr == CSR_FFLAGS || csr == CSR_FRM || csr == CSR_FCSR) {
+            Fault fp_fault = updateFPUStatus(xc, machInst, %(write_cond)s);
+            if (fp_fault != NoFault) { return fp_fault; }
+        }
+
         if (%(read_cond)s) {
             switch (csr) {
                 case CSR_CYCLE:   case CSR_CYCLEH:
