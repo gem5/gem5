@@ -75,12 +75,7 @@ def write_cc_file(sim_object: type, use_python: bool, param_cc: str):
 
     # only include pybind if python is enabled in the build
     if use_python:
-        code("""#include "pybind11/pybind11.h"
-#include "pybind11/stl.h"
-
-#include <type_traits>
-
-#include "base/compiler.hh"
+        code("""#include "python/sim_object_bindings.hh"
 #include "params/$sim_object.hh"
 #include "sim/init.hh"
 #include "sim/sim_object.hh"

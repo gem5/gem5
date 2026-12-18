@@ -54,18 +54,18 @@ namespace py = pybind11;
 namespace gem5
 {
 
-EmbeddedPython::EmbeddedPython(const char *abspath, const char *modpath,
-        const unsigned char *code, int zlen, int len)
-    : abspath(abspath), modpath(modpath), code(code), zlen(zlen), len(len)
-{
-    getList().push_back(this);
-}
-
-std::list<EmbeddedPython *> &
-EmbeddedPython::getList()
+static std::list<EmbeddedPython *> &
+embeddedModules()
 {
     static std::list<EmbeddedPython *> the_list;
     return the_list;
+}
+
+EmbeddedPython::EmbeddedPython(const char *abspath, const char *modpath,
+                               const std::uint8_t *code, int zlen, int len)
+    : abspath(abspath), modpath(modpath), code(code), zlen(zlen), len(len)
+{
+    embeddedModules().push_back(this);
 }
 
 /*
@@ -103,7 +103,7 @@ int
 EmbeddedPython::initAll()
 {
     // Load the embedded python files into the embedded python importer.
-    for (auto *embedded: getList()) {
+    for (auto *embedded : embeddedModules()) {
         if (!embedded->addModule())
             return 1;
     }
