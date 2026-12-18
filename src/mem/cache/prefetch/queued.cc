@@ -83,7 +83,11 @@ Queued::DeferredPacket::startTranslation(BaseMMU *mmu)
     if (!ongoingTranslation) {
         ongoingTranslation = true;
         // Prefetchers only operate in Timing mode
-        mmu->translateTiming(translationRequest, tc, this, BaseMMU::Read);
+        // Use the ITLB for instruction prefetches.
+        const BaseMMU::Mode mode = translationRequest->isInstFetch()
+                                       ? BaseMMU::Execute
+                                       : BaseMMU::Read;
+        mmu->translateTiming(translationRequest, tc, this, mode);
     }
 }
 
