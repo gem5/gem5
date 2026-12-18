@@ -70,8 +70,9 @@ CSROp::generateDisassembly(Addr pc, const loader::SymbolTable *symtab) const
         ss << data->second.name;
     else
         ss << "?? (" << std::hex << "0x" << csr << std::dec << ")";
+    ss << ", ";
     if (_numSrcRegs > 0)
-        ss << ", " << registerName(srcRegIdx(0));
+        ss << registerName(srcRegIdx(0));
     else
         ss << uimm;
     return ss.str();
