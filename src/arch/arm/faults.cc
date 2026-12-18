@@ -13,6 +13,7 @@
  *
  * Copyright (c) 2003-2005 The Regents of The University of Michigan
  * Copyright (c) 2007-2008 The Florida State University
+ * Copyright 2026 Google LLC
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -644,6 +645,8 @@ ArmFault::invoke64(ThreadContext *tc, const StaticInstPtr &inst)
     spsr.c = tc->getReg(cc_reg::C);
     spsr.v = tc->getReg(cc_reg::V);
     spsr.ss = isResetSPSR() ? 0: cpsr.ss;
+    const bool has_ssbs = HaveExt(tc, ArmExtension::FEAT_SSBS) ||
+                          HaveExt(tc, ArmExtension::FEAT_SSBS2);
     if (from64) {
         // Force some bitfields to 0
         spsr.q = 0;
@@ -651,6 +654,9 @@ ArmFault::invoke64(ThreadContext *tc, const StaticInstPtr &inst)
         spsr.ge = 0;
         spsr.it2 = 0;
         spsr.t = 0;
+        if (has_ssbs) {
+            spsr.ssbs = cpsr.ssbs;
+        }
     } else {
         spsr.ge = tc->getReg(cc_reg::Ge);
         ITSTATE it = tc->pcState().as<PCState>().itstate();
@@ -682,6 +688,16 @@ ArmFault::invoke64(ThreadContext *tc, const StaticInstPtr &inst)
     cpsr.ss = 0;
     cpsr.pan = span ? 1 : spsr.pan;
     cpsr.uao = 0;
+    if (has_ssbs) {
+        MiscRegIndex sctlr_idx = MISCREG_SCTLR_EL1;
+        if (toEL == EL2) {
+            sctlr_idx = MISCREG_SCTLR_EL2;
+        } else if (toEL == EL3) {
+            sctlr_idx = MISCREG_SCTLR_EL3;
+        }
+        const SCTLR target_sctlr = tc->readMiscRegNoEffect(sctlr_idx);
+        cpsr.ssbs = target_sctlr.dssbs;
+    }
     tc->setMiscReg(MISCREG_CPSR, cpsr);
 
     // If we have a valid instruction then use it to annotate this fault with

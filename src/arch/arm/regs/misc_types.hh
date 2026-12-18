@@ -12,6 +12,7 @@
  * modified or unmodified, in source code or in binary form.
  *
  * Copyright (c) 2009 The Regents of The University of Michigan
+ * Copyright 2026 Google LLC
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -61,6 +62,7 @@ namespace ArmISA
         Bitfield<20> il;        // AArch64
         Bitfield<19, 16> ge;
         Bitfield<15, 10> it2;
+        Bitfield<12> ssbs;      // AArch64
         Bitfield<9> d;          // AArch64
         Bitfield<9> e;
         Bitfield<8> a;
@@ -236,6 +238,7 @@ namespace ArmISA
     BitUnion64(AA64PFR1)
         Bitfield<27, 24> sme;
         Bitfield<19, 16> mpamFrac;
+        Bitfield<7, 4> ssbs;
     EndBitUnion(AA64PFR1)
 
     BitUnion64(AA64ZFR0)
@@ -441,6 +444,7 @@ namespace ArmISA
     EndBitUnion(SCR)
 
     BitUnion64(SCTLR)
+        Bitfield<44>   dssbs;   // Default PSTATE.SSBS value on exception entry
         Bitfield<31>   enia;    // ARMv8.3 PAuth
         Bitfield<30>   enib;    // ARMv8.3 PAuth
         Bitfield<30>   te;      // Thumb Exception Enable (AArch32 only)
