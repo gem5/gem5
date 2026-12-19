@@ -45,6 +45,19 @@ baremetal_tests = (
             "riscv-counter-csr",
         ),
     ),
+    (
+        "riscv-plic",
+        joinpath(
+            config.base_dir,
+            "tests",
+            "test-progs",
+            "riscv-plic",
+            "bin",
+            "riscv",
+            "baremetal",
+            "riscv-plic",
+        ),
+    ),
 )
 
 baremetal_config = joinpath(

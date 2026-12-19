@@ -585,7 +585,13 @@ ISA::readMiscReg(RegIndex idx)
         {
             auto ic = dynamic_cast<RiscvISA::Interrupts *>(
                     tc->getCpuPtr()->getInterruptController(tc->threadId()));
-            return ic->readIP();
+            // mip.SEIP is the logical-OR of the software-writable bit and
+            // the external interrupt controller signal.
+            RegVal ip = ic->readIP();
+            if (ic->readExternalSEIP()) {
+                ip |= SEI_MASK;
+            }
+            return ip;
         }
       case MISCREG_HVIP:
         {
@@ -1421,6 +1427,11 @@ ISA::writeCSR(ExecContext *xc, uint64_t csr, RegVal writeData)
 
     // Read all the CSR bits
     auto reg_data_all = backdoorReadCSRAllBits(xc, csr);
+    // A write to mip or its aliases only updates the software-writable
+    // bits, so keep the bits outside writeMask from the software view.
+    if (midx == MISCREG_IP) {
+        reg_data_all = readSoftwareIP();
+    }
 
     // Only modify those in writeMask
     auto new_reg_data_all = (reg_data_all & ~write_mask)
@@ -1436,7 +1447,7 @@ ISA::writeCSR(ExecContext *xc, uint64_t csr, RegVal writeData)
 
         case CSR_HVIP: {
             // vssi bit is an alias, propagate to mip
-            INTERRUPT mip = xc->readMiscReg(MISCREG_IP);
+            INTERRUPT mip = readSoftwareIP();
             mip.vssi = (new_reg_data_all & VSSI_MASK) >> 2;
             xc->setMiscReg(MISCREG_IP, mip);
 
@@ -1458,6 +1469,25 @@ ISA::writeCSR(ExecContext *xc, uint64_t csr, RegVal writeData)
             xc->setMiscReg(midx, new_reg_data_all);
             break;
     }
+}
+
+RegVal
+ISA::readSoftwareIP() const
+{
+    auto ic = dynamic_cast<RiscvISA::Interrupts *>(
+        tc->getCpuPtr()->getInterruptController(tc->threadId()));
+    return ic->readIP();
+}
+
+RegVal
+ISA::csrRMWBase(uint64_t csr, RegVal read_val) const
+{
+    // The value read from mip includes the external SEIP signal, but only
+    // the software-writable SEIP bit takes part in the read-modify-write.
+    if (csr == CSR_MIP) {
+        return (read_val & ~SEI_MASK) | (readSoftwareIP() & SEI_MASK);
+    }
+    return read_val;
 }
 
 Addr

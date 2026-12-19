@@ -64,15 +64,14 @@ using namespace RiscvISA;
 
 /**
  * PLIC Latency Model
- * MMIO changed (aside from threshold)
- * => update internal states
- * => calculate new output
- * => schedule update (3 cycles delay)
- * => update output & schedule next update
- * => update xEIP lines
+ * Interrupt source signal changed (post / clear)
+ * => schedule update (3 cycles delay from interrupt source to PLIC)
+ * => update internal states & schedule next update
+ * => calculate new output & update xEIP lines
  *
- * threshold changed
- * => update xEIP lines
+ * MMIO changed (priority, enable, threshold, claim/complete)
+ * => update internal states
+ * => calculate new output & update xEIP lines
  *
  * This ensures cycle-accurate values for
  * MMIO accesses and xEIP lines
@@ -80,8 +79,6 @@ using namespace RiscvISA;
  * NOTE:
  * check pending bit when returning maxID
  * to avoid claiming by multiple contexts.
- * Note that pending bits are not propagated
- * through the 3-cycle delay.
  *
  * TODO:
  * - Enforce access control (e.g. avoid S mode
@@ -127,7 +124,8 @@ class Plic : public PlicBase
     std::vector<std::pair<uint32_t, ExceptionCode>> contextConfigs;
 
     /**
-     * Cycle latency from received interrupt signal to output
+     * Cycle latency from an interrupt source signal change
+     * (post / clear) to the PLIC pending state
      */
     uint64_t outputLatency;
 
@@ -147,6 +145,7 @@ class Plic : public PlicBase
      * SimObject functions
      */
     void init() override;
+    void startup() override;
     void serialize(CheckpointOut &cp) const override;
     void unserialize(CheckpointIn &cp) override;
 
@@ -256,8 +255,12 @@ class Plic : public PlicBase
     std::vector<uint32_t> pendingPriority;
     // per-context, per-source pendingPriority * enable
     std::vector<std::vector<uint32_t>> effPriority;
-    // per-context last-claimed id
-    std::vector<uint32_t> lastID;
+
+    // per-source claimed (in-flight) bit, cleared on completion
+    std::vector<uint32_t> claimedInt;
+    // per-source interrupt level seen by the gateway, set by post and
+    // cleared by clear after the input latency
+    std::vector<uint32_t> srcLevel;
     PlicOutput output;
 
     /**
@@ -267,37 +270,63 @@ class Plic : public PlicBase
     void initContextFromHartConfig(const std::string& hart_config);
 
     /**
-     * Trigger:
-     * - Plic::post
-     * - Plic::clear
-     * - Plic::write
-     *
-     * Task:
-     * - calculate new output
-     * - schedule next update event and/or
-     *   add new output to outputQueue
+     * Internal helpers to update PLIC states when delayed interrupt
+     * signals arrive at PLIC. They model a level-sensitive gateway:
+     * the source level is tracked, a new request is forwarded only
+     * when the source is not claimed, and a deasserted source does not
+     * retract a request already forwarded to the PLIC core.
      */
-    void propagateOutput();
-    std::map<Tick, PlicOutput> outputQueue;
-    EventFunctionWrapper update;
+    void postImpl(int src_id);
+    void clearImpl(int src_id);
+
+    /**
+     * Set the pending bit and effective priority of a source when the
+     * gateway forwards a request to the PLIC core.
+     */
+    void setPendingInt(int src_id);
+
+    /**
+     * Clear the pending bit and effective priority of a source when
+     * it is claimed.
+     */
+    void clearPendingInt(int src_id);
 
     /**
      * Trigger:
      * - Plic::update event
      *
      * Task:
-     * - set current output to new output
+     * - apply queued interrupt source changes (post / clear)
      * - schedule next update event (if any)
+     * - update output and xEIP lines
+     *
+     * Only the last change per source and tick is kept, so a post and
+     * a clear of the same source within one tick are not latched, like
+     * a pulse shorter than a cycle missed by the input synchronizer.
+     */
+    void updateIntState();
+    std::map<Tick, std::map<int, bool>> inputQueue;
+    EventFunctionWrapper update;
+
+    /**
+     * Trigger:
+     * - Plic::updateIntState
+     * - Plic::readClaim
+     * - Plic::write
+     *
+     * Task:
+     * - calculate new output
+     * - update xEIP lines
      */
     void updateOutput();
 
     /**
      * Trigger:
-     * - Plic::update event
-     * - Plic::write
+     * - Plic::updateOutput
+     * - Plic::unserialize
      *
      * Task:
-     * - update xEIP lines based on new
+     * - update xEIP lines based on current
      *   output and threshold
      */
     void updateInt();
