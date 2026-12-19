@@ -35,6 +35,7 @@
 #define UART_IER_THRI 0x02U
 #define UART_IRQ 10U
 
+#define MIP_SSIP (1UL << 1)
 #define MIP_SEIP (1UL << 9)
 #define MIP_MEIP (1UL << 11)
 
@@ -77,6 +78,18 @@ read_mip(void)
     uint64_t val;
     __asm__ volatile("csrr %0, mip" : "=r"(val));
     return val;
+}
+
+static inline void
+set_mip(uint64_t bits)
+{
+    __asm__ volatile("csrs mip, %0" : : "r"(bits));
+}
+
+static inline void
+clear_mip(uint64_t bits)
+{
+    __asm__ volatile("csrc mip, %0" : : "r"(bits));
 }
 
 static __attribute__((noreturn)) void
@@ -269,6 +282,46 @@ run_tests(void)
     uart_clear();
     mmio_write32(PLIC_CLAIM(1), UART_IRQ);
     CHECK((read_mip() & (MIP_MEIP | MIP_SEIP)) == 0, 66);
+    plic_set_enable(1, UART_IRQ, 0);
+
+    /*
+     * 7. mip.SEIP is the OR of the software-writable bit and the PLIC
+     *    signal: PLIC updates with nothing pending (claim reads, register
+     *    writes) must not clear SEIP set by M-mode software.
+     */
+    set_mip(MIP_SEIP);
+    CHECK((read_mip() & MIP_SEIP) != 0, 70);
+    CHECK(mmio_read32(PLIC_CLAIM(0)) == 0, 71);
+    CHECK(mmio_read32(PLIC_CLAIM(1)) == 0, 72);
+    mmio_write32(PLIC_THRESHOLD(1), 0);
+    CHECK((read_mip() & MIP_SEIP) != 0, 73);
+    clear_mip(MIP_SEIP);
+    CHECK((read_mip() & MIP_SEIP) == 0, 74);
+
+    /*
+     * 8. Software writes do not clear the PLIC SEIP signal, and CSRRS/CSRRC
+     *    on mip only use the software-writable SEIP bit.
+     */
+    plic_set_enable(1, UART_IRQ, 1);
+    uart_post();
+    CHECK((read_mip() & MIP_SEIP) != 0, 80);
+    clear_mip(MIP_SEIP); /* Clears only the software-writable bit. */
+    CHECK((read_mip() & MIP_SEIP) != 0, 81);
+    set_mip(MIP_SSIP); /* Read-modify-write while the PLIC drives SEIP. */
+    clear_mip(MIP_SSIP);
+    CHECK(mmio_read32(PLIC_CLAIM(1)) == UART_IRQ, 82);
+    CHECK((read_mip() & MIP_SEIP) == 0, 83); /* No software SEIP latched. */
+
+    mmio_write32(PLIC_CLAIM(1), UART_IRQ); /* Re-pends: still asserted. */
+    CHECK((read_mip() & MIP_SEIP) != 0, 84);
+    set_mip(MIP_SEIP); /* Set software SEIP while the PLIC drives SEIP. */
+    CHECK(mmio_read32(PLIC_CLAIM(1)) == UART_IRQ, 85);
+    CHECK((read_mip() & MIP_SEIP) != 0, 86);
+    clear_mip(MIP_SEIP);
+    CHECK((read_mip() & MIP_SEIP) == 0, 87);
+    uart_clear();
+    mmio_write32(PLIC_CLAIM(1), UART_IRQ);
+    CHECK(mmio_read32(PLIC_CLAIM(1)) == 0, 88);
     plic_set_enable(1, UART_IRQ, 0);
 
     semihost_exit(0);

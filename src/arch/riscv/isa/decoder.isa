@@ -6492,12 +6492,12 @@ decode QUADRANT default Unknown::unknown() {
                   , IsSerializeAfter, IsNonSpeculative, No_OpClass);
                 0x2: csrrs({{
                     Rd = rvSext(data);
-                    data = rvZext(data | Rs1);
+                    data = rvZext(rmw_data | Rs1);
                 }}, 'true', 'RS1 != 0'
                   , IsSerializeAfter, IsNonSpeculative, No_OpClass);
                 0x3: csrrc({{
                     Rd = rvSext(data);
-                    data = rvZext(data & ~Rs1);
+                    data = rvZext(rmw_data & ~Rs1);
                 }}, 'true', 'RS1 != 0'
                   , IsSerializeAfter, IsNonSpeculative, No_OpClass);
                 0x5: csrrwi({{
@@ -6507,12 +6507,12 @@ decode QUADRANT default Unknown::unknown() {
                   , IsSerializeAfter, IsNonSpeculative, No_OpClass);
                 0x6: csrrsi({{
                     Rd = rvSext(data);
-                    data = rvZext(data | uimm);
+                    data = rvZext(rmw_data | uimm);
                 }}, 'true', 'uimm != 0'
                   , IsSerializeAfter, IsNonSpeculative, No_OpClass);
                 0x7: csrrci({{
                     Rd = rvSext(data);
-                    data = rvZext(data & ~uimm);
+                    data = rvZext(rmw_data & ~uimm);
                 }}, 'true', 'uimm != 0'
                   , IsSerializeAfter, IsNonSpeculative, No_OpClass);
             }
