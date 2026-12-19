@@ -113,6 +113,7 @@
 #include "sim/syscall_emul_buf.hh"
 #include "sim/syscall_return.hh"
 #include "sim/system.hh"
+#include "sim/vma.hh"
 
 #if defined(__APPLE__) && defined(__MACH__) && !defined(CMSG_ALIGN)
 #define CMSG_ALIGN(len) (((len) + sizeof(size_t) - 1) & ~(sizeof(size_t) - 1))
@@ -2176,7 +2177,8 @@ mmapFunc(SyscallDesc *desc, ThreadContext *tc,
 
     length = roundUp(length, page_bytes);
 
-    int sim_fd = -1;
+    std::shared_ptr<MappedFileBacking> backing;
+    int bus_signal = 0;
     if (!(tgt_flags & OS::TGT_MAP_ANONYMOUS)) {
         std::shared_ptr<FDEntry> fdep = (*p->fds)[tgt_fd];
 
@@ -2190,7 +2192,13 @@ mmapFunc(SyscallDesc *desc, ThreadContext *tc,
         auto ffdp = std::dynamic_pointer_cast<FileFDEntry>(fdep);
         if (!ffdp)
             return -EBADF;
-        sim_fd = ffdp->getSimFD();
+
+        int error = 0;
+        backing = ffdp->getMmapBacking(error);
+        if (!backing)
+            return -error;
+        if (backing->isRegularFile())
+            bus_signal = getTargetMmapSigbus<OS>(0);
 
         /**
          * Maintain the symbol table for dynamic executables.
@@ -2266,8 +2274,8 @@ mmapFunc(SyscallDesc *desc, ThreadContext *tc,
      * Setup the correct VMA for this region.  The physical pages will be
      * mapped lazily.
      */
-    p->memState->mapRegion(start, length, region_name, sim_fd, offset,
-                           sim_fd == -1 ? 0 : getTargetMmapSigbus<OS>(0));
+    p->memState->mapRegion(start, length, region_name, backing, offset,
+                           bus_signal);
 
     return (Addr)start;
 }
@@ -2285,13 +2293,19 @@ pread64Func(SyscallDesc *desc, ThreadContext *tc,
         return -EBADF;
     int sim_fd = ffdp->getSimFD();
 
+    SETranslatingPortProxy proxy(tc);
+    if (nbytes && !proxy.tryWriteRange(bufPtr, 1))
+        return -EFAULT;
+
     BufferArg bufArg(bufPtr, nbytes);
+    const ssize_t bytes_read = pread(sim_fd, bufArg.bufferPtr(), nbytes,
+                                     offset);
+    if (bytes_read == -1)
+        return -errno;
+    if (bytes_read > 0 && !bufArg.tryCopyOut(proxy, bytes_read))
+        return -EFAULT;
 
-    int bytes_read = pread(sim_fd, bufArg.bufferPtr(), nbytes, offset);
-
-    bufArg.copyOut(SETranslatingPortProxy(tc));
-
-    return (bytes_read == -1) ? -errno : bytes_read;
+    return bytes_read;
 }
 
 template <class OS>
@@ -2976,13 +2990,19 @@ readFunc(SyscallDesc *desc, ThreadContext *tc,
         && !(hbfdp->getFlags() & OS::TGT_O_NONBLOCK))
         return SyscallReturn::retry();
 
+    SETranslatingPortProxy proxy(tc);
+    if (nbytes && !proxy.tryWriteRange(buf_ptr, 1))
+        return -EFAULT;
+
     BufferArg buf_arg(buf_ptr, nbytes);
-    int bytes_read = read(sim_fd, buf_arg.bufferPtr(), nbytes);
+    const ssize_t bytes_read = read(sim_fd, buf_arg.bufferPtr(), nbytes);
 
-    if (bytes_read > 0)
-        buf_arg.copyOut(SETranslatingPortProxy(tc));
+    if (bytes_read == -1)
+        return -errno;
+    if (bytes_read > 0 && !buf_arg.tryCopyOut(proxy, bytes_read))
+        return -EFAULT;
 
-    return (bytes_read == -1) ? -errno : bytes_read;
+    return bytes_read;
 }
 
 template <class OS>

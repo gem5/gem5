@@ -1,0 +1,159 @@
+/*
+ * Copyright (c) 2026 The Regents of the University of California
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions are
+ * met:
+ *
+ * 1. Redistributions of source code must retain the above copyright notice,
+ *    this list of conditions and the following disclaimer.
+ *
+ * 2. Redistributions in binary form must reproduce the above copyright
+ *    notice, this list of conditions and the following disclaimer in the
+ *    documentation and/or other materials provided with the distribution.
+ *
+ * 3. Neither the name of the copyright holder nor the names of its
+ *    contributors may be used to endorse or promote products derived from
+ *    this software without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDER AND CONTRIBUTORS "AS IS"
+ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ * ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+ * LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+ * POSSIBILITY OF SUCH DAMAGE.
+ */
+
+#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <unistd.h>
+
+#define MAP_COUNT 160
+#define FD_COUNT 256
+
+#define CHECK(condition) do { \
+    if (!(condition)) { \
+        fprintf(stderr, "FAIL line %d: %s (errno=%d: %s)\n", __LINE__, \
+                #condition, errno, strerror(errno)); \
+        return 1; \
+    } \
+} while (0)
+
+int
+main(void)
+{
+    const long page_size = sysconf(_SC_PAGESIZE);
+    CHECK(page_size > 0);
+
+    const char *file_name = "mmap-eof-file";
+    int fd = open(file_name, O_RDWR | O_CREAT | O_TRUNC, 0600);
+    CHECK(fd >= 0);
+    CHECK(write(fd, "f", 1) == 1);
+
+    char *mapping = mmap(NULL, 2 * page_size, PROT_READ | PROT_WRITE,
+                         MAP_PRIVATE, fd, 0);
+    CHECK(mapping != MAP_FAILED);
+
+    int pipe_fds[2];
+    CHECK(pipe(pipe_fds) == 0);
+    CHECK(write(pipe_fds[1], "p", 1) == 1);
+    errno = 0;
+    CHECK(read(pipe_fds[0], mapping + page_size, 1) == -1 && errno == EFAULT);
+    char byte = 0;
+    CHECK(read(pipe_fds[0], &byte, 1) == 1 && byte == 'p');
+    CHECK(close(pipe_fds[0]) == 0);
+    CHECK(close(pipe_fds[1]) == 0);
+
+    errno = 0;
+    CHECK(pread(fd, mapping + page_size, 1, 0) == -1 && errno == EFAULT);
+
+    CHECK(pipe(pipe_fds) == 0);
+    CHECK(write(pipe_fds[1], "s", 1) == 1);
+    CHECK(close(pipe_fds[1]) == 0);
+    CHECK(read(pipe_fds[0], mapping + page_size - 1, 2) == 1);
+    CHECK(mapping[page_size - 1] == 's');
+    CHECK(close(pipe_fds[0]) == 0);
+
+    int zero_fd = open("/dev/zero", O_RDONLY);
+    CHECK(zero_fd >= 0);
+    char *zero_mapping = mmap(NULL, page_size, PROT_READ, MAP_PRIVATE,
+                              zero_fd, 0);
+    CHECK(zero_mapping != MAP_FAILED);
+    CHECK(zero_mapping[0] == 0 && zero_mapping[page_size - 1] == 0);
+    CHECK(close(zero_fd) == 0);
+
+    int empty_fd = open("mmap-eof-empty", O_RDWR | O_CREAT | O_TRUNC, 0600);
+    CHECK(empty_fd >= 0);
+    char *empty_mapping = mmap(NULL, page_size, PROT_READ | PROT_WRITE,
+                               MAP_PRIVATE, empty_fd, 0);
+    CHECK(empty_mapping != MAP_FAILED);
+    errno = 0;
+    CHECK(pread(empty_fd, empty_mapping, 1, 0) == -1 && errno == EFAULT);
+    CHECK(close(empty_fd) == 0);
+    CHECK(unlink("mmap-eof-empty") == 0);
+
+    char *mappings[MAP_COUNT];
+    int duplicate_fd = dup(fd);
+    CHECK(duplicate_fd >= 0);
+    for (int i = 0; i < MAP_COUNT; ++i) {
+        const int mapping_fd = (i & 1) ? fd : duplicate_fd;
+        mappings[i] = mmap(NULL, page_size, PROT_READ, MAP_PRIVATE,
+                           mapping_fd, 0);
+        CHECK(mappings[i] != MAP_FAILED);
+    }
+
+    CHECK(close(fd) == 0);
+    CHECK(close(duplicate_fd) == 0);
+    CHECK(unlink(file_name) == 0);
+    for (int i = 0; i < MAP_COUNT; ++i)
+        CHECK(mappings[i][0] == 'f');
+
+    char *fixed_mapping = mmap(NULL, page_size, PROT_READ | PROT_WRITE,
+                               MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    CHECK(fixed_mapping != MAP_FAILED);
+    fixed_mapping[0] = 'x';
+
+    int fixed_fd = open("mmap-eof-fixed", O_RDWR | O_CREAT | O_TRUNC, 0600);
+    CHECK(fixed_fd >= 0);
+    CHECK(write(fixed_fd, "y", 1) == 1);
+
+    int open_fds[FD_COUNT];
+    int open_count = 0;
+    errno = 0;
+    while (open_count < FD_COUNT) {
+        int filler = open("/dev/null", O_RDONLY);
+        if (filler < 0)
+            break;
+        open_fds[open_count++] = filler;
+    }
+    CHECK(errno == EMFILE);
+
+    errno = 0;
+    CHECK(mmap(fixed_mapping, page_size, PROT_READ, MAP_PRIVATE | MAP_FIXED,
+               fixed_fd, 0) == MAP_FAILED && errno == EMFILE);
+    CHECK(fixed_mapping[0] == 'x');
+
+    for (int i = 0; i < open_count; ++i)
+        CHECK(close(open_fds[i]) == 0);
+    CHECK(close(fixed_fd) == 0);
+    CHECK(unlink("mmap-eof-fixed") == 0);
+
+    CHECK(munmap(mapping, 2 * page_size) == 0);
+    CHECK(munmap(zero_mapping, page_size) == 0);
+    CHECK(munmap(empty_mapping, page_size) == 0);
+    for (int i = 0; i < MAP_COUNT; ++i)
+        CHECK(munmap(mappings[i], page_size) == 0);
+    CHECK(munmap(fixed_mapping, page_size) == 0);
+
+    puts("PASS mmap EOF syscall checks");
+    return 0;
+}

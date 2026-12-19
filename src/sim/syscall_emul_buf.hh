@@ -104,6 +104,12 @@ class BaseBufferArg
         return true;    // no EFAULT detection for now
     }
 
+    bool
+    tryCopyOut(const PortProxy &memproxy, uint64_t bytes)
+    {
+        return memproxy.tryWriteBlob(addr, bufPtr, bytes);
+    }
+
   protected:
     const Addr addr;        ///< address of buffer in target address space
     const uint64_t size;         ///< buffer size

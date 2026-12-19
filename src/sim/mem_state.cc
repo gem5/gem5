@@ -170,7 +170,8 @@ MemState::updateBrkRegion(Addr old_brk, Addr new_brk)
 
 void
 MemState::mapRegion(Addr start_addr, Addr length,
-                    const std::string &region_name, int sim_fd, Addr offset,
+                    const std::string &region_name,
+                    std::shared_ptr<MappedFileBacking> backing, Addr offset,
                     int bus_signal)
 {
     DPRINTF(Vma, "memstate: creating vma (%s) [0x%x - 0x%x]\n",
@@ -186,7 +187,8 @@ MemState::mapRegion(Addr start_addr, Addr length,
      * Record the region in our list structure.
      */
     _vmaList.emplace_back(AddrRange(start_addr, start_addr + length),
-                          _pageBytes, region_name, sim_fd, offset, bus_signal);
+                          _pageBytes, region_name, backing, offset,
+                          bus_signal);
 }
 
 void

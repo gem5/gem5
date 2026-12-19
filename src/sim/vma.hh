@@ -29,6 +29,7 @@
 #ifndef __SRC_MEM_VMA_HH__
 #define __SRC_MEM_VMA_HH__
 
+#include <memory>
 #include <string>
 
 #include "base/addr_range.hh"
@@ -40,13 +41,34 @@
 namespace gem5
 {
 
+class MappedFileBacking
+{
+  public:
+    static std::shared_ptr<MappedFileBacking> create(int fd, int &error);
+    ~MappedFileBacking();
+
+    int getFd() const { return _fd; }
+    bool isRegularFile() const { return _isRegularFile; }
+    uint64_t getFileSize() const;
+    size_t readAt(off_t offset, uint8_t *buffer, size_t size) const;
+
+  private:
+    MappedFileBacking(int fd, bool is_regular_file)
+        : _fd(fd), _isRegularFile(is_regular_file)
+    {}
+
+    int _fd;
+    bool _isRegularFile;
+};
+
 class VMA
 {
   class MappedFileBuffer;
 
   public:
     VMA(AddrRange r, Addr page_bytes, const std::string &vma_name = "anon",
-        int fd = -1, off_t off = 0, int bus_signal = 0)
+        std::shared_ptr<MappedFileBacking> backing = nullptr,
+        off_t off = 0, int bus_signal = 0)
         : _addrRange(r),
           _pageBytes(page_bytes),
           _hostFileOffset(off),
@@ -56,9 +78,9 @@ class VMA
         DPRINTF(Vma, "Creating vma start %#x len %llu end %#x\n",
                 r.start(), r.size(), r.end());
 
-        if (fd != -1) {
+        if (backing) {
             _origHostBuf =
-                std::make_shared<MappedFileBuffer>(fd, r.size(), off);
+                std::make_shared<MappedFileBuffer>(backing, r.size(), off);
         }
 
         sanityCheck();
@@ -205,7 +227,8 @@ class VMA
     class MappedFileBuffer
     {
       public:
-        MappedFileBuffer(int fd, size_t length, off_t offset);
+        MappedFileBuffer(std::shared_ptr<MappedFileBacking> backing,
+                         size_t length, off_t offset);
         ~MappedFileBuffer();
 
         uint64_t getFileSize() const;
@@ -215,7 +238,7 @@ class VMA
         void *_buffer;       // Host buffer ptr
         size_t _length;      // Length of host mapping
         off_t _offset;       // Offset in file at which mapping starts
-        int _fd;             // Duplicated backing file descriptor
+        std::shared_ptr<MappedFileBacking> _backing;
     };
 };
 

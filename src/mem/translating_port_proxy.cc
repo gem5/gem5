@@ -111,6 +111,15 @@ TranslatingPortProxy::tryWriteBlob(
 }
 
 bool
+TranslatingPortProxy::tryWriteRange(Addr addr, uint64_t size) const
+{
+    constexpr auto mode = BaseMMU::Write;
+    return tryOnBlob(mode, _tc->getMMUPtr()->translateFunctional(
+            addr, size, _tc, mode, flags),
+        [](const auto &) {});
+}
+
+bool
 TranslatingPortProxy::tryMemsetBlob(Addr addr, uint8_t v, uint64_t size) const
 {
     constexpr auto mode = BaseMMU::Write;

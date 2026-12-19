@@ -32,7 +32,9 @@
 #include <fcntl.h>
 #include <unistd.h>
 
+#include <cstring>
 #include <list>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -128,7 +130,8 @@ class MemState : public Serializable
      * @param offset Offset in file in which region starts.
      */
     void mapRegion(Addr start_addr, Addr length,
-                   const std::string &name = "anon", int sim_fd = -1,
+                   const std::string &name = "anon",
+                   std::shared_ptr<MappedFileBacking> backing = nullptr,
                    Addr offset = 0, int bus_signal = 0);
 
     /**
@@ -228,27 +231,40 @@ class MemState : public Serializable
         int count;
         ScopedCheckpointSection sec(cp, "vmalist");
         paramIn(cp, "size", count);
+        std::map<std::string, std::shared_ptr<MappedFileBacking>> backings;
         for (int i = 0; i < count; ++i) {
             ScopedCheckpointSection sec(cp, csprintf("Vma%d", i));
             std::string name;
             Addr start;
             Addr end;
             off_t offset = 0;
-            int host_fd = -1;
+            std::shared_ptr<MappedFileBacking> backing;
             int bus_signal = 0;
             paramIn(cp, "name", name);
             if (optParamIn(cp, "fileOffset", offset, false)) {
-                host_fd = open(name.c_str(), O_RDONLY);
-                fatal_if(host_fd < 0,
-                         "Failed to open %s file "
-                         "while unserializing file-backed VMA\n", name);
+                auto it = backings.find(name);
+                if (it != backings.end()) {
+                    backing = it->second;
+                } else {
+                    int host_fd = open(name.c_str(), O_RDONLY);
+                    fatal_if(host_fd < 0,
+                             "Failed to open %s file "
+                             "while unserializing file-backed VMA\n", name);
+                    int error = 0;
+                    backing = MappedFileBacking::create(host_fd, error);
+                    close(host_fd);
+                    fatal_if(!backing,
+                             "Failed to duplicate %s while unserializing "
+                             "file-backed VMA: %s\n", name,
+                             strerror(error));
+                    backings.emplace(name, backing);
+                }
             }
             optParamIn(cp, "busSignal", bus_signal, false);
             paramIn(cp, "addrRangeStart", start);
             paramIn(cp, "addrRangeEnd", end);
             _vmaList.emplace_back(AddrRange(start, end), _pageBytes, name,
-                                  host_fd, offset, bus_signal);
-            close(host_fd);
+                                  backing, offset, bus_signal);
         }
     }
 
