@@ -57,6 +57,10 @@ from m5.util import (
 )
 from m5.util.custom_mesh_dot_writer import generate_dot
 
+from ...address_hash import (
+    AddressHash,
+    ConsecutiveAddressHash,
+)
 from ...chi.noc import NoC_Params as CHI_NoC_Params
 from ...chi.nodes.abstract_node import (
     CHI_NodeType,
@@ -89,6 +93,7 @@ class NoC_Params(CHI_NoC_Params):
     num_rows: int = 0
     num_cols: int = 0
     pairing: Sequence[Any] | None = None
+    hnf_hash: type[AddressHash] = ConsecutiveAddressHash
 
 
 class CustomMesh(SimpleNetwork):

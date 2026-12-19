@@ -10,9 +10,9 @@ jobs:
   # This job runs the stale action to close issues that have been inactive for 30 days.
   # It is scheduled to run every day at 1:30 AM UTC.
     close-stale-issues:
-        runs-on: ubuntu-24.04
+        runs-on: ubuntu-26.04
         steps:
-            - uses: actions/stale@v10
+            - uses: actions/stale@v11
               with:
                   close-issue-message: This issue is being closed because it has been inactive waiting for response for 30 days. If this is still an issue,
                       please open a new issue and reference this one.

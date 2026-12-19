@@ -34,7 +34,6 @@
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 from typing import (
-    Dict,
     List,
     Optional,
     Tuple,
@@ -198,8 +197,6 @@ class PrivateL1PrivateL2MeshCacheHierarchy(
 
         if num_hnfs < 1:
             raise ValueError("Number of HNFs must be at least 1.")
-        if num_hnfs & (num_hnfs - 1):
-            raise ValueError("Number of HNFs must be a power of 2.")
 
         cores = list(board.get_processor().get_cores())
 
@@ -360,6 +357,7 @@ class PrivateL1PrivateL2MeshCacheHierarchy(
                 dir_idx=idx,
                 mem_ranges=mem_ranges,
                 cache_line_size=board.get_cache_line_size(),
+                hashing_class=self._noc_params.hnf_hash,
             )
             directory = SimpleDirectory(
                 self.ruby_system.network,

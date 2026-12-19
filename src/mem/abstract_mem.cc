@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010-2012,2017-2019 ARM Limited
+ * Copyright (c) 2010-2012,2017-2019,2026 Arm Limited
  * All rights reserved
  *
  * The license below extends only to copyright in the software and shall
@@ -379,8 +379,11 @@ AbstractMemory::checkLockedAddrList(PacketPtr pkt)
 
 #if TRACING_ON
 static inline void
-tracePacket(System *sys, const char *label, PacketPtr pkt)
+tracePacket(AbstractMemory *mem, System *sys, const char *label, PacketPtr pkt)
 {
+    // Define name callable to be used in debug prints
+    auto name = [mem]() { return mem->name(); };
+
     int size = pkt->getSize();
     if (size == 1 || size == 2 || size == 4 || size == 8) {
         ByteOrder byte_order = sys->getGuestByteOrder();
@@ -397,7 +400,7 @@ tracePacket(System *sys, const char *label, PacketPtr pkt)
     DDUMP(MemoryAccess, pkt->getConstPtr<uint8_t>(), pkt->getSize());
 }
 
-#   define TRACE_PACKET(A) tracePacket(system(), A, pkt)
+#define TRACE_PACKET(A) tracePacket(this, system(), A, pkt)
 #else
 #   define TRACE_PACKET(A)
 #endif

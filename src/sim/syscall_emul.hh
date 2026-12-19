@@ -1,6 +1,7 @@
 /*
  * Copyright (c) 2012-2013, 2015, 2019-2021, 2023-2024 Arm Limited
  * Copyright (c) 2015 Advanced Micro Devices, Inc.
+ * Copyright (c) 2026 Google LLC
  * All rights reserved
  *
  * The license below extends only to copyright in the software and shall
@@ -85,6 +86,7 @@
 #include <unistd.h>
 
 #include <cerrno>
+#include <limits>
 #include <memory>
 #include <string>
 
@@ -106,6 +108,7 @@
 #include "sim/guest_abi.hh"
 #include "sim/process.hh"
 #include "sim/proxy_ptr.hh"
+#include "sim/se_workload.hh"
 #include "sim/syscall_debug_macros.hh"
 #include "sim/syscall_desc.hh"
 #include "sim/syscall_emul_buf.hh"
@@ -992,10 +995,10 @@ getcwdFunc(SyscallDesc *desc, ThreadContext *tc,
             return -ERANGE;
         }
         strncpy((char *)buf.bufferPtr(), cwd.c_str(), size);
-        result = cwd.length();
+        result = cwd.length() + 1;
     } else {
         if (getcwd((char *)buf.bufferPtr(), size)) {
-            result = strlen((char *)buf.bufferPtr());
+            result = strlen((char *)buf.bufferPtr()) + 1;
         } else {
             result = -1;
         }
@@ -1281,9 +1284,19 @@ sysinfoFunc(SyscallDesc *desc, ThreadContext *tc,
 {
     auto process = tc->getProcessPtr();
 
-    sysinfo->uptime = tc->getProcessPtr()->secondsSinceEpoch();
-    sysinfo->totalram = process->system->memSize();
-    sysinfo->mem_unit = 1;
+    auto &info = *sysinfo;
+    memset(&info, 0, sizeof(info));
+
+    info.uptime = process->secondsSinceEpoch();
+    info.totalram = process->seWorkload->memSize();
+    info.freeram = process->seWorkload->freeMemSize();
+    for (auto *thread : process->system->threads) {
+        if (thread->getProcessPtr() &&
+            thread->status() != ThreadContext::Halted) {
+            ++info.procs;
+        }
+    }
+    info.mem_unit = 1;
 
     return 0;
 }
@@ -1475,6 +1488,17 @@ mremapFunc(SyscallDesc *desc, ThreadContext *tc,
         return -EINVAL;
     }
 
+    // SE cannot duplicate shareable mappings (zero old length). Both
+    // lengths must remain nonzero when rounded in the guest size type.
+    constexpr Addr max_addr = std::numeric_limits<typename OS::size_t>::max();
+    const Addr max_length = max_addr - (page_bytes - 1);
+    if (!old_length || !new_length || old_length > max_length ||
+        new_length > max_length) {
+        warn("mremap failing: invalid length");
+        return -EINVAL;
+    }
+
+    old_length = roundUp(old_length, page_bytes);
     new_length = roundUp(new_length, page_bytes);
 
     if (new_length > old_length) {
@@ -2049,6 +2073,9 @@ readvFunc(SyscallDesc *desc, ThreadContext *tc,
     if (!ffdp)
         return -EBADF;
     int sim_fd = ffdp->getSimFD();
+    if (count > OS::TGT_UIO_MAXIOV) {
+        return -EINVAL;
+    }
 
     SETranslatingPortProxy prox(tc);
     auto tiov = std::make_unique<typename OS::tgt_iovec[]>(count);
@@ -2087,6 +2114,9 @@ writevFunc(SyscallDesc *desc, ThreadContext *tc,
     if (!hbfdp)
         return -EBADF;
     int sim_fd = hbfdp->getSimFD();
+    if (count > OS::TGT_UIO_MAXIOV) {
+        return -EINVAL;
+    }
 
     SETranslatingPortProxy prox(tc);
     auto hiov = std::make_unique<struct iovec[]>(count);
@@ -2379,6 +2409,38 @@ prlimitFunc(SyscallDesc *desc, ThreadContext *tc,
     return 0;
 }
 
+enum class TargetClockKind
+{
+    Realtime,
+    Monotonic,
+    Cpu,
+    Unsupported
+};
+
+template <class OS>
+TargetClockKind
+classifyTargetClock(int clk_id)
+{
+    switch (clk_id) {
+        case OS::TGT_CLOCK_REALTIME:
+        case OS::TGT_CLOCK_REALTIME_ALARM:
+        case OS::TGT_CLOCK_REALTIME_COARSE:
+        case OS::TGT_CLOCK_TAI:
+            return TargetClockKind::Realtime;
+        case OS::TGT_CLOCK_MONOTONIC:
+        case OS::TGT_CLOCK_MONOTONIC_COARSE:
+        case OS::TGT_CLOCK_MONOTONIC_RAW:
+        case OS::TGT_CLOCK_BOOTTIME:
+        case OS::TGT_CLOCK_BOOTTIME_ALARM:
+            return TargetClockKind::Monotonic;
+        case OS::TGT_CLOCK_PROCESS_CPUTIME:
+        case OS::TGT_CLOCK_THREAD_CPUTIME:
+            return TargetClockKind::Cpu;
+        default:
+            return TargetClockKind::Unsupported;
+    }
+}
+
 /// Target clock_gettime() function.
 template <class OS, typename TS = typename OS::timespec>
 SyscallReturn
@@ -2386,26 +2448,15 @@ clock_gettimeFunc(SyscallDesc *desc, ThreadContext *tc, int clk_id,
                   VPtr<TS> tp)
 {
     getElapsedTimeNano(tp->tv_sec, tp->tv_nsec);
-    switch (clk_id) {
-        case OS::TGT_CLOCK_REALTIME:
-        case OS::TGT_CLOCK_REALTIME_ALARM:
-        case OS::TGT_CLOCK_REALTIME_COARSE:
-        case OS::TGT_CLOCK_TAI:
-            tp->tv_sec += tc->getProcessPtr()->secondsSinceEpoch();
-            break;
-        case OS::TGT_CLOCK_MONOTONIC:
-        case OS::TGT_CLOCK_MONOTONIC_COARSE:
-        case OS::TGT_CLOCK_MONOTONIC_RAW:
-        case OS::TGT_CLOCK_BOOTTIME:
-        case OS::TGT_CLOCK_BOOTTIME_ALARM:
-            break;
-        case OS::TGT_CLOCK_PROCESS_CPUTIME:
-        case OS::TGT_CLOCK_THREAD_CPUTIME:
-            // In SE mode, simulated processes run without OS preemption,
-            // so CPU execution time is approximated by elapsed simulated time.
-            break;
-        default:
-            return -EINVAL;
+    const auto clock_kind = classifyTargetClock<OS>(clk_id);
+    if (clock_kind == TargetClockKind::Unsupported) {
+        return -EINVAL;
+    }
+    if (clock_kind == TargetClockKind::Realtime) {
+        tp->tv_sec += tc->getProcessPtr()->secondsSinceEpoch();
+    } else if (clock_kind == TargetClockKind::Cpu) {
+        // In SE mode, simulated processes run without OS preemption, so CPU
+        // execution time is approximated by elapsed simulated time.
     }
     tp->tv_sec = htog(tp->tv_sec, OS::byteOrder);
     tp->tv_nsec = htog(tp->tv_nsec, OS::byteOrder);
@@ -2419,6 +2470,10 @@ SyscallReturn
 clock_getresFunc(SyscallDesc *desc, ThreadContext *tc, int clk_id,
                  VPtr<typename OS::timespec> tp)
 {
+    if (classifyTargetClock<OS>(clk_id) == TargetClockKind::Unsupported) {
+        return -EINVAL;
+    }
+
     // Set resolution at ns, which is what clock_gettime() returns
     tp->tv_sec = 0;
     tp->tv_nsec = 1;
@@ -2589,41 +2644,47 @@ getrusageFunc(SyscallDesc *desc, ThreadContext *tc,
               int who /* THREAD, SELF, or CHILDREN */,
               VPtr<typename OS::rusage> rup)
 {
-    rup->ru_utime.tv_sec = 0;
-    rup->ru_utime.tv_usec = 0;
-    rup->ru_stime.tv_sec = 0;
-    rup->ru_stime.tv_usec = 0;
-    rup->ru_maxrss = 0;
-    rup->ru_ixrss = 0;
-    rup->ru_idrss = 0;
-    rup->ru_isrss = 0;
-    rup->ru_minflt = 0;
-    rup->ru_majflt = 0;
-    rup->ru_nswap = 0;
-    rup->ru_inblock = 0;
-    rup->ru_oublock = 0;
-    rup->ru_msgsnd = 0;
-    rup->ru_msgrcv = 0;
-    rup->ru_nsignals = 0;
-    rup->ru_nvcsw = 0;
-    rup->ru_nivcsw = 0;
+    auto initialize_rusage = [&rup]() {
+        rup->ru_utime.tv_sec = 0;
+        rup->ru_utime.tv_usec = 0;
+        rup->ru_stime.tv_sec = 0;
+        rup->ru_stime.tv_usec = 0;
+        rup->ru_maxrss = 0;
+        rup->ru_ixrss = 0;
+        rup->ru_idrss = 0;
+        rup->ru_isrss = 0;
+        rup->ru_minflt = 0;
+        rup->ru_majflt = 0;
+        rup->ru_nswap = 0;
+        rup->ru_inblock = 0;
+        rup->ru_oublock = 0;
+        rup->ru_msgsnd = 0;
+        rup->ru_msgrcv = 0;
+        rup->ru_nsignals = 0;
+        rup->ru_nvcsw = 0;
+        rup->ru_nivcsw = 0;
+    };
 
     switch (who) {
-      case OS::TGT_RUSAGE_SELF:
-        getElapsedTimeMicro(rup->ru_utime.tv_sec, rup->ru_utime.tv_usec);
-        rup->ru_utime.tv_sec = htog(rup->ru_utime.tv_sec, OS::byteOrder);
-        rup->ru_utime.tv_usec = htog(rup->ru_utime.tv_usec, OS::byteOrder);
-        break;
+        case OS::TGT_RUSAGE_SELF:
+            initialize_rusage();
+            getElapsedTimeMicro(rup->ru_utime.tv_sec, rup->ru_utime.tv_usec);
+            rup->ru_utime.tv_sec = htog(rup->ru_utime.tv_sec, OS::byteOrder);
+            rup->ru_utime.tv_usec = htog(rup->ru_utime.tv_usec, OS::byteOrder);
+            break;
 
-      case OS::TGT_RUSAGE_CHILDREN:
-        // do nothing.  We have no child processes, so they take no time.
-        break;
+        case OS::TGT_RUSAGE_CHILDREN:
+            initialize_rusage();
+            // do nothing.  We have no child processes, so they take no time.
+            break;
 
-      default:
-        // don't really handle THREAD or CHILDREN, but just warn and
-        // plow ahead
-        warn("getrusage() only supports RUSAGE_SELF.  Parameter %d ignored.",
-             who);
+        case OS::TGT_RUSAGE_THREAD:
+            initialize_rusage();
+            // Thread-specific resource usage is not modeled in SE mode.
+            break;
+
+        default:
+            return -EINVAL;
     }
 
     return 0;
@@ -3370,8 +3431,14 @@ rseqFunc(SyscallDesc *desc, ThreadContext *tc, VPtr<> rseq_ptr,
          uint32_t rseq_len, int flags, uint32_t sig)
 {
     // 1 is RSEQ_FLAG_UNREGISTER
+    if (flags & ~1) {
+        return -EINVAL;
+    }
     if (flags & 1) {
         return 0;
+    }
+    if (!rseq_ptr || rseq_len < 2 * sizeof(uint32_t)) {
+        return -EINVAL;
     }
 
     // Register

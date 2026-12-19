@@ -108,5 +108,13 @@ board = TestBoard(
     cache_hierarchy=None,
 )
 
+# Print the memory's theoretical peak bandwidth.
+peak_bandwidth = memory.get_peak_bandwidth()
+if peak_bandwidth is not None:
+    print(
+        "Theoretical peak bandwidth of the memory: "
+        f"{peak_bandwidth / 1e9:.2f} GB/s"
+    )
+
 simulator = Simulator(board=board)
 simulator.run()

@@ -266,7 +266,7 @@ MemCtrl::addToReadQueue(PacketPtr pkt,
             mem_pkt->burstHelper = burst_helper;
 
             assert(!readQueueFull(1));
-            stats.rdQLenPdf[totalReadQueueSize + respQueue.size()]++;
+            stats.rdQLenPdf[readOccupancy()]++;
 
             DPRINTF(MemCtrl, "Adding to read queue\n");
 
@@ -279,7 +279,7 @@ MemCtrl::addToReadQueue(PacketPtr pkt,
             mem_intr->readQueueSize++;
 
             // Update stats
-            stats.avgRdQLen = totalReadQueueSize + respQueue.size();
+            stats.avgRdQLen = readOccupancy();
         }
 
         // Starting address of next memory pkt (aligned to burst boundary)
@@ -522,6 +522,9 @@ MemCtrl::processRespondEvent(MemInterface* mem_intr,
 
     queue.pop_front();
 
+    // Update stats
+    stats.avgRdQLen = readOccupancy();
+
     if (!queue.empty()) {
         assert(queue.front()->readyTime >= curTick());
         assert(!resp_event.scheduled());
@@ -664,7 +667,7 @@ MemCtrl::pruneBurstTick()
     auto it = burstTicks.begin();
     while (it != burstTicks.end()) {
         auto current_it = it++;
-        if (curTick() > *current_it) {
+        if (getBurstWindow(curTick()) > *current_it) {
             DPRINTF(MemCtrl, "Removing burstTick for %d\n", *current_it);
             burstTicks.erase(current_it);
         }
@@ -1109,6 +1112,9 @@ MemCtrl::processNextReqEvent(MemInterface* mem_intr,
                     mem_pkt->readyTime - mem_pkt->entryTime);
 
         mem_intr->writeQueueSize--;
+
+        // Update stats
+        stats.avgWrQLen = totalWriteQueueSize;
 
         // remove the request from the queue - the iterator is no longer valid
         writeQueue[mem_pkt->qosValue()].erase(to_write);

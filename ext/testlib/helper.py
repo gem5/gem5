@@ -53,85 +53,25 @@ import sys
 import tempfile
 import threading
 import time
-from collections import namedtuple
 from collections.abc import MutableSet
 
 
-class TimedWaitPID:
-    """Utility to monkey-patch os.waitpid() with os.wait4().
+class _TimedPopen(subprocess.Popen):
+    """Collect CPU usage for this child without replacing os.waitpid."""
 
-    This allows process usage time to be obtained directly from the OS
-    when used with APIs, such as `subprocess`, which use os.waitpid to
-    join child processes.
+    usage = None
 
-    The resource usage data from os.wait4() is stored in a functor and
-    can be obtained using the get_time_for_pid() method.
+    def _try_wait(self, wait_flags):
+        # Popen.wait() holds the wait lock and handles the exit status.
+        try:
+            pid, status, usage = os.wait4(self.pid, wait_flags)
+        except ChildProcessError:
+            # Match Popen when the child's exit status is unavailable.
+            return self.pid, 0
 
-    To avoid unbounded memory usage, the time record is deleted after
-    it is read.
-
-    """
-
-    TimeRecord = namedtuple("_TimeRecord", "user_time system_time")
-
-    class Wrapper:
-        def __init__(self):
-            self._time_for_pid = {}
-            self._access_lock = threading.Lock()
-
-        def __call__(self, pid, options):
-            pid, status, resource_usage = os.wait4(pid, options)
-            with self._access_lock:
-                self._time_for_pid[pid] = TimedWaitPID.TimeRecord(
-                    resource_usage.ru_utime, resource_usage.ru_stime
-                )
-            return (pid, status)
-
-        def has_time_for_pid(self, pid):
-            with self._access_lock:
-                return pid in self._time_for_pid
-
-        def get_time_for_pid(self, pid):
-            with self._access_lock:
-                if pid not in self._time_for_pid:
-                    raise Exception(f"No resource usage for pid {pid}")
-                time_for_pid = self._time_for_pid[pid]
-                del self._time_for_pid[pid]
-                return time_for_pid
-
-    _wrapper = None
-    _wrapper_lock = threading.Lock()
-    _original_os_waitpid = None
-
-    @staticmethod
-    def install():
-        with TimedWaitPID._wrapper_lock:
-            if TimedWaitPID._wrapper is None:
-                TimedWaitPID._wrapper = TimedWaitPID.Wrapper()
-            if TimedWaitPID._original_os_waitpid is None:
-                TimedWaitPID._original_os_waitpid = os.waitpid
-                os.waitpid = TimedWaitPID._wrapper
-
-    @staticmethod
-    def restore():
-        with TimedWaitPID._wrapper_lock:
-            if TimedWaitPID._original_os_waitpid is not None:
-                os.waitpid = TimedWaitPID._original_os_waitpid
-                TimedWaitPID._original_os_waitpid = None
-
-    @staticmethod
-    def has_time_for_pid(pid):
-        with TimedWaitPID._wrapper_lock:
-            return TimedWaitPID._wrapper.has_time_for_pid(pid)
-
-    @staticmethod
-    def get_time_for_pid(pid):
-        with TimedWaitPID._wrapper_lock:
-            return TimedWaitPID._wrapper.get_time_for_pid(pid)
-
-
-# Patch os.waitpid()
-TimedWaitPID.install()
+        if pid == self.pid:
+            self.usage = usage
+        return pid, status
 
 
 # TODO Tear out duplicate logic from the sandbox IOManager
@@ -173,7 +113,8 @@ def log_call(logger, command, time, *popenargs, **kwargs):
 
     kwargs["stdout"] = subprocess.PIPE
     kwargs["stderr"] = subprocess.PIPE
-    p = subprocess.Popen(command, *popenargs, **kwargs)
+    popen = subprocess.Popen if time is None else _TimedPopen
+    p = popen(command, *popenargs, **kwargs)
 
     def log_output(log_callback, pipe, redirects=tuple()):
         # Read iteractively, don't allow input to fill the pipe.
@@ -199,10 +140,9 @@ def log_call(logger, command, time, *popenargs, **kwargs):
     stdout_thread.join()
     stderr_thread.join()
 
-    if time is not None and TimedWaitPID.has_time_for_pid(p.pid):
-        resource_usage = TimedWaitPID.get_time_for_pid(p.pid)
-        time["user_time"] = resource_usage.user_time
-        time["system_time"] = resource_usage.system_time
+    if time is not None and p.usage is not None:
+        time["user_time"] = p.usage.ru_utime
+        time["system_time"] = p.usage.ru_stime
 
     # Return the return exit code of the process.
     if retval != 0:
@@ -497,13 +437,20 @@ def _filter_file_inplace(fname, dir, filters):
     Filter the given file writing filtered lines out to a temporary file, then
     copy that tempfile back into the original file.
     """
-    _, tfname = tempfile.mkstemp(dir=dir, text=True)
-    with open(tfname, "w") as tempfile_:
+    tfname = _filter_file_to_temp(fname, dir, filters)
+    _copy_file_keep_perms(tfname, fname)
+
+
+def _filter_file_to_temp(fname, dir, filters):
+    """
+    Filter the given file into a new temporary file in dir, leaving the
+    original unchanged. Returns the name of the temporary file.
+    """
+    fd, tfname = tempfile.mkstemp(dir=dir, text=True)
+    with os.fdopen(fd, "w") as tempfile_:
         for line in _filter_file(fname, filters):
             tempfile_.write(line)
-
-    # Now filtered output is into tempfile_
-    _copy_file_keep_perms(tfname, fname)
+    return tfname
 
 
 def diff_out_file(ref_file, out_file, logger, ignore_regexes=tuple()):
@@ -515,11 +462,17 @@ def diff_out_file(ref_file, out_file, logger, ignore_regexes=tuple()):
         raise OSError("%s doesn't exist in output directory" % out_file)
 
     _filter_file_inplace(out_file, os.path.dirname(out_file), ignore_regexes)
-    _filter_file_inplace(ref_file, os.path.dirname(out_file), ignore_regexes)
+    # The reference file can be shared by tests that run in parallel (e.g.
+    # all CPU models of one workload), so filter a private copy of it. An
+    # in-place rewrite truncates the file, and a concurrent diff can then
+    # see it empty.
+    ref_file = _filter_file_to_temp(
+        ref_file, os.path.dirname(out_file), ignore_regexes
+    )
 
     # try :
-    _, tfname = tempfile.mkstemp(dir=os.path.dirname(out_file), text=True)
-    with open(tfname, "r+") as tempfile_:
+    fd, tfname = tempfile.mkstemp(dir=os.path.dirname(out_file), text=True)
+    with os.fdopen(fd, "r+") as tempfile_:
         try:
             log_call(
                 logger,
@@ -627,25 +580,16 @@ def run_gcovr(
         "separate",
         "--root",
         base_dir,
-        "--object-directory",
-        build_target_dir,
         "--gcov-ignore-parse-errors=suspicious_hits.warn",
         "--gcov-ignore-parse-errors=negative_hits.warn",
         "--xml",
         os.path.join(gcovr_outdir, gcov_result_xml_name),
         "-j",
         test_threads,
+        # Limit the search to this build. Without an explicit search
+        # path, gcovr also scans every other build under --root.
+        build_target_dir,
     ]
-
-    # Prevent gcovr from looking at builds other than the one used by
-    # the current test. E.g. If the current test uses `build/ALL`, but
-    # NULL is also in the `build` directory, then `build/NULL` will be
-    # excluded. This prevents errors when running gcovr.
-    curr_built_isas = isas_in_build_dir(os.path.dirname(build_target_dir))
-    for dir in curr_built_isas:
-        if dir != isa:
-            command.append("--gcov-exclude-directory")
-            command.append(f'"{os.path.dirname(build_target_dir)}/{dir}$"')
     log_call(
         log,
         command,

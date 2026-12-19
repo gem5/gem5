@@ -130,23 +130,23 @@ memory.addParams({
 cpu_cache_link = sst.Link("cpu_l1_cache_link")
 cpu_cache_link.connect(
     (cache_port, "port", cache_link_latency),
-    (cache_bus, "high_network_0", cache_link_latency)
+    (cache_bus, "highlink0", cache_link_latency)
 )
 system_cache_link = sst.Link("system_cache_link")
 system_cache_link.connect(
     (system_port, "port", cache_link_latency),
-    (cache_bus, "high_network_1", cache_link_latency)
+    (cache_bus, "highlink1", cache_link_latency)
 )
 cache_bus_cache_link = sst.Link("cache_bus_cache_link")
 cache_bus_cache_link.connect(
-    (cache_bus, "low_network_0", cache_link_latency),
-    (l1_cache, "high_network_0", cache_link_latency)
+    (cache_bus, "lowlink0", cache_link_latency),
+    (l1_cache, "highlink", cache_link_latency)
 )
 # L1 <-> mem
 cache_mem_link = sst.Link("l1_cache_mem_link")
 cache_mem_link.connect(
-    (l1_cache, "low_network_0", cache_link_latency),
-    (memctrl, "direct_link", cache_link_latency)
+    (l1_cache, "lowlink", cache_link_latency),
+    (memctrl, "highlink", cache_link_latency)
 )
 
 # enable Statistics

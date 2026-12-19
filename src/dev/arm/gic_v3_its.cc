@@ -37,6 +37,7 @@
 
 #include "dev/arm/gic_v3_its.hh"
 
+#include <algorithm>
 #include <cassert>
 #include <functional>
 
@@ -1276,23 +1277,42 @@ void
 Gicv3Its::moveAllPendingState(
     Gicv3Redistributor *rd1, Gicv3Redistributor *rd2)
 {
-    const uint64_t largest_lpi_id = 1ULL << (rd1->lpiIDBits + 1);
-    const uint64_t table_size = largest_lpi_id / 8;
-    auto lpi_pending_table = std::make_unique<uint8_t[]>(table_size);
+    if (!rd1 || !rd2 || rd1 == rd2 || !rd1->EnableLPIs || !rd2->EnableLPIs) {
+        return;
+    }
 
-    // Copying the pending table from redistributor 1 to redistributor 2
-    rd1->memProxy->readBlob(
-        rd1->lpiPendingTablePtr, lpi_pending_table.get(),
-        table_size);
+    const uint64_t rd1_table_size = (1ULL << (rd1->lpiIDBits + 1)) / 8;
+    const uint64_t rd2_table_size = (1ULL << (rd2->lpiIDBits + 1)) / 8;
+    const uint64_t first_lpi_byte = Gicv3Redistributor::SMALLEST_LPI_ID / 8;
+    const uint64_t copy_end = std::min(rd1_table_size, rd2_table_size);
 
-    rd2->memProxy->writeBlob(
-        rd2->lpiPendingTablePtr, lpi_pending_table.get(),
-        table_size);
+    if (copy_end > first_lpi_byte) {
+        const uint64_t lpi_bytes = copy_end - first_lpi_byte;
+        auto rd1_pending_table = std::make_unique<uint8_t[]>(lpi_bytes);
+        auto rd2_pending_table = std::make_unique<uint8_t[]>(lpi_bytes);
 
-    // Clearing pending table in redistributor 2
-    rd1->memProxy->memsetBlob(
-        rd1->lpiPendingTablePtr, 0,
-        table_size);
+        // Merging LPI pending bytes from redistributor 1 into redistributor 2
+        rd1->memProxy->readBlob(rd1->lpiPendingTablePtr + first_lpi_byte,
+                                rd1_pending_table.get(), lpi_bytes);
+
+        rd2->memProxy->readBlob(rd2->lpiPendingTablePtr + first_lpi_byte,
+                                rd2_pending_table.get(), lpi_bytes);
+
+        for (uint64_t i = 0; i < lpi_bytes; ++i) {
+            rd2_pending_table[i] |= rd1_pending_table[i];
+        }
+
+        rd2->memProxy->writeBlob(rd2->lpiPendingTablePtr + first_lpi_byte,
+                                 rd2_pending_table.get(), lpi_bytes);
+    }
+
+    // Clearing LPI pending bytes in redistributor 1
+    if (rd1_table_size > first_lpi_byte) {
+        rd1->memProxy->memsetBlob(rd1->lpiPendingTablePtr + first_lpi_byte, 0,
+                                  rd1_table_size - first_lpi_byte);
+    }
+
+    rd1->resetLpiHppi();
 
     rd2->updateDistributor();
 }

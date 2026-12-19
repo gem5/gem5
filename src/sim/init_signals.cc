@@ -44,6 +44,7 @@
 #include <sys/types.h>
 #include <unistd.h>
 
+#include <atomic>
 #include <cctype>
 #include <csignal>
 #include <cstring>
@@ -62,6 +63,7 @@
 #include "base/atomicio.hh"
 #include "base/cprintf.hh"
 #include "base/logging.hh"
+#include "base/output.hh"
 #include "debug/ExternalSignal.hh"
 #include "sim/async.hh"
 #include "sim/backtrace.hh"
@@ -146,10 +148,34 @@ dumprstStatsHandler(int sigtype)
 void
 exitNowHandler(int sigtype)
 {
+    // Immediately exit gem5 on multiple SIGINTS
+    static std::atomic<int> interrupts{0};
+    if (interrupts.fetch_add(1, std::memory_order_seq_cst) > 0) {
+        STATIC_ERR("Second interrupt received, gem5 exiting immediately.\n");
+        _exit(128 + sigtype);
+    }
     async_event = true;
     async_exit = true;
+    warn("Interrupt received, gem5 will exit.\n");
     /* Wake up some event queue to handle event */
     getEventQueue(0)->wakeup();
+}
+
+/**
+ * Write out buffered output (e.g. a .gz debug trace) before the process
+ * dies. flushAll() closes the .gz streams, so only call this on a fatal
+ * path. Closing a .gz file frees memory; if the heap is corrupt, the
+ * malloc lock may be held and the close would block forever. The alarm
+ * turns such a hang into termination by SIGALRM. It is cancelled once
+ * the flush is done, so it cannot cut short a core dump.
+ */
+static void
+flushOutputsBeforeDying()
+{
+    std::signal(SIGALRM, SIG_DFL);
+    alarm(10);
+    simout.flushAll();
+    alarm(0);
 }
 
 /// Abort signal handler.
@@ -165,6 +191,7 @@ abortHandler(int sigtype)
     }
 
     print_backtrace();
+    flushOutputsBeforeDying();
     raiseFatalSignal(sigtype);
 }
 
@@ -175,6 +202,9 @@ segvHandler(int sigtype)
     STATIC_ERR("gem5 has encountered a segmentation fault!\n\n");
 
     print_backtrace();
+    // Best effort: the heap may be corrupt, but the handler is installed
+    // with SA_RESETHAND, so a second fault here just ends the process.
+    flushOutputsBeforeDying();
     raiseFatalSignal(SIGSEGV);
 }
 

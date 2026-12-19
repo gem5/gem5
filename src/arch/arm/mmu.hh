@@ -135,7 +135,7 @@ class MMU : public BaseMMU
 
         /** Returns the current VMID
          * (information stored in the VTTBR_EL2 register) */
-        vmid_t getVMID(ThreadContext *tc) const;
+        static vmid_t getVMID(ThreadContext *tc);
 
         MMU *mmu;
         bool isStage2 = false;

@@ -32,7 +32,6 @@
 #include <typeinfo>
 #include <vector>
 
-#include "base/cprintf.hh"
 #include "systemc/ext/core/sc_interface.hh"
 #include "systemc/ext/core/sc_port.hh"
 
@@ -155,6 +154,11 @@ class Port
 
     void finalize();
     void regPort();
+
+    void beforeEndOfElaboration();
+    void endOfElaboration();
+    void startOfSimulation();
+    void endOfSimulation();
 
     int size() { return _size; }
     int maxSize() { return _maxSize ? _maxSize : _size; }

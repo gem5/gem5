@@ -30,6 +30,7 @@ import sys
 import m5
 from m5.objects import (
     AddrRange,
+    BadAddr,
     Bridge,
     DDR3_1600_8x8,
     HiFive,
@@ -45,8 +46,20 @@ from m5.objects import (
     SystemXBar,
     VoltageDomain,
 )
-from m5.objects.RiscvCPU import RiscvAtomicSimpleCPU
+from m5.objects.RiscvCPU import (
+    RiscvAtomicSimpleCPU,
+    RiscvMinorCPU,
+    RiscvO3CPU,
+    RiscvTimingSimpleCPU,
+)
 from m5.util.convert import toMemorySize
+
+cpu_types = {
+    "atomic": RiscvAtomicSimpleCPU,
+    "timing": RiscvTimingSimpleCPU,
+    "minor": RiscvMinorCPU,
+    "o3": RiscvO3CPU,
+}
 
 parser = argparse.ArgumentParser(
     description="Run a RISC-V bare-metal unit-test binary."
@@ -57,6 +70,12 @@ parser.add_argument(
     default="128MiB",
     help="Amount of memory to attach to the test system.",
 )
+parser.add_argument(
+    "--cpu",
+    choices=list(cpu_types),
+    default="atomic",
+    help="The CPU model to run the binary on.",
+)
 
 args = parser.parse_args()
 
@@ -64,7 +83,7 @@ memory_start = 0x7FFFF000
 reset_vector_size = 0x1000
 
 system = RiscvSystem()
-system.mem_mode = "atomic"
+system.mem_mode = "atomic" if args.cpu == "atomic" else "timing"
 system.mem_ranges = [
     AddrRange(
         start=memory_start,
@@ -79,6 +98,8 @@ system.workload = RiscvBareMetal(
 
 system.iobus = IOXBar()
 system.membus = SystemXBar()
+system.membus.badaddr_responder = BadAddr()
+system.membus.default = system.membus.badaddr_responder.pio
 system.system_port = system.membus.cpu_side_ports
 
 system.platform = HiFive()
@@ -110,7 +131,7 @@ system.cpu_clk_domain = SrcClockDomain(
     clock="1GHz", voltage_domain=system.cpu_voltage_domain
 )
 
-system.cpu = RiscvAtomicSimpleCPU(clk_domain=system.cpu_clk_domain, cpu_id=0)
+system.cpu = cpu_types[args.cpu](clk_domain=system.cpu_clk_domain, cpu_id=0)
 system.cpu.icache_port = system.membus.cpu_side_ports
 system.cpu.dcache_port = system.membus.cpu_side_ports
 system.cpu.createInterruptController()

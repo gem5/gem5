@@ -234,8 +234,7 @@ SignaturePath::calculateLookaheadConfidence(PatternEntry const &sig,
 
 void
 SignaturePath::calculatePrefetch(const PrefetchInfo &pfi,
-                                 std::vector<AddrPriority> &addresses,
-                                 const CacheAccessor &cache)
+                                 std::vector<AddrPriority> &addresses)
 {
     Addr request_addr = pfi.getAddr();
     Addr ppn = request_addr / pageBytes;

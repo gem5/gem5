@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2012-2013, 2018-2019, 2023-2025 Arm Limited
+ * Copyright (c) 2012-2013, 2018-2019, 2023-2026 Arm Limited
  * All rights reserved.
  *
  * The license below extends only to copyright in the software and shall
@@ -12,6 +12,7 @@
  * modified or unmodified, in source code or in binary form.
  *
  * Copyright (c) 2003-2005 The Regents of The University of Michigan
+ * Copyright (c) 2026 Google LLC
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -45,6 +46,8 @@
 
 #include "mem/cache/base.hh"
 
+#include <algorithm>
+
 #include "base/compiler.hh"
 #include "base/logging.hh"
 #include "debug/Cache.hh"
@@ -77,6 +80,19 @@ BaseCache::CacheResponsePort::CacheResponsePort(const std::string &_name,
       blocked(false), mustSendRetry(false),
       sendRetryEvent([this]{ processSendRetry(); }, _name)
 {
+}
+
+void
+BaseCache::CacheAccessorImpl::notifyPrefetchReady()
+{
+    if (cache.prefetcher && cache.mshrQueue.canPrefetch() &&
+        !cache.isBlocked()) {
+        Tick next_pf_time = std::max(cache.prefetcher->nextPrefetchReadyTime(),
+                                     cache.clockEdge());
+        if (next_pf_time != MaxTick) {
+            cache.schedMemSideSendEvent(next_pf_time);
+        }
+    }
 }
 
 BaseCache::BaseCache(const BaseCacheParams &p, unsigned blk_size)
@@ -132,6 +148,7 @@ BaseCache::BaseCache(const BaseCacheParams &p, unsigned blk_size)
     tags->tagsInit();
     if (prefetcher) {
         prefetcher->setParentInfo(system, getProbeManager(), getBlockSize());
+        prefetcher->setCacheAccessor(&accessor);
     }
 
     fatal_if(compressor && !dynamic_cast<CompressedTags*>(tags),
@@ -188,11 +205,7 @@ BaseCache::CacheResponsePort::processSendRetry()
 Addr
 BaseCache::regenerateBlkAddr(CacheBlk* blk)
 {
-    if (blk != tempBlock) {
-        return tags->regenerateBlkAddr(blk);
-    } else {
-        return tempBlock->getAddr();
-    }
+    return tags->blkAlign(blk->getOriginalAddr());
 }
 
 void
@@ -658,12 +671,7 @@ BaseCache::recvTimingResp(PacketPtr pkt)
 
             // Request the bus for a prefetch if this deallocation freed enough
             // MSHRs for a prefetch to take place
-            if (prefetcher && mshrQueue.canPrefetch() && !isBlocked()) {
-                Tick next_pf_time = std::max(
-                    prefetcher->nextPrefetchReadyTime(), clockEdge());
-                if (next_pf_time != MaxTick)
-                    schedMemSideSendEvent(next_pf_time);
-            }
+            accessor.notifyPrefetchReady();
         }
 
         // if we used temp block, check to see if its valid and then clear it
@@ -1156,6 +1164,18 @@ BaseCache::satisfyRequest(PacketPtr pkt, CacheBlk *blk, bool, bool)
     // invalidate their blocks after receiving them.
     // assert(!pkt->needsWritable() || blk->isSet(CacheBlk::WritableBit));
     assert(pkt->getOffset(blkSize) + pkt->getSize() <= blkSize);
+
+    // Compressed data is only updated on writebacks (see
+    // updateCompressionData()), so writes and atomics satisfied here leave
+    // the block's compressed size and co-allocation state unchanged
+    if (compressor && pkt->isWrite() && blk != tempBlock) {
+        warn_once("%s: compressed cache directly satisfied a write or "
+                  "atomic request (%s). The block is not recompressed, so "
+                  "its compressed size may be stale. Cache compression is "
+                  "only supported in caches whose data is updated through "
+                  "writebacks (e.g., not first-level caches).",
+                  name(), pkt->cmdString());
+    }
 
     // Check RMW operations first since both isRead() and
     // isWrite() will be true for them

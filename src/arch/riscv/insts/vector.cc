@@ -28,6 +28,7 @@
 
 #include "arch/riscv/insts/vector.hh"
 
+#include <algorithm>
 #include <sstream>
 #include <string>
 
@@ -256,7 +257,48 @@ VectorGatherMicroInst::generateDisassembly(
     if (numVs1Regs > 1) {
         ss << "-" << registerName(srcRegIdx(numVs2Regs + numVs1Regs - 1));
     }
+    if (machInst.vm == 0) {
+        ss << ", v0.t";
+    }
+    return ss.str();
+}
 
+std::string
+VectorNarrowingMacroInst::generateDisassembly(
+    Addr pc, const loader::SymbolTable *symtab) const
+{
+    std::stringstream ss;
+    ss << mnemonic << ' ' << registerName(vecRegClass[machInst.vd]) << ", "
+       << registerName(vecRegClass[machInst.vs2]);
+    if (machInst.funct3 == 0x3) { // OPIVI
+        ss << ", " << machInst.vecimm;
+    } else if (machInst.funct3 == 0x4) { // OPIVX
+        ss << ", " << registerName(intRegClass[machInst.rs1]);
+    } else if (machInst.funct3 == 0x0) { // OPIVV
+        ss << ", " << registerName(vecRegClass[machInst.vs1]);
+    }
+    if (machInst.vm == 0) {
+        ss << ", v0.t";
+    }
+    return ss.str();
+}
+
+std::string
+VectorNarrowingMicroInst::generateDisassembly(
+    Addr pc, const loader::SymbolTable *symtab) const
+{
+    std::stringstream ss;
+    ss << mnemonic << ' ' << registerName(destRegIdx(0)) << ", ";
+    ss << registerName(srcRegIdx(0));
+    if (numVs2Regs > 1) {
+        ss << "-" << registerName(srcRegIdx(numVs2Regs - 1));
+    }
+    if (machInst.funct3 == 0x3) { // OPIVI
+        ss << ", " << machInst.vecimm;
+    } else if (machInst.funct3 == 0x4 ||
+               machInst.funct3 == 0x0) { // OPIVX, OPIVV
+        ss << ", " << registerName(srcRegIdx(numVs2Regs));
+    }
     if (machInst.vm == 0) {
         ss << ", v0.t";
     }
@@ -619,14 +661,26 @@ uint32_t
 VlFFTrimVlMicroOp::calcVl() const
 {
     uint32_t vl = 0;
-    for (uint8_t i=0; i<microIdx; i++) {
-        VleMicroInst& micro = static_cast<VleMicroInst&>(*microops[i]);
-        vl += micro.faultIdx;
-
-        if (micro.trimVl)
-            break;
+    for (uint32_t i = 0; i < microIdx; i++) {
+        if (microops[i]->opClass() ==
+            SimdUnitStrideSegmentedFaultOnlyFirstLoadOp) {
+            const auto &micro =
+                static_cast<const VlSegMicroInst &>(*microops[i]);
+            vl += micro.faultIdx;
+            if (micro.trimVl) {
+                break;
+            }
+        } else {
+            const auto &micro =
+                static_cast<const VleMicroInst &>(*microops[i]);
+            vl += micro.faultIdx;
+            if (micro.trimVl) {
+                break;
+            }
+        }
     }
-    return vl;
+    // Count only complete segments in the contiguous raw-slot prefix.
+    return vl / (machInst.nf + 1);
 }
 
 Fault
@@ -675,6 +729,84 @@ VlFFTrimVlMicroOp::generateDisassembly(Addr pc,
     std::stringstream ss;
     ss << mnemonic << " vl";
     return ss.str();
+}
+
+namespace
+{
+
+/**
+ * Shared fault-only-first handling for the RISC-V unit-stride (vle*ff) and
+ * segmented (vlseg*ff) fault-only-first loads.
+ *
+ * Per the RVV spec such an access only traps when element 0 faults.  If a
+ * later element faults the trap is suppressed and vl is trimmed down to the
+ * leading elements that loaded cleanly.  The trailing VlFFTrimVlMicroOp later
+ * reads back trimVl/faultIdx from every load microop to compute the new vl.
+ *
+ * This runs from StaticInst::handleMemFault() so that it is applied both when
+ * the fault is returned synchronously (atomic CPU) and when it is delivered
+ * asynchronously after translation (timing CPU).
+ *
+ * @param fault     Fault raised by the memory access.
+ * @param vaddr     Virtual address the access was initiated at, i.e. the EA
+ *                  of element 0 of this microop.
+ * @param elem_offset Offset of this microop in raw EEW slots relative to
+ *                    the start of the entire access.
+ * @param micro_vl  Number of elements this microop covers.
+ * @param eew_bytes Size of a single element in bytes.
+ * @param num_fields Number of fields per segment; 1 for unit-stride loads.
+ * @param trim_vl   Set when the fault is suppressed.
+ * @param fault_idx Receives the index of the first faulting element within
+ *                  this microop (== number of cleanly loaded elements).
+ * @return NoFault if the fault was suppressed, otherwise the original fault.
+ */
+Fault
+faultOnlyFirstTrim(const Fault &fault, Addr vaddr, uint32_t elem_offset,
+                   uint32_t micro_vl, uint64_t eew_bytes, uint32_t num_fields,
+                   bool &trim_vl, uint32_t &fault_idx)
+{
+    Addr fault_addr;
+    if (fault != NoFault && getFaultVAddr(fault, fault_addr)) {
+        assert(fault_addr >= vaddr);
+        // Clamp to this access's slot count so an out-of-range fault
+        // address cannot inflate vl.
+        fault_idx =
+            std::min<uint64_t>((fault_addr - vaddr) / eew_bytes, micro_vl);
+        // All fields of a segment belong to the same architectural element.
+        if ((elem_offset + fault_idx) / num_fields != 0) {
+            trim_vl = true;
+            return NoFault;
+        }
+    }
+    return fault;
+}
+
+} // anonymous namespace
+
+Fault
+VleMicroInst::handleMemFault(const Fault &fault, Addr vaddr) const
+{
+    // Only fault-only-first loads may suppress a fault; every other
+    // unit-stride load must take the fault normally.
+    if (opClass() != SimdUnitStrideFaultOnlyFirstLoadOp) {
+        return fault;
+    }
+
+    return faultOnlyFirstTrim(
+        fault, vaddr, microIdx * (vlen / width_EEW(machInst.width)), microVl,
+        width_EEW(machInst.width) / 8, 1, trimVl, faultIdx);
+}
+
+Fault
+VlSegMicroInst::handleMemFault(const Fault &fault, Addr vaddr) const
+{
+    if (opClass() != SimdUnitStrideSegmentedFaultOnlyFirstLoadOp) {
+        return fault;
+    }
+
+    return faultOnlyFirstTrim(fault, vaddr, elemOffset, microVl,
+                              width_EEW(machInst.width) / 8, numFields, trimVl,
+                              faultIdx);
 }
 
 std::string VlSegMacroInst::generateDisassembly(Addr pc,
@@ -966,11 +1098,14 @@ VCpyVsMicroInst::generateDisassembly(Addr pc,
     return ss.str();
 }
 
-VPinVdMicroInst::VPinVdMicroInst(ExtMachInst _machInst, uint32_t _microIdx,
-                                 uint32_t _numVdPins, uint32_t _elen,
+VPinVdMicroInst::VPinVdMicroInst(ExtMachInst _machInst, uint32_t _vdRegOffset,
+                                 uint32_t _elemGroupIdx, uint32_t _numVdPins,
+                                 uint32_t _eewb, uint32_t _elen,
                                  uint32_t _vlen)
     : VectorArithMicroInst("vpinvd_v_micro", _machInst, SimdMiscOp, 0,
-                           _microIdx, _elen, _vlen)
+                           _elemGroupIdx, _elen, _vlen),
+      vdRegOffset(_vdRegOffset),
+      eewb(_eewb)
 {
     setRegIdxArrays(
         reinterpret_cast<RegIdArrayPtr>(
@@ -980,11 +1115,11 @@ VPinVdMicroInst::VPinVdMicroInst(ExtMachInst _machInst, uint32_t _microIdx,
 
     _numSrcRegs = 0;
     _numDestRegs = 0;
-    setDestRegIdx(_numDestRegs++, vecRegClass[_machInst.vd + _microIdx]);
+    setDestRegIdx(_numDestRegs++, vecRegClass[_machInst.vd + vdRegOffset]);
     _numTypedDestRegs[VecRegClass]++;
 
     if (!_machInst.vtype8.vta || (!_machInst.vm && !_machInst.vtype8.vma)) {
-        setSrcRegIdx(_numSrcRegs++, vecRegClass[_machInst.vd + _microIdx]);
+        setSrcRegIdx(_numSrcRegs++, vecRegClass[_machInst.vd + vdRegOffset]);
     }
 
     if (!_machInst.vm) {
@@ -1005,42 +1140,43 @@ VPinVdMicroInst::execute(ExecContext* xc, trace::InstRecord* traceData) const
     if (update_fault != NoFault) { return update_fault; }
 
     const uint32_t vl = machInst.vl;
-    const uint32_t sewb = getSew(machInst.vtype8.vsew) >> 3;
-    const uint32_t micro_vlmax = vtype_VLMAX(machInst.vtype8, vlen, true);
-    const uint32_t micro_vl = std::min(vl - micro_vlmax*microIdx, micro_vlmax);
-    const uint32_t active_bytes = micro_vl * sewb;
-    const uint32_t total_bytes  = micro_vlmax*sewb;
+    const uint32_t micro_vlmax = (vlen >> 3) / eewb;
+    const uint32_t micro_vl =
+        std::min(vl - micro_vlmax * microIdx, micro_vlmax);
+    const uint32_t active_bytes = micro_vl * eewb;
+    const uint32_t total_bytes = micro_vlmax * eewb;
 
     vreg_t& vd_container = *(vreg_t *)xc->getWritableRegOperand(this, 0);
     uint8_t* vd = vd_container.as<uint8_t>();
 
     // tail/mask policy: both undisturbed if one is, 1s if none
-    uint8_t* old_vd;
+    vreg_t old_vd_container;
+    uint8_t *old_vd = nullptr;
     if (!machInst.vtype8.vta || (!machInst.vm && !machInst.vtype8.vma)) {
-        vreg_t old_vd_container;
         xc->getRegOperand(this, 0, &old_vd_container);
         old_vd = old_vd_container.as<uint8_t>();
     }
 
     // apply tail policy
     if (machInst.vtype8.vta && (machInst.vm || machInst.vtype8.vma)) {
-        memset(vd+active_bytes, 0xff, total_bytes-active_bytes);
+        memset(vd + active_bytes, 0xff, total_bytes - active_bytes);
     } else {
-        memcpy(vd+active_bytes, old_vd+active_bytes, total_bytes-active_bytes);
+        memcpy(vd + active_bytes, old_vd + active_bytes,
+               total_bytes - active_bytes);
     }
 
     // apply mask policy
     if (!machInst.vm) {
         vreg_t v0_container;
-        xc->getRegOperand(this, _numSrcRegs-1, &v0_container);
+        xc->getRegOperand(this, _numSrcRegs - 1, &v0_container);
         uint8_t* v0 = v0_container.as<uint8_t>();
 
-        for (uint32_t i=0; i<micro_vl; i++) {
-            if (!machInst.vm && !elem_mask(v0, i + microIdx*micro_vlmax)) {
+        for (uint32_t i = 0; i < micro_vl; i++) {
+            if (!elem_mask(v0, i + microIdx * micro_vlmax)) {
                 if (machInst.vtype8.vma && machInst.vtype8.vta) {
-                    memset(vd + i*sewb, 0xff, sewb);
+                    memset(vd + i * eewb, 0xff, eewb);
                 } else {
-                    memcpy(vd + i*sewb, old_vd + i*sewb, sewb);
+                    memcpy(vd + i * eewb, old_vd + i * eewb, eewb);
                 }
             }
         }

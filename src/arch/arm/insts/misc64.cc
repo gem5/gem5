@@ -1156,14 +1156,20 @@ std::unordered_map<MiscRegIndex, TlbiOp64::TlbiFunc> TlbiOp64::tlbiOps = {
             const TranslationRegime regime = ELIsInHost(tc, EL0) ?
                 TranslationRegime::EL20 : TranslationRegime::EL10;
 
+            // Check for Force Broadcast. Ignored if HCR_EL2.TGE == 1
+            HCR hcr = tc->readMiscReg(MISCREG_HCR_EL2);
+            bool shareable =
+                currEL(tc) == EL1 && EL2Enabled(tc) && hcr.fb && !hcr.tge;
+
             const TlbiAttr attrs = fnxsAttrs(tc) ?
                 TlbiAttr::ExcludeXS : TlbiAttr::None;
 
-            TlbiOp64::tlbiVa(tc, value,
+            TlbiOp64::tlbiVa(
+                tc, value,
                 securityStateAtEL(tc, translationEl(regime)), // secure
-                regime, // regime
-                false, // shareable
-                true, // last level only
+                regime,                                       // regime
+                shareable,                                    // shareable
+                true,   // last level only
                 attrs); // attrs
         }
     },

@@ -13,6 +13,7 @@
  * modified or unmodified, in source code or in binary form.
  *
  * Copyright (c) 2004-2005 The Regents of The University of Michigan
+ * Copyright (c) 2026 Google LLC
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -530,6 +531,7 @@ Commit::squashAll(ThreadID tid)
 
     toIEW->commitInfo[tid].mispredictInst = NULL;
     toIEW->commitInfo[tid].squashInst = NULL;
+    toIEW->commitInfo[tid].clearFetchBuffer = true;
 
     set(toIEW->commitInfo[tid].pc, pc[tid]);
 }
@@ -547,6 +549,7 @@ Commit::squashFromTrap(ThreadID tid)
     toIEW->commitInfo[tid].trapPending = false;
 
     trapSquash[tid] = false;
+    squashAfterInst[tid] = nullptr;
 
     commitStatus[tid] = ROBSquashing;
     cpu->activityThisCycle();
@@ -561,6 +564,10 @@ Commit::squashFromTC(ThreadID tid)
 
     thread[tid]->noSquashFromTC = false;
     assert(!thread[tid]->trapPending);
+
+    // This squash replaces any pending squash-after request, since both
+    // squash everything after the last committed instruction.
+    squashAfterInst[tid] = nullptr;
 
     commitStatus[tid] = ROBSquashing;
     cpu->activityThisCycle();

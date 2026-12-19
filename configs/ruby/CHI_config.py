@@ -50,6 +50,10 @@ import math
 import m5
 from m5.objects import *
 
+from gem5.components.cachehierarchies.address_hash import (
+    ConsecutiveAddressHash,
+)
+
 
 # Declare caches and controller types used by the protocol
 # Notice tag and data accesses are not concurrent, so the a cache hit
@@ -770,25 +774,22 @@ class CHI_HNF(CHI_Node):
         pairing = None
 
     _addr_ranges = {}
+    _address_hash = ConsecutiveAddressHash()
 
     @classmethod
     def createAddrRanges(cls, sys_mem_ranges, cache_line_size, hnfs):
-        # Create the HNFs interleaved addr ranges
-        block_size_bits = int(math.log(cache_line_size, 2))
-        llc_bits = int(math.log(len(hnfs), 2))
-        numa_bit = block_size_bits + llc_bits - 1
+        # Create the HNFs hashed addr ranges
+        mapping = cls._address_hash.map(
+            sys_mem_ranges,
+            len(hnfs),
+            cache_line_size,
+        )
+        cache_start_index_bit = int(math.log(cache_line_size, 2)) + 1
         for i, hnf in enumerate(hnfs):
-            ranges = []
-            for r in sys_mem_ranges:
-                addr_range = AddrRange(
-                    r.start,
-                    size=r.size(),
-                    intlvHighBit=numa_bit,
-                    intlvBits=llc_bits,
-                    intlvMatch=i,
-                )
-                ranges.append(addr_range)
-            cls._addr_ranges[hnf] = (ranges, numa_bit)
+            cls._addr_ranges[hnf] = (
+                mapping[i],
+                cache_start_index_bit,
+            )
 
     @classmethod
     def getAddrRanges(cls, hnf_idx):
@@ -800,11 +801,11 @@ class CHI_HNF(CHI_Node):
     def __init__(self, hnf_idx, ruby_system, llcache_type, parent):
         super().__init__(ruby_system)
 
-        addr_ranges, intlvHighBit = self.getAddrRanges(hnf_idx)
+        addr_ranges, cache_start_index_bit = self.getAddrRanges(hnf_idx)
         # All ranges should have the same interleaving
         assert len(addr_ranges) >= 1
 
-        ll_cache = llcache_type(start_index_bit=intlvHighBit + 1)
+        ll_cache = llcache_type(start_index_bit=cache_start_index_bit)
         self._cntrl = CHI_HNFController(
             ruby_system, ll_cache, NULL, addr_ranges
         )

@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2014-2015, 2022-2023 Arm Limited
+ * Copyright (c) 2026 Google LLC
  * All rights reserved
  *
  * The license below extends only to copyright in the software and shall
@@ -83,7 +84,11 @@ Queued::DeferredPacket::startTranslation(BaseMMU *mmu)
     if (!ongoingTranslation) {
         ongoingTranslation = true;
         // Prefetchers only operate in Timing mode
-        mmu->translateTiming(translationRequest, tc, this, BaseMMU::Read);
+        // Use the ITLB for instruction prefetches.
+        const BaseMMU::Mode mode = translationRequest->isInstFetch()
+                                       ? BaseMMU::Execute
+                                       : BaseMMU::Read;
+        mmu->translateTiming(translationRequest, tc, this, mode);
     }
 }
 
@@ -94,7 +99,7 @@ Queued::DeferredPacket::finish(const Fault &fault,
     assert(ongoingTranslation);
     ongoingTranslation = false;
     bool failed = (fault != NoFault);
-    owner->translationComplete(this, failed, *cache);
+    owner->translationComplete(this, failed);
 }
 
 Queued::Queued(const QueuedPrefetcherParams &p)
@@ -205,7 +210,7 @@ Queued::notify(const CacheAccessProbeArg &acc, const PrefetchInfo &pfi)
 
     // Calculate prefetches given this access
     std::vector<AddrPriority> addresses;
-    calculatePrefetch(pfi, addresses, cache);
+    calculatePrefetch(pfi, addresses);
 
     // Get the maximu number of prefetches that we are allowed to generate
     size_t max_pfs = getMaxPermittedPrefetches(addresses.size());
@@ -232,7 +237,7 @@ Queued::notify(const CacheAccessProbeArg &acc, const PrefetchInfo &pfi)
             DPRINTF(HWPrefetch, "Found a pf candidate addr: %#x, "
                     "inserting into prefetch queue.\n", new_pfi.getAddr());
             // Create and insert the request
-            insert(pkt, new_pfi, addr_prio.second, cache);
+            insert(pkt, new_pfi, addr_prio.second);
             num_pfs += 1;
             if (num_pfs == max_pfs) {
                 break;
@@ -273,21 +278,24 @@ Queued::getPacket()
 
 Queued::QueuedStats::QueuedStats(statistics::Group *parent)
     : statistics::Group(parent),
-    ADD_STAT(pfIdentified, statistics::units::Count::get(),
-             "number of prefetch candidates identified"),
-    ADD_STAT(pfBufferHit, statistics::units::Count::get(),
-             "number of redundant prefetches already in prefetch queue"),
-    ADD_STAT(pfInCache, statistics::units::Count::get(),
-             "number of redundant prefetches already in cache/mshr dropped"),
-    ADD_STAT(pfRemovedDemand, statistics::units::Count::get(),
-             "number of prefetches dropped due to a demand for the same "
-             "address"),
-    ADD_STAT(pfRemovedFull, statistics::units::Count::get(),
-             "number of prefetches dropped due to prefetch queue size"),
-    ADD_STAT(pfSpanPage, statistics::units::Count::get(),
-             "number of prefetches that crossed the page"),
-    ADD_STAT(pfUsefulSpanPage, statistics::units::Count::get(),
-             "number of prefetches that is useful and crossed the page")
+      ADD_STAT(pfIdentified, statistics::units::Count::get(),
+               "number of prefetch candidates identified"),
+      ADD_STAT(pfBufferHit, statistics::units::Count::get(),
+               "number of redundant prefetches already in prefetch queue"),
+      ADD_STAT(pfInCache, statistics::units::Count::get(),
+               "number of redundant prefetches already in cache/mshr dropped"),
+      ADD_STAT(pfRemovedDemand, statistics::units::Count::get(),
+               "number of prefetches dropped due to a demand for the same "
+               "address"),
+      ADD_STAT(pfRemovedFull, statistics::units::Count::get(),
+               "number of prefetches dropped due to prefetch queue size"),
+      ADD_STAT(pfRemovedFullTranslating, statistics::units::Count::get(),
+               "number of new prefetches dropped because the queue was full "
+               "of prefetches with an ongoing translation"),
+      ADD_STAT(pfSpanPage, statistics::units::Count::get(),
+               "number of prefetches that crossed the page"),
+      ADD_STAT(pfUsefulSpanPage, statistics::units::Count::get(),
+               "number of prefetches that is useful and crossed the page")
 {
 }
 
@@ -308,8 +316,7 @@ Queued::processMissingTranslations(unsigned max)
 }
 
 void
-Queued::translationComplete(DeferredPacket *dp, bool failed,
-                            const CacheAccessor &cache)
+Queued::translationComplete(DeferredPacket *dp, bool failed)
 {
     auto it = pfqMissingTranslation.begin();
     while (it != pfqMissingTranslation.end()) {
@@ -326,9 +333,15 @@ Queued::translationComplete(DeferredPacket *dp, bool failed,
                 it->translationRequest->getPaddr());
         Addr target_paddr = it->translationRequest->getPaddr();
         // check if this prefetch is already redundant
-        if (cacheSnoop &&
-                (cache.inCache(target_paddr, it->pfInfo.isSecure()) ||
-                 cache.inMissQueue(target_paddr, it->pfInfo.isSecure()))) {
+        bool in_cache = false;
+        if (cacheSnoop) {
+            gem5_assert(cacheAccessor != nullptr);
+            in_cache =
+                cacheAccessor->inCache(target_paddr, it->pfInfo.isSecure()) ||
+                cacheAccessor->inMissQueue(target_paddr,
+                                           it->pfInfo.isSecure());
+        }
+        if (in_cache) {
             statsQueued.pfInCache++;
             DPRINTF(HWPrefetch, "Dropping redundant in "
                     "cache/MSHR prefetch addr:%#x\n", target_paddr);
@@ -393,8 +406,7 @@ Queued::createPrefetchRequest(Addr addr, PrefetchInfo const &pfi,
 }
 
 void
-Queued::insert(const PacketPtr &pkt, PrefetchInfo &new_pfi,
-               int32_t priority, const CacheAccessor &cache)
+Queued::insert(const PacketPtr &pkt, PrefetchInfo &new_pfi, int32_t priority)
 {
     if (queueFilter) {
         if (alreadyInQueue(pfq, new_pfi, priority)) {
@@ -462,17 +474,21 @@ Queued::insert(const PacketPtr &pkt, PrefetchInfo &new_pfi,
             return;
         }
     }
-    if (has_target_pa && cacheSnoop &&
-            (cache.inCache(target_paddr, new_pfi.isSecure()) ||
-             cache.inMissQueue(target_paddr, new_pfi.isSecure()))) {
-        statsQueued.pfInCache++;
-        DPRINTF(HWPrefetch, "Dropping redundant in "
-                "cache/MSHR prefetch addr:%#x\n", target_paddr);
-        return;
+    if (has_target_pa && cacheSnoop) {
+        gem5_assert(cacheAccessor != nullptr);
+        if (cacheAccessor->inCache(target_paddr, new_pfi.isSecure()) ||
+            cacheAccessor->inMissQueue(target_paddr, new_pfi.isSecure())) {
+            statsQueued.pfInCache++;
+            DPRINTF(HWPrefetch,
+                    "Dropping redundant in "
+                    "cache/MSHR prefetch addr:%#x\n",
+                    target_paddr);
+            return;
+        }
     }
 
     /* Create the packet and find the spot to insert it */
-    DeferredPacket dpp(this, new_pfi, 0, priority, cache);
+    DeferredPacket dpp(this, new_pfi, 0, priority);
     if (has_target_pa) {
         Tick pf_time = curTick() + clockPeriod() * latency;
         dpp.createPkt(target_paddr, blkSize, requestorId, tagPrefetch,
@@ -498,24 +514,41 @@ Queued::addToQueue(std::list<DeferredPacket> &queue,
     /* Verify prefetch buffer space for request */
     if (queue.size() == queueSize) {
         statsQueued.pfRemovedFull++;
-        /* Lowest priority packet */
+        /*
+         * Lowest priority packet. Skip the packets with an ongoing
+         * translation: the MMU keeps a pointer to them and calls finish()
+         * on them when the translation ends.
+         */
         iterator it = queue.end();
         panic_if (it == queue.begin(),
             "Prefetch queue is both full and empty!");
-        --it;
+        do {
+            --it;
+        } while (it->ongoingTranslation && it != queue.begin());
+        if (it->ongoingTranslation) {
+            /* Every queued packet waits for its translation */
+            statsQueued.pfRemovedFullTranslating++;
+            DPRINTF(HWPrefetch,
+                    "Prefetch queue full of ongoing "
+                    "translations, dropping new packet, addr: %#x\n",
+                    dpp.pfInfo.getAddr());
+            delete dpp.pkt;
+            dpp.pkt = nullptr;
+            return;
+        }
         /* Look for oldest in that level of priority */
-        panic_if (it == queue.begin(),
-            "Prefetch queue is full with 1 element!");
         iterator prev = it;
-        bool cont = true;
         /* While not at the head of the queue */
-        while (cont && prev != queue.begin()) {
+        while (prev != queue.begin()) {
             prev--;
             /* While at the same level of priority */
-            cont = prev->priority == it->priority;
-            if (cont)
+            if (prev->priority != it->priority) {
+                break;
+            }
+            if (!prev->ongoingTranslation) {
                 /* update pointer */
                 it = prev;
+            }
         }
         DPRINTF(HWPrefetch, "Prefetch queue full, removing lowest priority "
                             "oldest packet, addr: %#x\n",it->pfInfo.getAddr());
