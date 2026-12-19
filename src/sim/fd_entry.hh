@@ -33,6 +33,7 @@
 #define __FD_ENTRY_HH__
 
 #include <memory>
+#include <mutex>
 #include <ostream>
 #include <string>
 
@@ -42,6 +43,13 @@ namespace gem5
 {
 
 class EmulatedDriver;
+class MappedFileBacking;
+
+struct MmapBackingCache
+{
+    std::mutex mutex;
+    std::weak_ptr<MappedFileBacking> backing;
+};
 
 
 /**
@@ -130,12 +138,14 @@ class FileFDEntry: public HBFDEntry
     FileFDEntry(int sim_fd, int flags, std::string const& file_name,
                 uint64_t file_offset, bool close_on_exec = false)
         : HBFDEntry(flags, sim_fd, close_on_exec),
-          _fileName(file_name), _fileOffset(file_offset)
+          _fileName(file_name), _fileOffset(file_offset),
+          _mmapBackingCache(std::make_shared<MmapBackingCache>())
     { _class = FDClass::fd_file; }
 
     FileFDEntry(FileFDEntry const& reg, bool close_on_exec = false)
         : HBFDEntry(reg._flags, reg._simFD, close_on_exec),
-          _fileName(reg._fileName), _fileOffset(reg._fileOffset)
+          _fileName(reg._fileName), _fileOffset(reg._fileOffset),
+          _mmapBackingCache(reg._mmapBackingCache)
     { _class = FDClass::fd_file; }
 
     std::shared_ptr<FDEntry>
@@ -147,6 +157,7 @@ class FileFDEntry: public HBFDEntry
     std::string const& getFileName() const { return _fileName; }
     uint64_t getFileOffset() const { return _fileOffset; }
     mode_t getFileMode() const { return _mode; }
+    std::shared_ptr<MappedFileBacking> getMmapBacking(int &error) const;
 
     void setFileName(std::string const& file_name) { _fileName = file_name; }
     void setFileOffset(uint64_t f_off) { _fileOffset = f_off; }
@@ -159,6 +170,7 @@ class FileFDEntry: public HBFDEntry
     std::string _fileName;
     uint64_t _fileOffset;
     mode_t _mode;
+    std::shared_ptr<MmapBackingCache> _mmapBackingCache;
 };
 
 /**

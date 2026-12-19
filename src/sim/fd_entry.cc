@@ -31,10 +31,28 @@
 
 #include "sim/fd_entry.hh"
 
+#include <mutex>
+
 #include "sim/serialize.hh"
+#include "sim/vma.hh"
 
 namespace gem5
 {
+
+std::shared_ptr<MappedFileBacking>
+FileFDEntry::getMmapBacking(int &error) const
+{
+    std::lock_guard<std::mutex> lock(_mmapBackingCache->mutex);
+    if (auto backing = _mmapBackingCache->backing.lock()) {
+        error = 0;
+        return backing;
+    }
+
+    auto backing = MappedFileBacking::create(_simFD, error);
+    if (backing)
+        _mmapBackingCache->backing = backing;
+    return backing;
+}
 
 void
 FDEntry::serialize(CheckpointOut &cp) const
