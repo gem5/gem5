@@ -750,6 +750,9 @@ RiscvKvmCPU::handleKvmExitRiscvCSR()
 
         const RegVal write_data_masked = write_data & arch_write_mask;
         RegVal reg_data_all = tc->readMiscReg(metadata.physIndex);
+        if (metadata.physIndex == MISCREG_IP) {
+            reg_data_all = isa.readSoftwareIP();
+        }
         if (csr == CSR_FCSR) {
             reg_data_all = tc->readMiscReg(MISCREG_FFLAGS) |
                            (tc->readMiscReg(MISCREG_FRM) << FRM_OFFSET);
@@ -764,7 +767,7 @@ RiscvKvmCPU::handleKvmExitRiscvCSR()
                 tc->setMiscReg(MISCREG_FRM, bits(write_data_masked, 7, 5));
                 break;
             case CSR_HVIP: {
-                INTERRUPT mip = tc->readMiscReg(MISCREG_IP);
+                INTERRUPT mip = isa.readSoftwareIP();
                 mip.vssi = (new_reg_data_all & VSSI_MASK) >> 2;
                 tc->setMiscReg(MISCREG_IP, mip);
                 new_reg_data_all &= ~VSSI_MASK;
@@ -1069,6 +1072,13 @@ RiscvKvmCPU::updateTCCSR()
             mstatus = (mstatus & ~kvmSstatusMask) | (value & kvmSstatusMask);
             tc->setMiscRegNoEffect(MISCREG_STATUS, mstatus);
         } else if (ri.gem5Idx == MISCREG_IE || ri.gem5Idx == MISCREG_IP) {
+            if (ri.gem5Idx == MISCREG_IP) {
+                // KVM's SIP.SEIP mirrors the external interrupt injected
+                // by gem5. Keep gem5's software-writable SEIP bit rather
+                // than copying the external signal into it.
+                value = (value & ~SupervisorIPWriteBits) |
+                        (riscvIsa().readSoftwareIP() & SupervisorIPWriteBits);
+            }
             // Use setMiscReg so the Interrupts controller is updated
             tc->setMiscReg(ri.gem5Idx, value);
         } else {
