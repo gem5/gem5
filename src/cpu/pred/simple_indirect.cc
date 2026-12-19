@@ -1,6 +1,7 @@
 /*
  * Copyright (c) 2014 ARM Limited
  * Copyright (c) 2022-2023 The University of Edinburgh
+ * Copyright (c) 2026 Google LLC
  * All rights reserved
  *
  * The license below extends only to copyright in the software and shall
@@ -39,6 +40,7 @@
 #include "cpu/pred/simple_indirect.hh"
 
 #include "base/intmath.hh"
+#include "base/types.hh"
 #include "debug/Indirect.hh"
 
 namespace gem5
@@ -129,7 +131,6 @@ SimpleIndirectPredictor::lookup(ThreadID tid, InstSeqNum sn,
     IndirectHistory *history = static_cast<IndirectHistory*>(i_history);
 
     history->pcAddr = pc;
-    history->was_indirect = true;
 
     /** Do the prediction for indirect branches (no returns) */
     const PCStateBase *target = nullptr;
@@ -199,6 +200,13 @@ SimpleIndirectPredictor::update(ThreadID tid, InstSeqNum sn, Addr pc,
                            bool squash, bool taken, const PCStateBase& target,
                            BranchType br_type, void * &i_history)
 {
+    // Only histories already recorded by update() own a path history entry.
+    // A history created here (e.g. after a squashed placeholder lookup) has
+    // not pushed anything that a squash may pop.
+    const bool had_path_entry =
+        (i_history != nullptr) &&
+        static_cast<IndirectHistory *>(i_history)->was_indirect;
+
     // If there is no history we did not use the indirect predictor yet.
     // Create one
     if (i_history==nullptr) {
@@ -206,6 +214,9 @@ SimpleIndirectPredictor::update(ThreadID tid, InstSeqNum sn, Addr pc,
     }
     IndirectHistory *history = static_cast<IndirectHistory*>(i_history);
     assert(history!=nullptr);
+    if (history->pcAddr == MaxAddr) {
+        history->pcAddr = pc;
+    }
 
     DPRINTF(Indirect, "Update sn:%i PC:%#x, squash:%i, ghr:%#x,path sz:%i\n",
                sn, pc, squash, history->ghr, threadInfo[tid].pathHist.size());
@@ -223,7 +234,7 @@ SimpleIndirectPredictor::update(ThreadID tid, InstSeqNum sn, Addr pc,
 
         /** For indirect branches recalculate index and tag */
         if (history->was_indirect) {
-            if (!threadInfo[tid].pathHist.empty()) {
+            if (had_path_entry && !threadInfo[tid].pathHist.empty()) {
                 threadInfo[tid].pathHist.pop_back();
             }
 
