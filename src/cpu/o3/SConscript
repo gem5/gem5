@@ -46,6 +46,7 @@ Import('*')
 if env['CONF']['BUILD_ISA']:
     SimObject('FUPool.py', sim_objects=['FUPool'])
     SimObject('FuncUnitConfig.py', sim_objects=[])
+    SimObject('MemDepUnit.py', sim_objects=['MemDepUnit'])
     SimObject('BaseO3CPU.py', sim_objects=['BaseO3CPU'])
     SimObject('IQUnit.py', sim_objects=['IQUnit'],
         enums=['IQInsertionPolicy'])

@@ -1,4 +1,4 @@
-# Copyright (c) 2016, 2019, 2025 Arm Limited
+# Copyright (c) 2016, 2019, 2025-2026 Arm Limited
 # Copyright (c) 2022-2023 The University of Edinburgh
 # Copyright (c) 2026 Google LLC
 # All rights reserved.
@@ -48,6 +48,7 @@ from m5.objects.FUPool import *
 from m5.objects.IndexingPolicies import *
 from m5.objects.IQUnit import *
 from m5.objects.LSQOccupancy import *
+from m5.objects.MemDepUnit import *
 from m5.objects.ReplacementPolicies import *
 from m5.objects.SMT import *
 from m5.params import *
@@ -59,6 +60,14 @@ class BaseO3CPU(BaseCPU):
     type = "BaseO3CPU"
     cxx_class = "gem5::o3::CPU"
     cxx_header = "cpu/o3/cpu.hh"
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+
+        if not self.memDepUnit:
+            self.memDepUnit = [
+                MemDepUnit() for _ in range(int(self.numThreads))
+            ]
 
     @classmethod
     def memory_mode(cls):
@@ -165,26 +174,6 @@ class BaseO3CPU(BaseCPU):
         "Should dependency violations be checked for "
         "loads & stores or just stores",
     )
-    store_set_clear_period = Param.Unsigned(
-        250000,
-        "Number of load/store insts before the dep predictor "
-        "should be invalidated",
-    )
-    LFSTSize = Param.Unsigned(1024, "Last fetched store table size")
-    SSITSize = Param.MemorySize("1024", "Store set ID table size")
-    SSITAssoc = Param.Unsigned(1, "SSIT table associativity")
-    SSITReplPolicy = Param.BaseReplacementPolicy(
-        LRURP(), "SSIT replacement policy"
-    )
-    SSITIndexingPolicy = Param.BaseIndexingPolicy(
-        SetAssociative(
-            size=Parent.SSITSize * 4,
-            assoc=Parent.SSITAssoc,
-            entry_size=4,
-        ),
-        "SSIT indexing policy",
-    )
-
     numRobs = Param.Unsigned(1, "Number of Reorder Buffers")
 
     numPhysIntRegs = Param.Unsigned(
@@ -201,6 +190,9 @@ class BaseO3CPU(BaseCPU):
     # most ISAs don't use condition-code regs, so default is 0
     numPhysCCRegs = Param.Unsigned(0, "Number of physical cc registers")
     instQueues = VectorParam.IQUnit(IQUnit(), "Vector of IQs")
+    memDepUnit = VectorParam.MemDepUnit(
+        [], "Vector of memory dependence units"
+    )
     iqInsertionPolicy = Param.IQInsertionPolicy(
         "FirstMatch", "Policy for inserting instructions to IQs"
     )

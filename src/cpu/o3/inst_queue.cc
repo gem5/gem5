@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2011-2014, 2017-2020, 2025 Arm Limited
+ * Copyright (c) 2011-2014, 2017-2020, 2025-2026 Arm Limited
  * Copyright (c) 2013 Advanced Micro Devices, Inc.
  * All rights reserved.
  *
@@ -249,6 +249,7 @@ InstructionQueue::InstructionQueue(CPU *cpu_ptr, IEW *iew_ptr,
       iewStage(iew_ptr),
       iqs(params.instQueues),
       insertionPolicy(params.iqInsertionPolicy),
+      memDepUnit(params.memDepUnit),
       numThreads(params.numThreads),
       totalWidth(params.issueWidth),
       commitToIEWDelay(params.commitToIEWDelay),
@@ -273,10 +274,14 @@ InstructionQueue::InstructionQueue(CPU *cpu_ptr, IEW *iew_ptr,
     // Resize the register scoreboard.
     regScoreboard.resize(numPhysRegs);
 
-    //Initialize Mem Dependence Units
-    for (ThreadID tid = 0; tid < MaxThreads; tid++) {
-        memDepUnit[tid].init(params, tid, cpu_ptr);
-        memDepUnit[tid].setIQ(this);
+    fatal_if(memDepUnit.size() != numThreads,
+             "%s: memDepUnit size (%d) must match numThreads (%d).\n", name(),
+             memDepUnit.size(), numThreads);
+
+    // Initialize Mem Dependence Units
+    for (ThreadID tid = 0; tid < numThreads; tid++) {
+        memDepUnit[tid]->initThread(tid);
+        memDepUnit[tid]->setIQ(this);
     }
 
     resetState();
@@ -580,7 +585,7 @@ InstructionQueue::isDrained() const
                    instsToExecute.empty() &&
                    wbOutstanding == 0;
     for (ThreadID tid = 0; tid < numThreads; ++tid)
-        drained = drained && memDepUnit[tid].isDrained();
+        drained = drained && memDepUnit[tid]->isDrained();
 
     return drained;
 }
@@ -591,7 +596,7 @@ InstructionQueue::drainSanityCheck() const
     assert(dependGraph.empty());
     assert(instsToExecute.empty());
     for (ThreadID tid = 0; tid < numThreads; ++tid)
-        memDepUnit[tid].drainSanityCheck();
+        memDepUnit[tid]->drainSanityCheck();
 }
 
 void
@@ -776,7 +781,7 @@ InstructionQueue::insert(const DynInstPtr &new_inst)
     addToProducers(new_inst);
 
     if (new_inst->isMemRef()) {
-        memDepUnit[new_inst->threadNumber].insert(new_inst);
+        memDepUnit[new_inst->threadNumber]->insert(new_inst);
     } else {
         addIfReady(new_inst);
     }
@@ -818,7 +823,7 @@ InstructionQueue::insertNonSpec(const DynInstPtr &new_inst)
     // If it's a memory instruction, add it to the memory dependency
     // unit.
     if (new_inst->isMemRef()) {
-        memDepUnit[new_inst->threadNumber].insertNonSpec(new_inst);
+        memDepUnit[new_inst->threadNumber]->insertNonSpec(new_inst);
     }
 
     ++iqStats.nonSpecInstsAdded;
@@ -827,7 +832,7 @@ InstructionQueue::insertNonSpec(const DynInstPtr &new_inst)
 void
 InstructionQueue::insertBarrier(const DynInstPtr &barr_inst)
 {
-    memDepUnit[barr_inst->threadNumber].insertBarrier(barr_inst);
+    memDepUnit[barr_inst->threadNumber]->insertBarrier(barr_inst);
 
     insertNonSpec(barr_inst);
 }
@@ -1081,7 +1086,7 @@ InstructionQueue::scheduleReadyInsts()
                 // complete.
                 issuing_inst->clearInIQ();
             } else {
-                memDepUnit[tid].issue(issuing_inst);
+                memDepUnit[tid]->issue(issuing_inst);
             }
 
             listOrder.erase(order_it++);
@@ -1127,7 +1132,7 @@ InstructionQueue::scheduleNonSpec(const InstSeqNum &inst)
     if (!(*inst_it).second->isMemRef()) {
         addIfReady((*inst_it).second);
     } else {
-        memDepUnit[tid].nonSpecInstReady((*inst_it).second);
+        memDepUnit[tid]->nonSpecInstReady((*inst_it).second);
     }
 
     (*inst_it).second = NULL;
@@ -1218,7 +1223,7 @@ InstructionQueue::wakeDependents(const DynInstPtr &completed_inst)
     // instruction at this point since we know it executed without issues.
     ThreadID tid = completed_inst->threadNumber;
     if (completed_inst->isMemRef()) {
-        memDepUnit[tid].completeInst(completed_inst);
+        memDepUnit[tid]->completeInst(completed_inst);
 
         DPRINTF(IQ, "Completing mem instruction PC: %s [sn:%llu]\n",
                 completed_inst->pcState(), completed_inst->seqNum);
@@ -1228,7 +1233,7 @@ InstructionQueue::wakeDependents(const DynInstPtr &completed_inst)
     } else if (completed_inst->isReadBarrier() ||
                completed_inst->isWriteBarrier()) {
         // Completes a non mem ref barrier
-        memDepUnit[tid].completeInst(completed_inst);
+        memDepUnit[tid]->completeInst(completed_inst);
     }
 
     int dependents = 0;
@@ -1307,19 +1312,19 @@ InstructionQueue::rescheduleMemInst(const DynInstPtr &resched_inst)
     resched_inst->translationCompleted(false);
 
     resched_inst->clearCanIssue();
-    memDepUnit[resched_inst->threadNumber].reschedule(resched_inst);
+    memDepUnit[resched_inst->threadNumber]->reschedule(resched_inst);
 }
 
 void
 InstructionQueue::replayMemInst(const DynInstPtr &replay_inst)
 {
-    memDepUnit[replay_inst->threadNumber].replay();
+    memDepUnit[replay_inst->threadNumber]->replay();
 }
 
 void
 InstructionQueue::replaySingleMemInst(const DynInstPtr &replay_inst)
 {
-    memDepUnit[replay_inst->threadNumber].replay(replay_inst);
+    memDepUnit[replay_inst->threadNumber]->replay(replay_inst);
 }
 
 void
@@ -1386,7 +1391,7 @@ InstructionQueue::violation(const DynInstPtr &store,
         const DynInstPtr &faulting_load)
 {
     iqIOStats.intInstQueueWrites++;
-    memDepUnit[store->threadNumber].violation(store, faulting_load);
+    memDepUnit[store->threadNumber]->violation(store, faulting_load);
 }
 
 unsigned
@@ -1412,7 +1417,7 @@ InstructionQueue::squash(ThreadID tid)
     doSquash(tid);
 
     // Also tell the memory dependence unit to squash.
-    memDepUnit[tid].squash(squashedSeqNum[tid], tid);
+    memDepUnit[tid]->squash(squashedSeqNum[tid], tid);
 }
 
 void
@@ -1658,7 +1663,7 @@ InstructionQueue::addIfReady(const DynInstPtr &inst)
 
             // Message to the mem dependence unit that this instruction has
             // its registers ready.
-            memDepUnit[inst->threadNumber].regsReady(inst);
+            memDepUnit[inst->threadNumber]->regsReady(inst);
 
             return;
         }

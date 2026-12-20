@@ -357,8 +357,6 @@ class NeoverseV2(ArmO3CPU):
     SQEntries = 80
 
     LSQDepCheckShift = 0
-    LFSTSize = 1024
-    SSITSize = "1024"
 
     branchPred = NeoverseV2_BP()
     mmu = NeoverseMMU()
