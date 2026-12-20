@@ -742,6 +742,20 @@ class RiscvISA(BaseISA):
             if not self._is_supported(extension)
         ]
 
+    def get_mmu_type(self):
+        if "S" not in self.privilege_mode_set.value:
+            return "riscv,none"
+
+        if self._effective_riscv_type() == "RV32":
+            return "riscv,none"
+
+        _, _, effective = self._configured_extensions()
+        if "Sv57" in effective:
+            return "riscv,sv57"
+        if "Sv48" in effective:
+            return "riscv,sv48"
+        return "riscv,sv39"
+
     def get_isa_string(self):
         base_extensions = []
         # check for the base ISA type

@@ -335,7 +335,9 @@ class LupvBoard(RiscvSystem, AbstractBoard, KernelDiskWorkload):
             node = FdtNode(f"cpu@{i}")
             node.append(FdtPropertyStrings("device_type", "cpu"))
             node.append(FdtPropertyWords("reg", state.CPUAddrCells(i)))
-            node.append(FdtPropertyStrings("mmu-type", "riscv,sv48"))
+            node.append(
+                FdtPropertyStrings("mmu-type", core.core.isa[0].get_mmu_type())
+            )
             node.append(FdtPropertyStrings("status", "okay"))
             node.append(FdtPropertyStrings("riscv,isa", "rv64imafdc"))
             # TODO: Should probably get this from the core.
