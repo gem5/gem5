@@ -858,6 +858,12 @@ Walker::WalkerState::stepWalk(PacketPtr &write)
 
     Fault fault = NoFault;
     write = NULL;
+
+    if (read->isError()) {
+        endWalk();
+        return accessFault();
+    }
+
     PTE pte = read->getLE<uint64_t>();
     Addr nextRead = 0;
 
@@ -994,6 +1000,12 @@ Walker::WalkerState::stepWalkGStage(PacketPtr &write)
 
     Fault fault = NoFault;
     write = NULL;
+
+    if (read->isError()) {
+        endWalk();
+        return accessFault();
+    }
+
     PTE pte = read->getLE<uint64_t>();
     Addr nextRead = 0;
 
