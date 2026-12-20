@@ -50,6 +50,7 @@
 #include <cstdio>
 #include <iostream>
 #include <string>
+#include <vector>
 
 #include "base/intmath.hh"
 #include "base/trace.hh"
@@ -408,13 +409,14 @@ PhysicalMemory::serialize(CheckpointOut &cp) const
     // store each backing store memory segment in a file
     for (auto& s : backingStore) {
         ScopedCheckpointSection sec(cp, csprintf("store%d", store_id));
-        serializeStore(cp, store_id++, s.range, s.pmem);
+        serializeStore(cp, store_id++, s.range, s.pmem, s.shmFd, s.shmOffset);
     }
 }
 
 void
 PhysicalMemory::serializeStore(CheckpointOut &cp, unsigned int store_id,
-                               AddrRange range, uint8_t* pmem) const
+                               AddrRange range, uint8_t *pmem, int shm_fd,
+                               off_t shm_offset) const
 {
     // we cannot use the address range for the name as the
     // memories that are not part of the address map can overlap
@@ -436,19 +438,61 @@ PhysicalMemory::serializeStore(CheckpointOut &cp, unsigned int store_id,
         fatal("Can't open physical memory checkpoint file '%s'\n",
               filename);
 
-    uint64_t pass_size = 0;
-
     // gzwrite fails if (int)len < 0 (gzwrite returns int)
-    for (uint64_t written = 0; written < range.size();
-         written += pass_size) {
-        pass_size = (uint64_t)INT_MAX < (range.size() - written) ?
-            (uint64_t)INT_MAX : (range.size() - written);
-
-        if (gzwrite(compressed_mem, pmem + written,
-                    (unsigned int) pass_size) != (int) pass_size) {
-            fatal("Write failed on physical memory checkpoint file '%s'\n",
-                  filename);
+    auto write_mem = [&](const uint8_t *src, uint64_t len) {
+        while (len) {
+            const unsigned int pass =
+                std::min<uint64_t>(len, (uint64_t)INT_MAX);
+            if (gzwrite(compressed_mem, src, pass) != (int)pass) {
+                fatal("Write failed on physical memory checkpoint file "
+                      "'%s'\n",
+                      filename);
+            }
+            src += pass;
+            len -= pass;
         }
+    };
+
+#if defined(SEEK_DATA) && defined(SEEK_HOLE)
+    if (shm_fd >= 0) {
+        // A shared backstore is a tmpfs file.  Reading a hole of it
+        // through the mapping allocates a page, so a checkpoint of a
+        // large, mostly untouched memory would commit all of it.  Find
+        // the holes with SEEK_DATA/SEEK_HOLE and write zeros for them
+        // instead.
+        static const std::vector<uint8_t> zeros(1 << 20, 0);
+        const off_t end = shm_offset + range.size();
+        off_t pos = shm_offset;
+        while (pos < end) {
+            off_t data = lseek(shm_fd, pos, SEEK_DATA);
+            // Only ENXIO indicates a trailing hole. On other errors
+            // preserve the unread suffix using the ordinary mapping.
+            if ((data < 0 && errno != ENXIO) || (data >= 0 && data < pos)) {
+                write_mem(pmem + (pos - shm_offset), end - pos);
+                break;
+            }
+            if (data < 0 || data > end) {
+                data = end;
+            }
+            for (off_t z = pos; z < data;) {
+                const uint64_t n = std::min<uint64_t>(data - z, zeros.size());
+                write_mem(zeros.data(), n);
+                z += n;
+            }
+            if (data >= end) {
+                break;
+            }
+            off_t hole = lseek(shm_fd, data, SEEK_HOLE);
+            if (hole <= data || hole > end) {
+                hole = end;
+            }
+            write_mem(pmem + (data - shm_offset), hole - data);
+            pos = hole;
+        }
+    } else
+#endif
+    {
+        write_mem(pmem, range.size());
     }
 
     // close the compressed stream and check that the exit status
