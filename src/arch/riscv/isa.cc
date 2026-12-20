@@ -1547,12 +1547,32 @@ updateVPUStatus(
         return std::make_shared<IllegalInstFault>("VILL is set", machInst);
     }
 
-    if (set_dirty) {
-        status.vs = VPUStatus::DIRTY;
+    // OPFVV and OPFVF instructions also access the floating-point state.
+    bool is_fp = machInst.opcode5 == 0x15 &&
+                 (machInst.funct3 == 0x1 || machInst.funct3 == 0x5);
+    if (is_fp) {
+        Fault fp_fault = updateFPUStatus(xc, machInst, false);
+        if (fp_fault != NoFault) {
+            return fp_fault;
+        }
+    }
+
+    if (set_dirty || is_fp) {
+        if (set_dirty) {
+            status.vs = VPUStatus::DIRTY;
+        }
+        if (is_fp) {
+            status.fs = FPUStatus::DIRTY;
+        }
         xc->setMiscReg(MISCREG_STATUS, status);
 
         if (misa.rvh && virtualizationEnabled(xc)) {
-            vsstatus.vs = VPUStatus::DIRTY;
+            if (set_dirty) {
+                vsstatus.vs = VPUStatus::DIRTY;
+            }
+            if (is_fp) {
+                vsstatus.fs = FPUStatus::DIRTY;
+            }
             xc->setMiscReg(MISCREG_VSSTATUS, vsstatus);
         }
     }
