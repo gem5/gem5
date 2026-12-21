@@ -2195,10 +2195,12 @@ mmapFunc(SyscallDesc *desc, ThreadContext *tc,
 
         int error = 0;
         backing = ffdp->getMmapBacking(error);
-        if (!backing)
+        if (!backing) {
             return -error;
-        if (backing->isRegularFile())
+        }
+        if (backing->isRegularFile()) {
             bus_signal = getTargetMmapSigbus<OS>(0);
+        }
 
         /**
          * Maintain the symbol table for dynamic executables.
@@ -2294,16 +2296,19 @@ pread64Func(SyscallDesc *desc, ThreadContext *tc,
     int sim_fd = ffdp->getSimFD();
 
     SETranslatingPortProxy proxy(tc);
-    if (nbytes && !proxy.tryWriteRange(bufPtr, 1))
+    if (nbytes && !proxy.tryWriteRange(bufPtr, 1)) {
         return -EFAULT;
+    }
 
     BufferArg bufArg(bufPtr, nbytes);
-    const ssize_t bytes_read = pread(sim_fd, bufArg.bufferPtr(), nbytes,
-                                     offset);
-    if (bytes_read == -1)
+    const ssize_t bytes_read =
+        pread(sim_fd, bufArg.bufferPtr(), nbytes, offset);
+    if (bytes_read == -1) {
         return -errno;
-    if (bytes_read > 0 && !bufArg.tryCopyOut(proxy, bytes_read))
+    }
+    if (bytes_read > 0 && !bufArg.tryCopyOut(proxy, bytes_read)) {
         return -EFAULT;
+    }
 
     return bytes_read;
 }
@@ -2991,16 +2996,19 @@ readFunc(SyscallDesc *desc, ThreadContext *tc,
         return SyscallReturn::retry();
 
     SETranslatingPortProxy proxy(tc);
-    if (nbytes && !proxy.tryWriteRange(buf_ptr, 1))
+    if (nbytes && !proxy.tryWriteRange(buf_ptr, 1)) {
         return -EFAULT;
+    }
 
     BufferArg buf_arg(buf_ptr, nbytes);
     const ssize_t bytes_read = read(sim_fd, buf_arg.bufferPtr(), nbytes);
 
-    if (bytes_read == -1)
+    if (bytes_read == -1) {
         return -errno;
-    if (bytes_read > 0 && !buf_arg.tryCopyOut(proxy, bytes_read))
+    }
+    if (bytes_read > 0 && !buf_arg.tryCopyOut(proxy, bytes_read)) {
         return -EFAULT;
+    }
 
     return bytes_read;
 }

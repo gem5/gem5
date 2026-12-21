@@ -51,7 +51,6 @@ struct MmapBackingCache
     std::weak_ptr<MappedFileBacking> backing;
 };
 
-
 /**
  * Holds a single file descriptor mapping and that mapping's data for
  * processes running in syscall emulation mode.
@@ -135,16 +134,18 @@ class HBFDEntry: public FDEntry
 class FileFDEntry: public HBFDEntry
 {
   public:
-    FileFDEntry(int sim_fd, int flags, std::string const& file_name,
+    FileFDEntry(int sim_fd, int flags, std::string const &file_name,
                 uint64_t file_offset, bool close_on_exec = false)
         : HBFDEntry(flags, sim_fd, close_on_exec),
-          _fileName(file_name), _fileOffset(file_offset),
+          _fileName(file_name),
+          _fileOffset(file_offset),
           _mmapBackingCache(std::make_shared<MmapBackingCache>())
     { _class = FDClass::fd_file; }
 
-    FileFDEntry(FileFDEntry const& reg, bool close_on_exec = false)
+    FileFDEntry(FileFDEntry const &reg, bool close_on_exec = false)
         : HBFDEntry(reg._flags, reg._simFD, close_on_exec),
-          _fileName(reg._fileName), _fileOffset(reg._fileOffset),
+          _fileName(reg._fileName),
+          _fileOffset(reg._fileOffset),
           _mmapBackingCache(reg._mmapBackingCache)
     { _class = FDClass::fd_file; }
 

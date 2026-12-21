@@ -40,13 +40,14 @@
 #define MAP_COUNT 160
 #define FD_COUNT 256
 
-#define CHECK(condition) do { \
-    if (!(condition)) { \
-        fprintf(stderr, "FAIL line %d: %s (errno=%d: %s)\n", __LINE__, \
-                #condition, errno, strerror(errno)); \
-        return 1; \
-    } \
-} while (0)
+#define CHECK(condition)                                                      \
+    do {                                                                      \
+        if (!(condition)) {                                                   \
+            fprintf(stderr, "FAIL line %d: %s (errno=%d: %s)\n", __LINE__,    \
+                    #condition, errno, strerror(errno));                      \
+            return 1;                                                         \
+        }                                                                     \
+    } while (0)
 
 int
 main(void)
@@ -59,8 +60,8 @@ main(void)
     CHECK(fd >= 0);
     CHECK(write(fd, "f", 1) == 1);
 
-    char *mapping = mmap(NULL, 2 * page_size, PROT_READ | PROT_WRITE,
-                         MAP_PRIVATE, fd, 0);
+    char *mapping =
+        mmap(NULL, 2 * page_size, PROT_READ | PROT_WRITE, MAP_PRIVATE, fd, 0);
     CHECK(mapping != MAP_FAILED);
 
     int pipe_fds[2];
@@ -85,8 +86,8 @@ main(void)
 
     int zero_fd = open("/dev/zero", O_RDONLY);
     CHECK(zero_fd >= 0);
-    char *zero_mapping = mmap(NULL, page_size, PROT_READ, MAP_PRIVATE,
-                              zero_fd, 0);
+    char *zero_mapping =
+        mmap(NULL, page_size, PROT_READ, MAP_PRIVATE, zero_fd, 0);
     CHECK(zero_mapping != MAP_FAILED);
     CHECK(zero_mapping[0] == 0 && zero_mapping[page_size - 1] == 0);
     CHECK(close(zero_fd) == 0);
@@ -106,16 +107,17 @@ main(void)
     CHECK(duplicate_fd >= 0);
     for (int i = 0; i < MAP_COUNT; ++i) {
         const int mapping_fd = (i & 1) ? fd : duplicate_fd;
-        mappings[i] = mmap(NULL, page_size, PROT_READ, MAP_PRIVATE,
-                           mapping_fd, 0);
+        mappings[i] =
+            mmap(NULL, page_size, PROT_READ, MAP_PRIVATE, mapping_fd, 0);
         CHECK(mappings[i] != MAP_FAILED);
     }
 
     CHECK(close(fd) == 0);
     CHECK(close(duplicate_fd) == 0);
     CHECK(unlink(file_name) == 0);
-    for (int i = 0; i < MAP_COUNT; ++i)
+    for (int i = 0; i < MAP_COUNT; ++i) {
         CHECK(mappings[i][0] == 'f');
+    }
 
     char *fixed_mapping = mmap(NULL, page_size, PROT_READ | PROT_WRITE,
                                MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
@@ -131,27 +133,31 @@ main(void)
     errno = 0;
     while (open_count < FD_COUNT) {
         int filler = open("/dev/null", O_RDONLY);
-        if (filler < 0)
+        if (filler < 0) {
             break;
+        }
         open_fds[open_count++] = filler;
     }
     CHECK(errno == EMFILE);
 
     errno = 0;
     CHECK(mmap(fixed_mapping, page_size, PROT_READ, MAP_PRIVATE | MAP_FIXED,
-               fixed_fd, 0) == MAP_FAILED && errno == EMFILE);
+               fixed_fd, 0) == MAP_FAILED &&
+          errno == EMFILE);
     CHECK(fixed_mapping[0] == 'x');
 
-    for (int i = 0; i < open_count; ++i)
+    for (int i = 0; i < open_count; ++i) {
         CHECK(close(open_fds[i]) == 0);
+    }
     CHECK(close(fixed_fd) == 0);
     CHECK(unlink("mmap-eof-fixed") == 0);
 
     CHECK(munmap(mapping, 2 * page_size) == 0);
     CHECK(munmap(zero_mapping, page_size) == 0);
     CHECK(munmap(empty_mapping, page_size) == 0);
-    for (int i = 0; i < MAP_COUNT; ++i)
+    for (int i = 0; i < MAP_COUNT; ++i) {
         CHECK(munmap(mappings[i], page_size) == 0);
+    }
     CHECK(munmap(fixed_mapping, page_size) == 0);
 
     puts("PASS mmap EOF syscall checks");

@@ -59,7 +59,7 @@ MappedFileBacking::create(int fd, int &error)
 
     error = 0;
     return std::shared_ptr<MappedFileBacking>(
-            new MappedFileBacking(backing_fd, S_ISREG(file_stat.st_mode)));
+        new MappedFileBacking(backing_fd, S_ISREG(file_stat.st_mode)));
 }
 
 MappedFileBacking::~MappedFileBacking()
@@ -83,12 +83,14 @@ MappedFileBacking::readAt(off_t offset, uint8_t *buffer, size_t size) const
     while (bytes_read < size) {
         const ssize_t result = pread(_fd, buffer + bytes_read,
                                      size - bytes_read, offset + bytes_read);
-        if (result < 0 && errno == EINTR)
+        if (result < 0 && errno == EINTR) {
             continue;
+        }
         panic_if(result < 0, "Failed to read file-backed mapping: %s",
                  strerror(errno));
-        if (result == 0)
+        if (result == 0) {
             break;
+        }
         bytes_read += result;
     }
     return bytes_read;
@@ -167,9 +169,10 @@ VMA::sanityCheck()
 }
 
 VMA::MappedFileBuffer::MappedFileBuffer(
-        std::shared_ptr<MappedFileBacking> backing, size_t length,
-        off_t offset)
-    : _buffer(nullptr), _length(length), _offset(offset),
+    std::shared_ptr<MappedFileBacking> backing, size_t length, off_t offset)
+    : _buffer(nullptr),
+      _length(length),
+      _offset(offset),
       _backing(std::move(backing))
 {
     panic_if(_length == 0, "Tried to mmap file of length zero");
@@ -185,8 +188,7 @@ VMA::MappedFileBuffer::MappedFileBuffer(
     }
 
     // Don't map more host bytes than remain in the file.
-    _length =
-        std::min(static_cast<size_t>(file_size - offset), _length);
+    _length = std::min(static_cast<size_t>(file_size - offset), _length);
 
     // cannot call mmap with _length == 0
     if (_length) {
@@ -229,8 +231,8 @@ VMA::MappedFileBuffer::readAt(off_t offset, uint8_t *buffer, size_t size) const
     }
 
     return bytes_read + _backing->readAt(offset + bytes_read,
-                                          buffer + bytes_read,
-                                          size - bytes_read);
+                                         buffer + bytes_read,
+                                         size - bytes_read);
 }
 
 } // namespace gem5

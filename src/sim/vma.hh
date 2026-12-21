@@ -47,8 +47,16 @@ class MappedFileBacking
     static std::shared_ptr<MappedFileBacking> create(int fd, int &error);
     ~MappedFileBacking();
 
-    int getFd() const { return _fd; }
-    bool isRegularFile() const { return _isRegularFile; }
+    int
+    getFd() const
+    {
+        return _fd;
+    }
+    bool
+    isRegularFile() const
+    {
+        return _isRegularFile;
+    }
     uint64_t getFileSize() const;
     size_t readAt(off_t offset, uint8_t *buffer, size_t size) const;
 
@@ -67,8 +75,8 @@ class VMA
 
   public:
     VMA(AddrRange r, Addr page_bytes, const std::string &vma_name = "anon",
-        std::shared_ptr<MappedFileBacking> backing = nullptr,
-        off_t off = 0, int bus_signal = 0)
+        std::shared_ptr<MappedFileBacking> backing = nullptr, off_t off = 0,
+        int bus_signal = 0)
         : _addrRange(r),
           _pageBytes(page_bytes),
           _hostFileOffset(off),

@@ -32,7 +32,12 @@ import re
 import sys
 from pathlib import Path
 
-from testlib import config, constants, gem5_verify_config, verifier
+from testlib import (
+    config,
+    constants,
+    gem5_verify_config,
+    verifier,
+)
 
 if sys.platform.startswith("linux"):
     gem5_verify_config(

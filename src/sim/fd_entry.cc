@@ -49,8 +49,9 @@ FileFDEntry::getMmapBacking(int &error) const
     }
 
     auto backing = MappedFileBacking::create(_simFD, error);
-    if (backing)
+    if (backing) {
         _mmapBackingCache->backing = backing;
+    }
     return backing;
 }
 

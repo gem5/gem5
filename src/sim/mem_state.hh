@@ -249,14 +249,15 @@ class MemState : public Serializable
                     int host_fd = open(name.c_str(), O_RDONLY);
                     fatal_if(host_fd < 0,
                              "Failed to open %s file "
-                             "while unserializing file-backed VMA\n", name);
+                             "while unserializing file-backed VMA\n",
+                             name);
                     int error = 0;
                     backing = MappedFileBacking::create(host_fd, error);
                     close(host_fd);
                     fatal_if(!backing,
                              "Failed to duplicate %s while unserializing "
-                             "file-backed VMA: %s\n", name,
-                             strerror(error));
+                             "file-backed VMA: %s\n",
+                             name, strerror(error));
                     backings.emplace(name, backing);
                 }
             }
