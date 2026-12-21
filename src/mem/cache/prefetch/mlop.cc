@@ -94,6 +94,20 @@ MLOP::MLOP(const MLOPPrefetcherParams &p)
     }
     fatal_if(useVirtualAddresses,
              "%s: MLOP currently requires physical-address training", name());
+
+    // amt_indexing_policy is user-configurable; verify it still groups
+    // bit_vector_size blocks per entry, not more or fewer.
+    const auto region_start =
+        p.amt_indexing_policy->getPossibleEntries(AMTEntry::KeyType{0, false});
+    const auto region_end = p.amt_indexing_policy->getPossibleEntries(
+        AMTEntry::KeyType{bitVectorSize - 1, false});
+    const auto next_region = p.amt_indexing_policy->getPossibleEntries(
+        AMTEntry::KeyType{bitVectorSize, false});
+    fatal_if(region_start != region_end || region_start == next_region,
+             "%s: amt_indexing_policy must group exactly bit_vector_size "
+             "consecutive blocks per entry",
+             name());
+
     offsetTable.assign(2 * maxOffset + 1, OffsetEntry(lookaheadLevels, 0));
 }
 
@@ -108,10 +122,8 @@ MLOP::resetScores()
 MLOP::AMTEntry &
 MLOP::findOrAllocAmtEntry(Addr block, bool is_secure)
 {
-    // Key by region number rather than via amt_indexing_policy's
-    // entry_size, since that policy is user-configurable and defaults to
-    // entry_size == 1, which is one block per entry
-    const AMTEntry::KeyType key{block / bitVectorSize, is_secure};
+    // entry_size == bit_vector_size, so the indexing policy groups it.
+    const AMTEntry::KeyType key{block, is_secure};
 
     AMTEntry *entry = amt.findEntry(key);
     if (entry != nullptr) {
@@ -267,7 +279,7 @@ void
 MLOP::notifyEvict(const EvictionInfo &info)
 {
     const Addr block = info.addr >> lBlkSize;
-    const AMTEntry::KeyType key{block / bitVectorSize, info.isSecure};
+    const AMTEntry::KeyType key{block, info.isSecure};
 
     AMTEntry *entry = amt.findEntry(key);
     if (entry == nullptr) {
