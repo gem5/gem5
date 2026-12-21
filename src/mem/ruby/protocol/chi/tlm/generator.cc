@@ -81,7 +81,8 @@ TlmGenerator::Transaction::Transaction(ARM::CHI::Payload *pa,
       parent(nullptr),
       _payload(pa),
       _phase(ph),
-      _start(0)
+      _start(std::nullopt),
+      _scheduled(std::nullopt)
 {
     if (_payload) {
         _payload->ref();

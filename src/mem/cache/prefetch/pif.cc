@@ -198,8 +198,7 @@ PIF::notifyRetiredInst(const Addr pc)
 
 void
 PIF::calculatePrefetch(const PrefetchInfo &pfi,
-    std::vector<AddrPriority> &addresses,
-    const CacheAccessor &cache)
+                       std::vector<AddrPriority> &addresses)
 {
     if (!pfi.hasPC()) {
         return;

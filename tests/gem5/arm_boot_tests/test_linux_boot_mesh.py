@@ -37,6 +37,8 @@ import re
 
 from testlib import *
 
+from gem5.boot_resources import boot_resource_args
+
 if config.bin_path:
     resource_path = config.bin_path
 else:
@@ -57,8 +59,7 @@ def test_boot_mesh(
         cpu,
         "--num-cpus",
         str(num_cpus),
-        "--resource-directory",
-        resource_path,
+        *boot_resource_args(resource_path),
         "--topology-config",
         joinpath(
             config.base_dir,

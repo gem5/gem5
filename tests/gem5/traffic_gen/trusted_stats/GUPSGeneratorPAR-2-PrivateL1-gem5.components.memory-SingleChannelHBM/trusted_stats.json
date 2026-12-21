@@ -2,7 +2,7 @@
     "type": "SimObject",
     "time_conversion": null,
     "simulated_begin_time": 0,
-    "simulated_end_time": 5182812,
+    "simulated_end_time": 5328666,
     "name": "processor",
     "cores": {
         "type": "SimObjectVector",
@@ -39,7 +39,7 @@
                         "datatype": "f64"
                     },
                     "totalReadLat": {
-                        "value": 74718982.0,
+                        "value": 78367402.0,
                         "type": "Scalar",
                         "description": "Total latency of read requests.",
                         "unit": "Tick",
@@ -60,7 +60,7 @@
                         "datatype": "f64"
                     },
                     "totalWriteLat": {
-                        "value": 11050393.0,
+                        "value": 10878527.0,
                         "type": "Scalar",
                         "description": "Total latency of write requests.",
                         "unit": "Tick",
@@ -330,7 +330,7 @@
                         "datatype": "f64"
                     },
                     "totalReadLat": {
-                        "value": 74608944.0,
+                        "value": 78284047.0,
                         "type": "Scalar",
                         "description": "Total latency of read requests.",
                         "unit": "Tick",
@@ -351,7 +351,7 @@
                         "datatype": "f64"
                     },
                     "totalWriteLat": {
-                        "value": 11071810.0,
+                        "value": 10712980.0,
                         "type": "Scalar",
                         "description": "Total latency of write requests.",
                         "unit": "Tick",

@@ -128,6 +128,12 @@ class PowerState : public SimObject
     Tick prvEvalTick = 0;
 
     /**
+     * Last tick the power state changed. Unlike prvEvalTick, only a power
+     * state change moves it, not the stats.
+     */
+    Tick lastStateChangeTick = 0;
+
+    /**
      * The power domain that this power state leads, nullptr if it
      * doesn't lead any.
      */
@@ -138,6 +144,7 @@ class PowerState : public SimObject
         PowerStateStats(PowerState &ps);
 
         void regStats() override;
+        void resetStats() override;
         void preDumpStats() override;
 
         PowerState &powerState;

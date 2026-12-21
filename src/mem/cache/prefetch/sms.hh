@@ -72,8 +72,7 @@ class Sms : public Queued
     ~Sms() = default;
 
     void calculatePrefetch(const PrefetchInfo &pfi,
-                           std::vector<AddrPriority> &addresses,
-                           const CacheAccessor &cache) override;
+                           std::vector<AddrPriority> &addresses) override;
 };
 
 } // namespace prefetch

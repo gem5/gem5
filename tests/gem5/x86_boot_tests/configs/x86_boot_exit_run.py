@@ -41,9 +41,14 @@ from gem5.components.processors.cpu_types import (
 )
 from gem5.components.processors.simple_processor import SimpleProcessor
 from gem5.isas import ISA
-from gem5.resources.resource import obtain_resource
 from gem5.simulate.simulator import Simulator
 from gem5.utils.requires import requires
+
+m5.util.addToPath("../../")
+from boot_resources import (
+    add_boot_resource_args,
+    obtain_boot_workload,
+)
 
 parser = argparse.ArgumentParser(
     description="A script to run the gem5 boot test. This test boots the "
@@ -99,13 +104,7 @@ parser.add_argument(
     "selected boot-type selection pointless.",
 )
 
-parser.add_argument(
-    "-r",
-    "--resource-directory",
-    type=str,
-    required=False,
-    help="The directory in which resources will be downloaded or exist.",
-)
+add_boot_resource_args(parser)
 
 args = parser.parse_args()
 
@@ -184,15 +183,15 @@ motherboard = X86Board(
 # Set the workload.
 workload = None
 if args.boot_type == "init":
-    workload = obtain_resource(
+    workload = obtain_boot_workload(
+        args,
         "x86-ubuntu-24.04-boot-no-systemd",
-        resource_directory=args.resource_directory,
         resource_version="4.0.0",
     )
 else:
-    workload = obtain_resource(
+    workload = obtain_boot_workload(
+        args,
         "x86-ubuntu-24.04-boot-with-systemd",
-        resource_directory=args.resource_directory,
         resource_version="5.0.0",
     )
 

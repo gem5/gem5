@@ -1,5 +1,6 @@
 # Copyright (c) 2016, 2019, 2025 Arm Limited
 # Copyright (c) 2022-2023 The University of Edinburgh
+# Copyright (c) 2026 Google LLC
 # All rights reserved.
 #
 # The license below extends only to copyright in the software and shall
@@ -46,6 +47,7 @@ from m5.objects.BranchPredictor import *
 from m5.objects.FUPool import *
 from m5.objects.IndexingPolicies import *
 from m5.objects.IQUnit import *
+from m5.objects.LSQOccupancy import *
 from m5.objects.ReplacementPolicies import *
 from m5.objects.SMT import *
 from m5.params import *
@@ -144,6 +146,16 @@ class BaseO3CPU(BaseCPU):
     vecMemPackWidth = OptionalParam.Unsigned(
         "Unit-stride vector LSU split grain in bytes. "
         "If unspecified, use the cache-line size.",
+    )
+    lsqOpDescs = VectorParam.LSQOpDesc(
+        [],
+        "LSQ entries occupied per op class; op classes not listed occupy "
+        "one entry",
+    )
+    lsqOverflowMode = Param.LSQOverflowMode(
+        "Overcommit",
+        "Handling of accesses that need more LSQ entries than they reserved "
+        "at dispatch",
     )
     LSQDepCheckShift = Param.Unsigned(
         4, "Number of places to shift addr before check"
@@ -245,6 +257,13 @@ class BaseO3CPU(BaseCPU):
     maxFTPerCycle = Param.Unsigned(4, "Max number of FT created per cycle")
     maxTakenPredPerCycle = Param.Unsigned(
         1, "Max number of taken predictions per cycle"
+    )
+    fetchLineBufferEntries = Param.Unsigned(
+        1,
+        "Number of entries in the per-thread in-flight fetch line buffer. "
+        "Each entry tracks one ITLB/I-cache request for one fetch buffer "
+        "block (fetchBufferSize bytes). 1 = legacy single-request path; "
+        "values > 1 need decoupledFrontEnd",
     )
 
 

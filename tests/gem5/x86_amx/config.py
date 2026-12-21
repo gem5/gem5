@@ -1,5 +1,6 @@
-# Copyright (c) 2024 The Regents of the University of California
-# All Rights Reserved.
+#
+# Copyright (c) 2026 Jiaqi Wang
+# All rights reserved.
 #
 # Redistribution and use in source and binary forms, with or without
 # modification, are permitted provided that the following conditions are
@@ -23,12 +24,43 @@
 # THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 # (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-FROM ubuntu:24.04
 
-LABEL org.opencontainers.image.source=https://github.com/gem5/gem5
-LABEL org.opencontainers.image.description="An Ubuntu 24.04 docker image with minimal dependencies required for building and using gem5."
-LABEL org.opencontainers.image.licenses=BSD-3-Clause
+"""SE configuration for the standalone AMX instruction regression runner."""
 
-ENV DEBIAN_FRONTEND=noninteractive
-RUN apt -y update && apt -y upgrade && \
-    apt -y install build-essential m4 scons python3-dev
+import argparse
+from pathlib import Path
+
+from gem5.components.boards.simple_board import SimpleBoard
+from gem5.components.cachehierarchies.classic.no_cache import NoCache
+from gem5.components.memory import SingleChannelDDR3_1600
+from gem5.components.processors.cpu_types import CPUTypes
+from gem5.components.processors.simple_processor import SimpleProcessor
+from gem5.isas import ISA
+from gem5.resources.resource import BinaryResource
+from gem5.simulate.simulator import Simulator
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--binary", required=True)
+parser.add_argument("--cpu", choices=("atomic", "timing", "o3"), required=True)
+args = parser.parse_args()
+board = SimpleBoard(
+    clk_freq="3GHz",
+    processor=SimpleProcessor(
+        cpu_type={
+            "atomic": CPUTypes.ATOMIC,
+            "timing": CPUTypes.TIMING,
+            "o3": CPUTypes.O3,
+        }[args.cpu],
+        isa=ISA.X86,
+        num_cores=1,
+        clk_freq="3GHz",
+    ),
+    memory=SingleChannelDDR3_1600(size="128MiB"),
+    cache_hierarchy=NoCache(),
+)
+for core in board.get_processor().get_cores():
+    core.core.isa[0].enable_amx = True
+board.set_se_binary_workload(
+    BinaryResource(local_path=str(Path(args.binary).resolve()))
+)
+Simulator(board=board).run()

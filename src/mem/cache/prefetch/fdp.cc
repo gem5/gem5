@@ -1,6 +1,7 @@
 /*
  * Copyright (c) 2022-2023 The University of Edinburgh
  * Copyright (c) 2025 Arm Limited
+ * Copyright (c) 2026 Google LLC
  * All rights reserved
  *
  * The license below extends only to copyright in the software and shall
@@ -38,11 +39,13 @@
 
 #include "mem/cache/prefetch/fdp.hh"
 
+#include <algorithm>
 #include <utility>
 
+#include "base/logging.hh"
 #include "debug/HWPrefetch.hh"
-#include "mem/cache/base.hh"
 #include "params/FetchDirectedPrefetcher.hh"
+#include "sim/system.hh"
 
 namespace gem5
 {
@@ -54,7 +57,6 @@ FetchDirectedPrefetcher::FetchDirectedPrefetcher(
     const FetchDirectedPrefetcherParams &p)
     : Base(p),
       cpu(p.cpu),
-      cache(nullptr),
       markReqAsPrefetch(p.mark_req_as_prefetch),
       squashPrefetches(p.squash_prefetches),
       latency(cyclesToTicks(p.latency)),
@@ -77,6 +79,8 @@ FetchDirectedPrefetcher::notifyFTQInsert(const o3::FetchTargetPtr &ft)
                 start_blk_addr, end_blk_addr);
         return;
     }
+
+    stats.fdipInsertions++;
 
     // Advancing an Addr past the final block near MaxAddr wraps it to zero.
     // Bound iteration by a non-address counter so the loop still terminates.
@@ -169,7 +173,7 @@ FetchDirectedPrefetcher::translationComplete(PrefetchRequest *pfr, bool failed)
         ++it;
     }
     assert(it != translationq.end());
-    warn_if_once(cacheSnoop && (cache == nullptr),
+    warn_if_once(cacheSnoop && (cacheAccessor == nullptr),
                  "Cache is not set. Cache snooping will not work!\n");
 
     if (failed) {
@@ -185,14 +189,16 @@ FetchDirectedPrefetcher::translationComplete(PrefetchRequest *pfr, bool failed)
                     "translation.\n");
         } else if (it->req->isUncacheable()) {
             DPRINTF(HWPrefetch, "Drop uncacheable requests.\n");
-        } else if (cacheSnoop && cache &&
-                   (cache->inCache(it->req->getPaddr(), it->req->isSecure()) ||
-                    (cache->inMissQueue(it->req->getPaddr(),
-                                        it->req->isSecure())))) {
+        } else if (cacheSnoop && cacheAccessor != nullptr &&
+                   (cacheAccessor->inCache(it->req->getPaddr(),
+                                           it->req->isSecure()) ||
+                    cacheAccessor->inMissQueue(it->req->getPaddr(),
+                                               it->req->isSecure()))) {
             stats.pfInCache++;
             DPRINTF(HWPrefetch, "Drop Packet. In Cache / MSHR\n");
         } else {
             if (pfq.size() < pfqSize) {
+                const bool was_empty = pfq.empty();
                 it->createPkt();
                 it->readyTime = curTick() + latency;
                 stats.pfPacketsCreated++;
@@ -204,6 +210,9 @@ FetchDirectedPrefetcher::translationComplete(PrefetchRequest *pfr, bool failed)
                 stats.pfCandidatesAdded++;
                 pfq.push_back(*it);
                 stats.pfqInserts++;
+                if (was_empty) {
+                    notifyPrefetchReady();
+                }
             } else {
                 DPRINTF(HWPrefetch, "Prefetch queue full, dropping %#x\n",
                         it->addr);

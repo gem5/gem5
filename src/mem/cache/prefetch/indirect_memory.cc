@@ -28,6 +28,9 @@
 
 #include "mem/cache/prefetch/indirect_memory.hh"
 
+#include <limits>
+
+#include "base/logging.hh"
 #include "params/IndirectMemoryPrefetcher.hh"
 #include "sim/system.hh"
 
@@ -36,6 +39,12 @@ namespace gem5
 
 namespace prefetch
 {
+
+static Addr
+indexOffset(Addr index, int shift)
+{
+    return shift < 0 ? index >> -shift : index << shift;
+}
 
 IndirectMemory::IndirectMemory(const IndirectMemoryPrefetcherParams &p)
   : Queued(p),
@@ -57,12 +66,17 @@ IndirectMemory::IndirectMemory(const IndirectMemoryPrefetcherParams &p)
             genTagExtractor(p.ipd_table_indexing_policy))),
     ipdEntryTrackingMisses(nullptr), byteOrder(p.sys->getGuestByteOrder())
 {
+    constexpr int width = std::numeric_limits<Addr>::digits;
+    for (int shift : shiftValues) {
+        fatal_if(shift <= -width || shift >= width,
+                 "IMP shift %d must be between %d and %d", shift, 1 - width,
+                 width - 1);
+    }
 }
 
 void
 IndirectMemory::calculatePrefetch(const PrefetchInfo &pfi,
-    std::vector<AddrPriority> &addresses,
-    const CacheAccessor &cache)
+                                  std::vector<AddrPriority> &addresses)
 {
     // This prefetcher requires a PC
     if (!pfi.hasPC()) {
@@ -151,7 +165,8 @@ IndirectMemory::calculatePrefetch(const PrefetchInfo &pfi,
                                 pt_entry->indirectCounter.calcSaturation();
                             for (int delta = 1; delta < distance; delta += 1) {
                                 Addr pf_addr = pt_entry->baseAddr +
-                                    (pt_entry->index << pt_entry->shift);
+                                               indexOffset(pt_entry->index,
+                                                           pt_entry->shift);
                                 addresses.push_back(AddrPriority(pf_addr, 0));
                             }
                         }
@@ -208,7 +223,7 @@ IndirectMemory::trackMissIndex1(Addr miss_addr)
     std::vector<Addr> &ba_array = entry->baseAddr[entry->numMisses];
     int idx = 0;
     for (int shift : shiftValues) {
-        ba_array[idx] = miss_addr - (entry->idx1 << shift);
+        ba_array[idx] = miss_addr - indexOffset(entry->idx1, shift);
         idx += 1;
     }
     entry->numMisses += 1;
@@ -230,7 +245,7 @@ IndirectMemory::trackMissIndex2(Addr miss_addr)
         std::vector<Addr> &ba_array = entry->baseAddr[midx];
         int idx = 0;
         for (int shift : shiftValues) {
-            if (ba_array[idx] == (miss_addr - (entry->idx2 << shift))) {
+            if (ba_array[idx] == miss_addr - indexOffset(entry->idx2, shift)) {
                 // Match found!
                 // Fill the corresponding pt_entry
                 PrefetchTableEntry *pt_entry =
@@ -256,7 +271,7 @@ IndirectMemory::checkAccessMatchOnActiveEntries(Addr addr)
     for (auto &pt_entry : prefetchTable) {
         if (pt_entry.enabled) {
             if (addr == pt_entry.baseAddr +
-                       (pt_entry.index << pt_entry.shift)) {
+                            indexOffset(pt_entry.index, pt_entry.shift)) {
                 pt_entry.indirectCounter++;
                 pt_entry.increasedIndirectCounter = true;
             }

@@ -3,6 +3,7 @@
  * All rights reserved.
  *
  * Copyright (c) 2003-2005 The Regents of The University of Michigan
+ * Copyright 2026 Google LLC
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -34,8 +35,10 @@
 
 #include <array>
 #include <cstdint>
+#include <cstring>
 #include <functional>
 #include <memory>
+#include <type_traits>
 
 namespace gem5
 {
@@ -55,8 +58,19 @@ struct AtomicOpFunctor
 template <class T>
 struct TypedAtomicOpFunctor : public AtomicOpFunctor
 {
-    void operator()(uint8_t *p) { execute((T *)p); }
-    virtual AtomicOpFunctor* clone() = 0;
+    void
+    operator()(uint8_t *p) override
+    {
+        if constexpr (std::is_trivially_copyable_v<T>) {
+            T val;
+            std::memcpy(&val, p, sizeof(T));
+            execute(&val);
+            std::memcpy(p, &val, sizeof(T));
+        } else {
+            execute(reinterpret_cast<T *>(p));
+        }
+    }
+    AtomicOpFunctor *clone() override = 0;
     /**
      * @ingroup api_atomic_op
      */
@@ -115,6 +129,18 @@ class AtomicGenericPair3Op : public TypedAtomicOpFunctor<T>
     AtomicOpFunctor* clone() override
     {
         return new AtomicGenericPair3Op<T>(*this);
+    }
+    void
+    operator()(uint8_t *p) override
+    {
+        if constexpr (std::is_trivially_copyable_v<T>) {
+            std::array<T, 2> val;
+            std::memcpy(val.data(), p, sizeof(val));
+            execute(val.data());
+            std::memcpy(p, val.data(), sizeof(val));
+        } else {
+            execute(reinterpret_cast<T *>(p));
+        }
     }
     void execute(T* b) override
     {

@@ -29,6 +29,8 @@ from typing import Optional
 
 from testlib import *
 
+from gem5.boot_resources import boot_resource_args
+
 if config.bin_path:
     resource_path = config.bin_path
 else:
@@ -82,8 +84,7 @@ def test_boot(
             memory_class,
             "--boot-type",
             boot_type,
-            "--resource-directory",
-            resource_path,
+            *boot_resource_args(resource_path),
         ]
         + additional_config_args,
         valid_isas=(constants.all_compiled_tag,),

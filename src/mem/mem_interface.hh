@@ -153,6 +153,7 @@ class MemInterface : public AbstractMemory
     GEM5_CLASS_VAR_USED const Tick tCK;
     const Tick tCS;
     const Tick tBURST;
+    const unsigned int commandRate;
     const Tick tRTW;
     const Tick tWTR;
 

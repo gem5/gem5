@@ -13,6 +13,7 @@
 # modified or unmodified, in source code or in binary form.
 #
 # Copyright (c) 2006 The Regents of The University of Michigan
+# Copyright (c) 2026 Google LLC
 # All rights reserved.
 #
 # Redistribution and use in source and binary forms, with or without
@@ -48,6 +49,11 @@ if env['CONF']['BUILD_ISA']:
     SimObject('BaseO3CPU.py', sim_objects=['BaseO3CPU'])
     SimObject('IQUnit.py', sim_objects=['IQUnit'],
         enums=['IQInsertionPolicy'])
+    SimObject('LSQOccupancy.py', sim_objects=['LSQOccupancyPolicy',
+        'ConstantOccupancy', 'PerSegmentOccupancy', 'PerBlockOccupancy',
+        'PerCacheLineOccupancy', 'PerChunkOccupancy', 'LineCrossOccupancy',
+        'MaxOccupancy', 'SumOccupancy', 'ClampOccupancy', 'LSQOpDesc'],
+        enums=['LSQOverflowMode'])
     SimObject('SMT.py',
         enums=['SMTFetchPolicy', 'SMTQueuePolicy', 'CommitPolicy'])
 
@@ -61,8 +67,14 @@ if env['CONF']['BUILD_ISA']:
     Source('ftq.cc')
     Source('fu_pool.cc')
     Source('iew.cc')
+    Source('inst_buffer.cc')
     Source('inst_queue.cc')
     Source('lsq.cc')
+    Source('lsq_occupancy.cc')
+    Source('lsq_segments.cc')
+    GTest('lsq_segments.test', 'lsq_segments.test.cc', 'lsq_segments.cc')
+    GTest('lsq_occupancy.test', 'lsq_occupancy.test.cc', 'lsq_occupancy.cc',
+        'lsq_segments.cc', with_tag('gem5 simobject'))
     Source('lsq_unit.cc')
     Source('mem_dep_unit.cc')
     Source('regfile.cc')
@@ -80,6 +92,7 @@ if env['CONF']['BUILD_ISA']:
     DebugFlag('IEW')
     DebugFlag('IQ')
     DebugFlag('LSQ')
+    DebugFlag('LSQOccupancy')
     DebugFlag('LSQUnit')
     DebugFlag('MemDepUnit')
     DebugFlag('O3CPU')
@@ -91,7 +104,8 @@ if env['CONF']['BUILD_ISA']:
 
     CompoundFlag('O3CPUAll', [ 'BAC', 'FTQ', 'Fetch', 'Decode', 'Rename',
         'IEW', 'Commit',
-        'IQ', 'ROB', 'FreeList', 'LSQ', 'LSQUnit', 'StoreSet', 'MemDepUnit',
+        'IQ', 'ROB', 'FreeList', 'LSQ', 'LSQOccupancy', 'LSQUnit', 'StoreSet',
+        'MemDepUnit',
         'DynInst', 'O3CPU', 'Activity', 'Scoreboard', 'Writeback' ])
 
     SimObject('BaseO3Checker.py', sim_objects=['BaseO3Checker'])
@@ -102,3 +116,5 @@ if env['CONF']['BUILD_ISA']:
     SimObject('O3Checker.py', sim_objects=[], tags=['isa'])
 
     GTest('vec_mem_pack.test', 'vec_mem_pack.test.cc')
+    GTest('inst_buffer.test', 'inst_buffer.test.cc', 'inst_buffer.cc',
+        with_tag('gem5 trace'))
