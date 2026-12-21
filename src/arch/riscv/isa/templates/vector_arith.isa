@@ -512,11 +512,38 @@ template<typename ElemType>
 {
     %(set_reg_idx_arr)s;
     %(constructor)s;
+    const int64_t vlmul = vtype_vlmul(vtype);
     const uint32_t num_microops = vtype_regs_per_group(vtype);
+    const uint32_t num_vs2_regs = (vlmul >= 0) ? 2 : 1;
+    const uint32_t vs2_regs = num_microops * num_vs2_regs;
+    const uint32_t num_vregs = RiscvISA::NumVecStandardRegs;
+    StaticInstPtr microop;
+
+    const bool illegal_regs =
+        (num_microops == 0) || (vlmul >= 3) ||
+        (2 * getSew(_machInst.vtype8.vsew) > _elen) ||
+        (_machInst.vd + num_microops > num_vregs) ||
+        (_machInst.vd % num_microops != 0) ||
+        (_machInst.vs2 + vs2_regs > num_vregs) ||
+        (_machInst.vs2 % vs2_regs != 0) ||
+        (%(src1_is_vec)s &&
+         (_machInst.vs1 + num_microops > num_vregs ||
+          _machInst.vs1 % num_microops != 0));
+    if (illegal_regs) {
+        microop = new VectorNopMicroInst(
+            _machInst,
+            std::make_shared<IllegalInstFault>(
+                "Illegal narrowing vector register group", _machInst));
+        this->microops.push_back(microop);
+        this->microops.front()->setFirstMicroop();
+        this->microops.back()->setLastMicroop();
+        this->setDelayedCommitExceptLast();
+        return;
+    }
+
     int32_t tmp_vl = this->vl;
     const int32_t micro_vlmax = vtype_VLMAX(_machInst.vtype8, vlen, true);
     int32_t micro_vl = std::min(tmp_vl, micro_vlmax);
-    StaticInstPtr microop;
 
     if (micro_vl == 0) {
         microop = new VectorNopMicroInst(_machInst);
@@ -664,7 +691,7 @@ switch(machInst.vtype8.vsew) {
 case 0b000: return new %(class_name)s<uint8_t>(machInst, elen, vlen);
 case 0b001: return new %(class_name)s<uint16_t>(machInst, elen, vlen);
 case 0b010: return new %(class_name)s<uint32_t>(machInst, elen, vlen);
-default: GEM5_UNREACHABLE;
+default: return new Unknown(machInst);
 }
 
 }};

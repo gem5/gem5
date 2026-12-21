@@ -647,7 +647,10 @@ def format VectorNarrowingFormat(code, category, *flags) {{
         name,
         Name,
         'VectorNarrowingMacroInst',
-        {'declare_varith_template': macro_declare},
+        {
+            'declare_varith_template': macro_declare,
+            'src1_is_vec': 'true' if category == "OPIVV" else 'false',
+        },
         flags
     )
 
