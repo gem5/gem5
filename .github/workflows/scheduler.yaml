@@ -82,15 +82,16 @@ jobs:
                   since=$(date -u -d '3 hours ago' +%Y-%m-%dT%H:%M:%SZ)
                   created_after=$(date -u -d '7 days ago' +%Y-%m-%d)
                   runs=$(
+                      set -o pipefail
                       for workflow in ci-tests daily-tests weekly-tests \
                                       compiler-tests; do
                           gh api --paginate \
                               "repos/${{ github.repository }}/actions/workflows/${workflow}.yaml/runs?status=completed&created=>=${created_after}&per_page=100" \
                               --jq ".workflow_runs[]
                                     | select(.updated_at > \"${since}\")
-                                    | [.id, .run_attempt] | @tsv"
+                                    | [.id, .run_attempt] | @tsv" || exit 1
                       done | sort -t "$(printf '\t')" -k1,1n
-                  )
+                  ) || exit 1
                   if [ -z "${runs}" ]; then
                       echo "No completed test workflows since ${since}."
                       exit 0

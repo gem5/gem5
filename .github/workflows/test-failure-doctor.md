@@ -167,8 +167,10 @@ for example:
 }
 ```
 
-Write `{"runs": []}` if no runs remain (or don't append anything for a manually
-launched Test Failure Doctor run).
+For a scheduled run, include the pairs skipped because they were already
+listed even if there are no newly selected runs. Write `{"runs": []}` only
+if both sets are empty. For a manual run with no newly selected runs,
+leave the file unchanged.
 
 ### Phase 1: Initial Triage
 
@@ -281,10 +283,13 @@ using the other information available to you.
      - If the failure category was **Infrastructure**, do not expose the runner
        name or runner filepaths in the issue.
    - If the failing test was a `CI` Test, leave review comment(s) on the related PR with analysis.
-    Determine the related PR by calling `get_workflow_run` and using `head_sha`. Furthermore,
-    check whether the value of `head_sha` from this `get_workflow_run` call is the same as the
-    `head_sha` from the call from the top of the `## Investigation Protocol` section. If the
-    values are different, do not post the review comment(s) for that PR.
+     Identify the PR associated with the failed run. If the run's
+     `pull_requests` list is empty, look up the PRs associated with the
+     run's `head_sha`. If you can't identify a single matching PR, skip
+     the review comments for this run.
+     Immediately before leaving review comments, fetch that PR and compare
+     its current `head.sha` with the failed run's `head_sha`. Only leave
+     comments if the PR is still open and the two SHAs match.
       - If there are multiple failing tests, split up the review comments/ failure analysis **by test**
       and anchor them to the relevant lines or file that caused the failure.
       - If there aren't any particular line(s) changed or file(s) that a test
