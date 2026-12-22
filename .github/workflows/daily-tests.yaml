@@ -4,13 +4,13 @@
 name: Daily Tests
 
 on:
-    # This is triggered weekly via the 'scheduler.yaml' workflow.
+    # This is triggered daily via the 'scheduler.yaml' workflow.
     workflow_dispatch:
 
 jobs:
 
     get-date:
-        runs-on: ubuntu-24.04
+        runs-on: ubuntu-26.04
         outputs:
             date: ${{ steps.date.outputs.date }}
         steps:
@@ -18,12 +18,23 @@ jobs:
               id: date
               run: echo "date=$(date +'%Y-%m-%d')" >> $GITHUB_OUTPUT
 
+    pre-commit:
+        runs-on: ubuntu-26.04
+        steps:
+            - uses: actions/checkout@v7
+            - uses: actions/setup-python@v7
+              with:
+                  python-version: '3.10'
+            - uses: tox-dev/action-pre-commit-uv@v1.1.2
+              env:
+                  # Keep pre-commit's normal hook environment installation.
+                  DISABLE_PRE_COMMIT_UV_PATCH: '1'
+                  SKIP: gem5-git-clang-format
+
+
     macos-compilation:
-        # The purpose of this is to cache the macOS compilation.
-        # MacOS compilation checks are run as part of the CI tests but as the
-        # MacOS GitHub action runners are quite costly, it's advantageous to
-        # build upon a cache. Putting this in the daily tests means that the
-        # cache is refreshed on a daily basis.
+        # Run both macOS builds here because GitHub cannot reliably
+        # provide macOS runners for every pull request.
         runs-on: macos-26
         needs: get-date
 
@@ -73,7 +84,7 @@ jobs:
         # Builds gem5.fast using the latest supported clang
         # version. This is cached and used in the CI tests.
         runs-on: [self-hosted, linux, x64]
-        container: ghcr.io/gem5/clang-version-22:latest
+        container: ghcr.io/gem5/clang-version-23:latest
         timeout-minutes: 180
         needs: get-date
 
@@ -85,16 +96,16 @@ jobs:
               uses: actions/cache@v6
               with:
                   path: build/ALL
-                  key: clang-build-ALL-fast-${{ needs.get-date.outputs.date }}
+                  key: clang-23-build-ALL-fast-${{ needs.get-date.outputs.date }}
                   restore-keys: |
-                      clang-build-ALL-fast
+                      clang-23-build-ALL-fast
 
             - name: Clang compilation
               run: scons build/ALL/gem5.fast -j $(nproc)
 
     build-testlib-gem5:
         runs-on: [self-hosted, linux, x64]
-        container: ghcr.io/gem5/ubuntu-24.04_all-dependencies:latest
+        container: ghcr.io/gem5/ubuntu-26.04_all-dependencies:latest
         timeout-minutes: 180
         needs: [get-date, get-testlib-long-dirs]
         strategy:
@@ -109,9 +120,9 @@ jobs:
               uses: actions/cache@v6
               with:
                   path: build/${{ matrix.target }}
-                  key: testlib-build-${{ matrix.target }}-${{ needs.get-date.outputs.date }}
+                  key: testlib-build-ubuntu-26.04-${{ matrix.target }}-${{ needs.get-date.outputs.date }}
                   restore-keys: |
-                      testlib-build-${{ matrix.target }}
+                      testlib-build-ubuntu-26.04-${{ matrix.target }}
 
             - name: Build the TestLib target
               env:
@@ -145,7 +156,7 @@ jobs:
             matrix:
                 type: [debug]
         runs-on: [self-hosted, linux, x64]
-        container: ghcr.io/gem5/ubuntu-24.04_all-dependencies:latest
+        container: ghcr.io/gem5/ubuntu-26.04_all-dependencies:latest
         timeout-minutes: 60
         steps:
             - uses: actions/checkout@v7
@@ -154,8 +165,8 @@ jobs:
               run: scons build/ALL/unittests.${{ matrix.type }} -j $(nproc)
 
     get-testlib-long-dirs:
-        runs-on: ubuntu-24.04
-        container: ghcr.io/gem5/ubuntu-24.04_all-dependencies:latest
+        runs-on: ubuntu-26.04
+        container: ghcr.io/gem5/ubuntu-26.04_all-dependencies:latest
         outputs:
             test-dirs-matrix: ${{ steps.dir-matrix.outputs.test-dirs-matrix }}
             build-matrix: ${{ steps.build-matrix.outputs.build-matrix }}
@@ -189,7 +200,7 @@ jobs:
         name: long-tests
         runs-on: [self-hosted, linux, x64]
         container:
-            image: ghcr.io/gem5/ubuntu-24.04_all-dependencies:latest
+            image: ghcr.io/gem5/ubuntu-26.04_all-dependencies:latest
             volumes:
                 - /gem5-resource-cache:/gem5-resource-cache
         env:
@@ -278,9 +289,9 @@ jobs:
               uses: actions/cache@v6
               with:
                   path: build/*
-                  key: sst-build-${{ needs.get-date.outputs.date }}
+                  key: sst-build-ubuntu-26.04-${{ needs.get-date.outputs.date }}
                   restore-keys: |
-                      sst-build
+                      sst-build-ubuntu-26.04-
 
             - name: Build RISCV/libgem5_opt.so with SST
               run: |
@@ -322,10 +333,38 @@ jobs:
             - name: Continue gem5 within SystemC test
               run: LD_LIBRARY_PATH=build/ARM/:/opt/systemc/lib-linux64/ ./util/systemc/gem5_within_systemc/gem5.opt.sc m5out/config.ini
 
+  # This runs the built-in gem5 SystemC kernel regression test suite.
+    systemc-regression-tests:
+        runs-on: [self-hosted, linux, x64]
+        container: ghcr.io/gem5/ubuntu-24.04_all-dependencies:latest
+        timeout-minutes: 180
+        needs: get-date
+
+        steps:
+            - uses: actions/checkout@v7
+
+            - name: Cache the SystemC regression build
+              uses: actions/cache@v6
+              with:
+                  path: build/NULL
+                  key: systemc-regression-build-${{ needs.get-date.outputs.date }}
+                  restore-keys: |
+                      systemc-regression-build
+
+            - name: Build and run SystemC regression tests
+              run: |
+                  scons defconfig build/NULL build_opts/NULL --ignore-style
+                  python3 src/systemc/tests/verify.py build/NULL -j $(nproc) \
+                      --update-json \
+                      --filter-file src/systemc/tests/working.filt \
+                      --phase compile --duplicate-sources --ignore-style \
+                      --phase execute \
+                      --phase verify
+
     dramsys-tests:
         runs-on: [self-hosted, linux, x64]
         container:
-            image: ghcr.io/gem5/ubuntu-24.04_all-dependencies:latest
+            image: ghcr.io/gem5/ubuntu-26.04_all-dependencies:latest
             volumes:
                 - /gem5-resource-cache:/gem5-resource-cache
         env:
@@ -342,9 +381,9 @@ jobs:
               uses: actions/cache@v6
               with:
                   path: build/*
-                  key: dramsys-build-${{ needs.get-date.outputs.date }}
+                  key: dramsys-build-ubuntu-26.04-${{ needs.get-date.outputs.date }}
                   restore-keys: |
-                      dramsys-build
+                      dramsys-build-ubuntu-26.04-
 
               # gem5 is built separately because it depends on the DRAMSys library
             - name: Build gem5

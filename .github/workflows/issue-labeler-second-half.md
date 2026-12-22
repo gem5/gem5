@@ -10,7 +10,8 @@ on:
         type: string
 
 concurrency:
-  group: "test-failure-doctor-second-half-${{ github.event.inputs.issue_number }}"
+  group: "issue-labeler-second-half-${{ github.event.inputs.issue_number }}"
+  job-discriminator: "issue-labeler-second-half-${{ github.event.inputs.issue_number }}"
 
 permissions:
   issues: read
@@ -26,6 +27,7 @@ tools:
 
 safe-outputs:
   add-labels:
+    issue-intent: false
     allowed: [ext-testlib, fastmodel, gdb, github, good-first-contribution, gpu, gpu-compute, help wanted, learning-gem5, mem, mem-cache, mem-dram, mem-garnet, mem-ruby, misc, python, question, resources, resources-website, scons, sim, sim-se, stats, stdlib, system-arm, systemc, tests, util, util-docker, util-gem5art, util-m5, website]
     # invalid, low-priority, needs details, Stale, and wontfix excluded from this list
   add-comment: {}
@@ -36,7 +38,7 @@ engine:
   id: copilot
   env:
     COPILOT_PROVIDER_BASE_URL: https://api.openai.com/v1
-    COPILOT_MODEL: gpt-5-mini
+    COPILOT_MODEL: gpt-5.6-luna
     COPILOT_PROVIDER_API_KEY: ${{ secrets.COPILOT_PROVIDER_API_KEY }}
 
 
