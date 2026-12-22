@@ -571,8 +571,6 @@ def run_gcovr(
     if gcov_option == "all-test-and-gcov":
         gcov_result_xml_name = f"{isa}-{gcov_result_xml_name}"
 
-    # must use gcovr version >= 7.1, otherwise gcovr won't be able to handle
-    # more than 9999 lines of code
     command = [
         "gcovr",
         # "--verbose",
@@ -580,7 +578,9 @@ def run_gcovr(
         "separate",
         "--root",
         base_dir,
-        "--gcov-ignore-parse-errors=suspicious_hits.warn",
+        # Long simulations can execute a line 2**32 times or more.
+        # Disable gcovr's cutoff so these counts aren't reset to zero.
+        "--gcov-suspicious-hits-threshold=0",
         "--gcov-ignore-parse-errors=negative_hits.warn",
         "--xml",
         os.path.join(gcovr_outdir, gcov_result_xml_name),
