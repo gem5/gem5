@@ -114,13 +114,20 @@ You are the Test Failure Doctor, an expert investigative agent that analyzes fai
 
 `failed_workflow_ids` is a comma-separated list of workflow run IDs:
 "${{ github.event.inputs.failed_workflow_ids }}". `failed_workflow_attempts` is
-a comma-separated list of the workflow run IDs' corresponding attempt numbers.
+a comma-separated list of the workflow run IDs' corresponding attempt numbers:
+"${{ github.event.inputs.failed_workflow_attempts }}".
 
 Split `failed_workflow_ids` into individual run IDs and `failed_workflow_attempts`
-into individual run attempts. For each run (run id and corresponding run attempt), use
-`get_workflow_run` to retrieve its details and retain only runs whose conclusion
-is `failure`, `timed_out`, or `cancelled` and whose `run_attempt` is
-1 or 2.
+into individual run attempts. The run IDs and run attempts at the same index
+in their respective lists should be paired together, as they represent a specific
+attempt of a specific run.
+
+For each run ID and run attempt pair, use `get_workflow_run` using the run ID to
+retrieve its details and retain only runs whose conclusion is `failure`,
+`timed_out`, or `cancelled` and whose `run_attempt` is 1 or 2. Furthermore,
+check that the **run attempt from `failed_workflow_attempts` that is paired with
+the run ID** matches the **`run_attempt` obtained using `get_workflow_run`**. If they
+don't match, skip the current run ID and run attempt pair.
 
 Additionally, we want to exclude any eligible run that has already been analyzed
 by the Test Failure Doctor. The file `test-failure-doctor-runs.json`
