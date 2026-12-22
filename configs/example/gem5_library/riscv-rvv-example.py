@@ -28,7 +28,7 @@
 
 """
 This script demonstrates how to run RISC-V vector-enabled binaries in SE mode
-with gem5. It accepts the CPU model, number of CORES, VLEN, and ELEN as optional
+with gem5. It accepts the CPU model, number of CORES, VLEN, and ELEN as
 parameters, as well as the resource name to run. If no resource name is
 provided, a list of available resources will be displayed. If one is given the
 simulation will then execute the specified resource binary with the selected
