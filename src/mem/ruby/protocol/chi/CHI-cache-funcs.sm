@@ -489,6 +489,7 @@ TBE allocateDvmRequestTBE(Addr txnId, CHIRequestMsg in_msg), return_by_pointer="
 
   // Setting .addr = txnId
   initializeTBE(tbe, txnId, storDvmTBEs.addEntryToNewSlot());
+  tbe.txnId := txnId;
 
   assert(tbe.is_snp_tbe == false);
   assert(tbe.is_repl_tbe == false);
@@ -557,6 +558,7 @@ TBE allocateDvmSnoopTBE(Addr txnId, CHIRequestMsg in_msg), return_by_pointer="ye
   dvmSnpTBEs.allocate(txnId);
   TBE tbe := dvmSnpTBEs[txnId];
   initializeTBE(tbe, txnId, storDvmSnpTBEs.addEntryToNewSlot());
+  tbe.txnId := txnId;
 
   assert(tbe.is_req_tbe == false);
   assert(tbe.is_repl_tbe == false);
