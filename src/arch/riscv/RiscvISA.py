@@ -530,6 +530,7 @@ class RiscvISA(BaseISA):
     )
     extra_extensions = VectorParam.String(
         [
+            "Zalasr",
             "Zbc",
             "Zbkb",
             "Zbkc",

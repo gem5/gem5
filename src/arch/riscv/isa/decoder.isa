@@ -2147,9 +2147,25 @@ decode QUADRANT default Unknown::unknown() {
                         0x0: decode RL {
                             0x0: AtomicLoadAcquire::lb_aq({{
                                 Rd_sd = Mem_sb;
+                            }}, ea_code={{
+                                auto isa = dynamic_cast<RiscvISA::ISA*>(
+                                    xc->tcBase()->getIsaPtr());
+                                if (!isa->reportsExtension("Zalasr")) {
+                                    return std::make_shared<IllegalInstFault>(
+                                        "Zalasr is not enabled", machInst);
+                                }
+                                EA = rvSext(Rs1);
                             }});
                             0x1: AtomicLoadAcquire::lb_aqrl({{
                                 Rd_sd = Mem_sb;
+                            }}, ea_code={{
+                                auto isa = dynamic_cast<RiscvISA::ISA*>(
+                                    xc->tcBase()->getIsaPtr());
+                                if (!isa->reportsExtension("Zalasr")) {
+                                    return std::make_shared<IllegalInstFault>(
+                                        "Zalasr is not enabled", machInst);
+                                }
+                                EA = rvSext(Rs1);
                             }});
                         }
                     }
@@ -2159,9 +2175,25 @@ decode QUADRANT default Unknown::unknown() {
                         0x0: decode AQ {
                             0x0: AtomicStoreRelease::sb_rl({{
                                 Mem_ub = Rs2_ub;
+                            }}, ea_code={{
+                                auto isa = dynamic_cast<RiscvISA::ISA*>(
+                                    xc->tcBase()->getIsaPtr());
+                                if (!isa->reportsExtension("Zalasr")) {
+                                    return std::make_shared<IllegalInstFault>(
+                                        "Zalasr is not enabled", machInst);
+                                }
+                                EA = rvSext(Rs1);
                             }});
                             0x1: AtomicStoreRelease::sb_aqrl({{
                                 Mem_ub = Rs2_ub;
+                            }}, ea_code={{
+                                auto isa = dynamic_cast<RiscvISA::ISA*>(
+                                    xc->tcBase()->getIsaPtr());
+                                if (!isa->reportsExtension("Zalasr")) {
+                                    return std::make_shared<IllegalInstFault>(
+                                        "Zalasr is not enabled", machInst);
+                                }
+                                EA = rvSext(Rs1);
                             }});
                         }
                     }
@@ -2282,9 +2314,25 @@ decode QUADRANT default Unknown::unknown() {
                         0x0: decode RL {
                             0x0: AtomicLoadAcquire::lh_aq({{
                                 Rd_sd = Mem_sh;
+                            }}, ea_code={{
+                                auto isa = dynamic_cast<RiscvISA::ISA*>(
+                                    xc->tcBase()->getIsaPtr());
+                                if (!isa->reportsExtension("Zalasr")) {
+                                    return std::make_shared<IllegalInstFault>(
+                                        "Zalasr is not enabled", machInst);
+                                }
+                                EA = rvSext(Rs1);
                             }});
                             0x1: AtomicLoadAcquire::lh_aqrl({{
                                 Rd_sd = Mem_sh;
+                            }}, ea_code={{
+                                auto isa = dynamic_cast<RiscvISA::ISA*>(
+                                    xc->tcBase()->getIsaPtr());
+                                if (!isa->reportsExtension("Zalasr")) {
+                                    return std::make_shared<IllegalInstFault>(
+                                        "Zalasr is not enabled", machInst);
+                                }
+                                EA = rvSext(Rs1);
                             }});
                         }
                     }
@@ -2294,9 +2342,25 @@ decode QUADRANT default Unknown::unknown() {
                         0x0: decode AQ {
                             0x0: AtomicStoreRelease::sh_rl({{
                                 Mem_uh = Rs2_uh;
+                            }}, ea_code={{
+                                auto isa = dynamic_cast<RiscvISA::ISA*>(
+                                    xc->tcBase()->getIsaPtr());
+                                if (!isa->reportsExtension("Zalasr")) {
+                                    return std::make_shared<IllegalInstFault>(
+                                        "Zalasr is not enabled", machInst);
+                                }
+                                EA = rvSext(Rs1);
                             }});
                             0x1: AtomicStoreRelease::sh_aqrl({{
                                 Mem_uh = Rs2_uh;
+                            }}, ea_code={{
+                                auto isa = dynamic_cast<RiscvISA::ISA*>(
+                                    xc->tcBase()->getIsaPtr());
+                                if (!isa->reportsExtension("Zalasr")) {
+                                    return std::make_shared<IllegalInstFault>(
+                                        "Zalasr is not enabled", machInst);
+                                }
+                                EA = rvSext(Rs1);
                             }});
                         }
                     }
@@ -2425,9 +2489,25 @@ decode QUADRANT default Unknown::unknown() {
                         0x0: decode RL {
                             0x0: AtomicLoadAcquire::lw_aq({{
                                 Rd_sd = Mem_sw;
+                            }}, ea_code={{
+                                auto isa = dynamic_cast<RiscvISA::ISA*>(
+                                    xc->tcBase()->getIsaPtr());
+                                if (!isa->reportsExtension("Zalasr")) {
+                                    return std::make_shared<IllegalInstFault>(
+                                        "Zalasr is not enabled", machInst);
+                                }
+                                EA = rvSext(Rs1);
                             }});
                             0x1: AtomicLoadAcquire::lw_aqrl({{
                                 Rd_sd = Mem_sw;
+                            }}, ea_code={{
+                                auto isa = dynamic_cast<RiscvISA::ISA*>(
+                                    xc->tcBase()->getIsaPtr());
+                                if (!isa->reportsExtension("Zalasr")) {
+                                    return std::make_shared<IllegalInstFault>(
+                                        "Zalasr is not enabled", machInst);
+                                }
+                                EA = rvSext(Rs1);
                             }});
                         }
                     }
@@ -2437,9 +2517,25 @@ decode QUADRANT default Unknown::unknown() {
                         0x0: decode AQ {
                             0x0: AtomicStoreRelease::sw_rl({{
                                 Mem_uw = Rs2_uw;
+                            }}, ea_code={{
+                                auto isa = dynamic_cast<RiscvISA::ISA*>(
+                                    xc->tcBase()->getIsaPtr());
+                                if (!isa->reportsExtension("Zalasr")) {
+                                    return std::make_shared<IllegalInstFault>(
+                                        "Zalasr is not enabled", machInst);
+                                }
+                                EA = rvSext(Rs1);
                             }});
                             0x1: AtomicStoreRelease::sw_aqrl({{
                                 Mem_uw = Rs2_uw;
+                            }}, ea_code={{
+                                auto isa = dynamic_cast<RiscvISA::ISA*>(
+                                    xc->tcBase()->getIsaPtr());
+                                if (!isa->reportsExtension("Zalasr")) {
+                                    return std::make_shared<IllegalInstFault>(
+                                        "Zalasr is not enabled", machInst);
+                                }
+                                EA = rvSext(Rs1);
                             }});
                         }
                     }
@@ -2569,9 +2665,27 @@ decode QUADRANT default Unknown::unknown() {
                             0x0: decode RL {
                                 0x0: AtomicLoadAcquire::ld_aq({{
                                     Rd_sd = Mem_sd;
+                                }}, ea_code={{
+                                    auto isa = dynamic_cast<RiscvISA::ISA*>(
+                                        xc->tcBase()->getIsaPtr());
+                                    if (!isa->reportsExtension("Zalasr")) {
+                                        return std::make_shared<
+                                            IllegalInstFault>(
+                                            "Zalasr is not enabled", machInst);
+                                    }
+                                    EA = rvSext(Rs1);
                                 }});
                                 0x1: AtomicLoadAcquire::ld_aqrl({{
                                     Rd_sd = Mem_sd;
+                                }}, ea_code={{
+                                    auto isa = dynamic_cast<RiscvISA::ISA*>(
+                                        xc->tcBase()->getIsaPtr());
+                                    if (!isa->reportsExtension("Zalasr")) {
+                                        return std::make_shared<
+                                            IllegalInstFault>(
+                                            "Zalasr is not enabled", machInst);
+                                    }
+                                    EA = rvSext(Rs1);
                                 }});
                             }
                         }
@@ -2581,9 +2695,27 @@ decode QUADRANT default Unknown::unknown() {
                             0x0: decode AQ {
                                 0x0: AtomicStoreRelease::sd_rl({{
                                     Mem_ud = Rs2_ud;
+                                }}, ea_code={{
+                                    auto isa = dynamic_cast<RiscvISA::ISA*>(
+                                        xc->tcBase()->getIsaPtr());
+                                    if (!isa->reportsExtension("Zalasr")) {
+                                        return std::make_shared<
+                                            IllegalInstFault>(
+                                            "Zalasr is not enabled", machInst);
+                                    }
+                                    EA = rvSext(Rs1);
                                 }});
                                 0x1: AtomicStoreRelease::sd_aqrl({{
                                     Mem_ud = Rs2_ud;
+                                }}, ea_code={{
+                                    auto isa = dynamic_cast<RiscvISA::ISA*>(
+                                        xc->tcBase()->getIsaPtr());
+                                    if (!isa->reportsExtension("Zalasr")) {
+                                        return std::make_shared<
+                                            IllegalInstFault>(
+                                            "Zalasr is not enabled", machInst);
+                                    }
+                                    EA = rvSext(Rs1);
                                 }});
                             }
                         }
