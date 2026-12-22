@@ -76,41 +76,32 @@ and `loupe-11`. Their disks and recovery state are preserved separately.
 The current `loupe-13` was renamed from `loupe-14` and still uses its
 original disk. Check the libvirt disk source before working on a VM.
 
-During the capacity trial, `loupe-8` remains powered on with its runner
-drained. The other ten VMs accept jobs. The drain is local service state,
-so `loupe-8` stays in the VM list and the settings file.
-
 [`runner-settings.loupe.json`](runner-settings.loupe.json) records the deployed
-settings without credentials. Use it as `runner-settings.json` when setting up
-an equivalent deployment. All runners have four vCPUs, 32 GiB of RAM and
-256 GiB root disks. Runners 9 and 10 use the `loupe-ssd` pool with
-`disk_cache: "none"`; the other nine use the HDD-backed `default` pool.
-Runners 6 and 8 retain `disk_cache: "none"` after moving to HDD. The
-settings select the prebuilt `gem5/runner-ubuntu2204` box version `2026.9.8.2`
-for new VMs. Existing guests retain their original disks and kernels; changing
-the selected box does not rebuild them. No extra runner labels are configured.
+settings without credentials. All eleven runners accept jobs and have four
+vCPUs and 32 GiB of RAM each. Runners 8, 9 and 10 have 168 GiB roots in the
+`loupe-ssd` pool with `disk_cache: "none"`. The other eight have 256 GiB
+roots on HDD in the `default` pool. Runner 6 retains `disk_cache: "none"`.
+The settings select version `2026.9.8.2` of the prebuilt
+`gem5/runner-ubuntu2204` box for new VMs. Changing the box does not
+rebuild existing guests. No extra runner labels are configured.
 
 ### Root-disk capacity
 
 Weekly stdlib testing builds multiple ISA configurations in one workspace.
 The December 5 run exhausted a runner's 128 GiB virtual root disk while the
-host-backed resource store still had space. The virtual root disks now have
-256 GiB capacity; their LVM root filesystems are approximately 250 GiB.
-The provider setting controls virtual capacity. A prebuilt image's partition,
-physical volume and filesystem also need growing if they still have the old
-size; changing the provider setting alone does not grow an existing guest.
+host-backed resource store still had space. The December 17 migration put
+three 168 GiB disks on SSD, for a combined maximum virtual size of 504 GiB.
+The original disks are on HDD. The rollback records are under
+`/runners/backups/ssd-eleven-20261217T1446Z`.
 
-Budget maximum disk growth separately for every backing filesystem. Three
-256 GiB roots would overcommit Loupe's SSD filesystem. Moving runners 6 and 8
-to HDD keeps the remaining SSD roots' combined maximum capacity at 512 GiB.
-Retain the old, detached disks as private HDD backups rather than consuming
-the SSD space needed for growth. Live relocation uses libvirt `blockcopy`,
-waits for mirroring, pivots to the new disk, and verifies both live and
-persistent domain XML before archiving the detached original. Do not use
-ordinary file copying or moving on an image that is still open by QEMU.
-The moved roots are `runners_loupe-6-256g-20261206.img` and
-`runners_loupe-8-256g-20261206.img` in `/runners/images`. Their original disks,
-checksum manifests and pre-change configuration remain private under
+The provider default is still 256 GiB. **Do not recreate the three SSD
+guests with this default.** Their combined maximum size would exceed the
+available space. Verify the backing filesystem budget and actual libvirt
+volumes before any provisioning or resize. Changing a pool setting does
+not move an existing disk. Never copy a disk while QEMU has it open.
+For live moves, use libvirt `blockcopy`, wait for mirroring, pivot and
+verify the live and persistent domain XML before archiving the detached
+original. Records from the earlier December 6 disk expansion remain under
 `/runners/backups/disk-expansion-20261206`.
 
 Measure guest free space and containerd storage directly when budgeting.
