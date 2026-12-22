@@ -58,12 +58,20 @@ safe-outputs:
                 const item = output.items.find(
                     (i) => i.type === 'rerun_failed_jobs');
                 const runIds = item.run_ids.split(',').map((id) => id.trim());
+                const failures = [];
                 for (const runId of runIds) {
-                    await github.rest.actions.reRunWorkflowFailedJobs({
-                       owner: context.repo.owner,
-                       repo: context.repo.repo,
-                       run_id: parseInt(runId, 10)
-                    });
+                    try {
+                        await github.rest.actions.reRunWorkflowFailedJobs({
+                           owner: context.repo.owner,
+                           repo: context.repo.repo,
+                           run_id: parseInt(runId, 10)
+                        });
+                    } catch (error) {
+                        failures.push(`${runId}: ${error}`);
+                    }
+                }
+                if (failures.length > 0) {
+                    core.setFailed(`Failed to rerun jobs: ${failures.join('; ')}`);
                 }
 
 tools:
