@@ -89,7 +89,9 @@ regex = re.compile(r"Hello world!")
 stdout_verifier = verifier.MatchRegex(regex)
 
 
-def verify_config(isa, binary, cpu, hosts, verifier, input):
+def verify_config(
+    isa, binary, cpu, hosts, verifier, input, length=constants.quick_tag
+):
     gem5_verify_config(
         name="test-" + binary + "-" + cpu,
         fixtures=(),
@@ -113,7 +115,7 @@ def verify_config(isa, binary, cpu, hosts, verifier, input):
         + input,
         valid_isas=(constants.all_compiled_tag,),
         valid_hosts=hosts,
-        length=constants.quick_tag,
+        length=length,
     )
 
 
@@ -146,6 +148,8 @@ for isa in dynamic_progs:
 regex = re.compile(r"1 print this")
 stdout_verifier = verifier.MatchRegex(regex)
 
+# Run the output-heavy argument tests daily. The hello binaries still
+# exercise each ISA and CPU combination on every pull request.
 args = ["--arguments", "print this", "--arguments", "2000"]
 
 for isa in take_params_progs:
@@ -158,4 +162,5 @@ for isa in take_params_progs:
                 constants.target_host[isa],
                 stdout_verifier,
                 args,
+                length=constants.long_tag,
             )
