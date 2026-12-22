@@ -428,28 +428,48 @@ class VseMacroInst : public VectorMemMacroInst
             Addr pc, const loader::SymbolTable *symtab) const override;
 };
 
+constexpr uint64_t vlFFTrimFlag = uint64_t(1) << 32;
+
+inline uint64_t
+packVlFFSlot(uint32_t fault_idx, bool trim_vl)
+{
+    return static_cast<uint64_t>(fault_idx) | (trim_vl ? vlFFTrimFlag : 0);
+}
+
+inline uint32_t
+unpackVlFFFaultIdx(uint64_t slot)
+{
+    return static_cast<uint32_t>(slot & 0xffffffffULL);
+}
+
+inline bool
+unpackVlFFTrimVl(uint64_t slot)
+{
+    return (slot & vlFFTrimFlag) != 0;
+}
+
 class VleMicroInst : public VectorMicroInst
 {
   public:
-    mutable bool trimVl;
-    mutable uint32_t faultIdx;
-
     // Fault-only-first loads (vle*ff) suppress a fault on any element but
     // the first and trim vl instead; see handleMemFault() in vector.cc.
-    Fault handleMemFault(const Fault &fault, Addr vaddr) const override;
+    Fault handleMemFault(const Fault &fault, Addr vaddr,
+                         ExecContext *xc) const override;
 
   protected:
     Request::Flags memAccessFlags;
 
-    VleMicroInst(const char *mnem, ExtMachInst _machInst,OpClass __opClass,
+    VleMicroInst(const char *mnem, ExtMachInst _machInst, OpClass __opClass,
                  uint32_t _microVl, uint32_t _microIdx, uint32_t _elen,
                  uint32_t _vlen)
         : VectorMicroInst(mnem, _machInst, __opClass, _microVl, _microIdx,
                           _elen, _vlen)
-        , trimVl(false), faultIdx(_microVl)
     {
         this->flags[IsLoad] = true;
     }
+
+    void initFoFSlot(ExecContext *xc) const;
+    uint32_t readFoFFaultIdx(ExecContext *xc) const;
 
     std::string generateDisassembly(
         Addr pc, const loader::SymbolTable *symtab) const override;
@@ -748,15 +768,13 @@ class VxsatMicroInst : public VectorArithMicroInst
 class VlFFTrimVlMicroOp : public VectorMicroInst
 {
   private:
-    RegId srcRegIdxArr[8];
+    RegId srcRegIdxArr[1];
     RegId destRegIdxArr[0];
-    std::vector<StaticInstPtr>& microops;
 
   public:
     VlFFTrimVlMicroOp(ExtMachInst _machInst, uint32_t _microVl,
-                      uint32_t _microIdx, uint32_t _elen, uint32_t _vlen,
-                      std::vector<StaticInstPtr>& _microops);
-    uint32_t calcVl() const;
+                      uint32_t _microIdx, uint32_t _elen, uint32_t _vlen);
+    uint32_t calcVl(const vreg_t &fof_reg) const;
     Fault execute(ExecContext *, trace::InstRecord *) const override;
     std::unique_ptr<PCStateBase> branchTarget(ThreadContext *) const override;
     std::string generateDisassembly(Addr, const loader::SymbolTable *)
@@ -778,16 +796,15 @@ class VlSegMacroInst : public VectorMemMacroInst
 class VlSegMicroInst : public VectorMicroInst
 {
   public:
-    // faultIdx counts raw EEW slots; the trim microop converts to segments.
-    mutable bool trimVl;
-    mutable uint32_t faultIdx;
-    Fault handleMemFault(const Fault &fault, Addr vaddr) const override;
+    Fault handleMemFault(const Fault &fault, Addr vaddr,
+                         ExecContext *xc) const override;
 
   protected:
     Request::Flags memAccessFlags;
     uint8_t regIdx;
     const uint32_t elemOffset;
     const uint32_t numFields;
+    const uint32_t fofSlotIdx;
 
     VlSegMicroInst(const char *mnem, ExtMachInst _machInst, OpClass __opClass,
                    uint32_t _microVl, uint32_t _microIdx,
@@ -795,15 +812,17 @@ class VlSegMicroInst : public VectorMicroInst
                    uint32_t _elen, uint32_t _vlen)
         : VectorMicroInst(mnem, _machInst, __opClass, _microVl, _microIdx,
                           _elen, _vlen),
-          trimVl(false),
-          faultIdx(_microVl),
           elemOffset(_microIdx * (_vlen / width_EEW(_machInst.width)) *
                          _numFields +
                      _field * _microVl),
-          numFields(_numFields)
+          numFields(_numFields),
+          fofSlotIdx(_microIdx * _numFields + _field)
     {
       this->flags[IsLoad] = true;
     }
+
+    void initFoFSlot(ExecContext *xc) const;
+    uint32_t readFoFFaultIdx(ExecContext *xc) const;
 
     std::string generateDisassembly(
         Addr pc, const loader::SymbolTable *symtab) const override;
