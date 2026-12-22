@@ -61,7 +61,9 @@ board = SimpleBoard(
     memory=SingleChannelDDR3_1600(),
     cache_hierarchy=NoCache(),
 )
-board.set_se_binary_workload(BinaryResource(local_path=args.binary))
+board.set_se_binary_workload(
+    BinaryResource(local_path=args.binary), arguments=["--gem5-backing-fd"]
+)
 
 simulator = Simulator(board=board)
 simulator.run()

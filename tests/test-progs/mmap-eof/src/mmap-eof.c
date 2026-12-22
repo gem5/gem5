@@ -35,6 +35,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/syscall.h>
 #include <unistd.h>
 
 #define MAP_COUNT 160
@@ -50,7 +51,7 @@
     } while (0)
 
 int
-main(void)
+main(int argc, char **argv)
 {
     const long page_size = sysconf(_SC_PAGESIZE);
     CHECK(page_size > 0);
@@ -84,6 +85,36 @@ main(void)
     CHECK(mapping[page_size - 1] == 's');
     CHECK(close(pipe_fds[0]) == 0);
 
+    CHECK(pipe(pipe_fds) == 0);
+    CHECK(write(pipe_fds[1], "ab", 2) == 2);
+    CHECK(close(pipe_fds[1]) == 0);
+    errno = 0;
+    CHECK(read(pipe_fds[0], mapping + page_size - 1, 2) == -1 &&
+          errno == EFAULT);
+    char pair[2];
+    CHECK(read(pipe_fds[0], pair, 2) == 2 && !memcmp(pair, "ab", 2));
+    CHECK(close(pipe_fds[0]) == 0);
+
+    CHECK(write(fd, "g", 1) == 1);
+    CHECK(lseek(fd, 0, SEEK_SET) == 0);
+    CHECK(read(fd, mapping + page_size - 1, 2) == 1);
+    CHECK(mapping[page_size - 1] == 'f');
+    CHECK(lseek(fd, 0, SEEK_CUR) == 1);
+    CHECK(pread(fd, mapping + page_size - 1, 2, 0) == 1);
+    CHECK(lseek(fd, 0, SEEK_CUR) == 1);
+    CHECK(read(fd, &byte, 1) == 1 && byte == 'g');
+    CHECK(read(fd, mapping + page_size, 1) == 0);
+
+    errno = 0;
+    CHECK(syscall(SYS_getrandom, mapping + page_size, 1, 0) == -1 &&
+          errno == EFAULT);
+    errno = 0;
+    CHECK(syscall(SYS_getcwd, mapping + page_size, page_size) == -1 &&
+          errno == EFAULT);
+    memset(mapping, 0x55, page_size);
+    long len = syscall(SYS_getcwd, mapping, page_size);
+    CHECK(len > 0 && len < page_size && mapping[len] == 0x55);
+
     int zero_fd = open("/dev/zero", O_RDONLY);
     CHECK(zero_fd >= 0);
     char *zero_mapping =
@@ -97,8 +128,10 @@ main(void)
     char *empty_mapping = mmap(NULL, page_size, PROT_READ | PROT_WRITE,
                                MAP_PRIVATE, empty_fd, 0);
     CHECK(empty_mapping != MAP_FAILED);
+    CHECK(read(empty_fd, empty_mapping, 1) == 0);
+    CHECK(pread(empty_fd, empty_mapping, 1, 0) == 0);
     errno = 0;
-    CHECK(pread(empty_fd, empty_mapping, 1, 0) == -1 && errno == EFAULT);
+    CHECK(pread(fd, empty_mapping, 1, 0) == -1 && errno == EFAULT);
     CHECK(close(empty_fd) == 0);
     CHECK(unlink("mmap-eof-empty") == 0);
 
@@ -119,38 +152,43 @@ main(void)
         CHECK(mappings[i][0] == 'f');
     }
 
-    char *fixed_mapping = mmap(NULL, page_size, PROT_READ | PROT_WRITE,
-                               MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-    CHECK(fixed_mapping != MAP_FAILED);
-    fixed_mapping[0] = 'x';
+    // Only gem5 needs a host descriptor to retain a file mapping.
+    if (argc == 2 && !strcmp(argv[1], "--gem5-backing-fd")) {
+        char *fixed_mapping = mmap(NULL, page_size, PROT_READ | PROT_WRITE,
+                                   MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        CHECK(fixed_mapping != MAP_FAILED);
+        fixed_mapping[0] = 'x';
 
-    int fixed_fd = open("mmap-eof-fixed", O_RDWR | O_CREAT | O_TRUNC, 0600);
-    CHECK(fixed_fd >= 0);
-    CHECK(write(fixed_fd, "y", 1) == 1);
+        int fixed_fd =
+            open("mmap-eof-fixed", O_RDWR | O_CREAT | O_TRUNC, 0600);
+        CHECK(fixed_fd >= 0);
+        CHECK(write(fixed_fd, "y", 1) == 1);
 
-    int open_fds[FD_COUNT];
-    int open_count = 0;
-    errno = 0;
-    while (open_count < FD_COUNT) {
-        int filler = open("/dev/null", O_RDONLY);
-        if (filler < 0) {
-            break;
+        int open_fds[FD_COUNT];
+        int open_count = 0;
+        errno = 0;
+        while (open_count < FD_COUNT) {
+            int filler = open("/dev/null", O_RDONLY);
+            if (filler < 0) {
+                break;
+            }
+            open_fds[open_count++] = filler;
         }
-        open_fds[open_count++] = filler;
-    }
-    CHECK(errno == EMFILE);
+        CHECK(errno == EMFILE);
 
-    errno = 0;
-    CHECK(mmap(fixed_mapping, page_size, PROT_READ, MAP_PRIVATE | MAP_FIXED,
-               fixed_fd, 0) == MAP_FAILED &&
-          errno == EMFILE);
-    CHECK(fixed_mapping[0] == 'x');
+        errno = 0;
+        CHECK(mmap(fixed_mapping, page_size, PROT_READ,
+                   MAP_PRIVATE | MAP_FIXED, fixed_fd, 0) == MAP_FAILED &&
+              errno == EMFILE);
+        CHECK(fixed_mapping[0] == 'x');
 
-    for (int i = 0; i < open_count; ++i) {
-        CHECK(close(open_fds[i]) == 0);
+        for (int i = 0; i < open_count; ++i) {
+            CHECK(close(open_fds[i]) == 0);
+        }
+        CHECK(close(fixed_fd) == 0);
+        CHECK(unlink("mmap-eof-fixed") == 0);
+        CHECK(munmap(fixed_mapping, page_size) == 0);
     }
-    CHECK(close(fixed_fd) == 0);
-    CHECK(unlink("mmap-eof-fixed") == 0);
 
     CHECK(munmap(mapping, 2 * page_size) == 0);
     CHECK(munmap(zero_mapping, page_size) == 0);
@@ -158,7 +196,6 @@ main(void)
     for (int i = 0; i < MAP_COUNT; ++i) {
         CHECK(munmap(mappings[i], page_size) == 0);
     }
-    CHECK(munmap(fixed_mapping, page_size) == 0);
 
     puts("PASS mmap EOF syscall checks");
     return 0;

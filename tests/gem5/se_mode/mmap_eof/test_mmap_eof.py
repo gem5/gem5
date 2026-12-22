@@ -59,7 +59,7 @@ if sys.platform.startswith("linux"):
                 / "mmap-eof"
             )
         ],
-        valid_isas=(constants.riscv_tag,),
+        valid_isas=(constants.all_compiled_tag,),
         valid_hosts=constants.supported_hosts,
         length=constants.quick_tag,
     )

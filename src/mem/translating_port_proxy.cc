@@ -110,14 +110,16 @@ TranslatingPortProxy::tryWriteBlob(
     });
 }
 
-bool
-TranslatingPortProxy::tryWriteRange(Addr addr, uint64_t size) const
+uint64_t
+TranslatingPortProxy::writablePrefix(Addr addr, uint64_t size) const
 {
     constexpr auto mode = BaseMMU::Write;
-    return tryOnBlob(
+    uint64_t bytes = 0;
+    tryOnBlob(
         mode,
         _tc->getMMUPtr()->translateFunctional(addr, size, _tc, mode, flags),
-        [](const auto &) {});
+        [&bytes](const auto &range) { bytes += range.size; });
+    return bytes;
 }
 
 bool

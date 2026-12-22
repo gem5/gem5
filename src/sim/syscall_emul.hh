@@ -1004,9 +1004,13 @@ getcwdFunc(SyscallDesc *desc, ThreadContext *tc,
         }
     }
 
-    buf.copyOut(SETranslatingPortProxy(tc));
-
-    return (result == -1) ? -errno : result;
+    if (result == -1) {
+        return -errno;
+    }
+    if (!buf.tryCopyOut(SETranslatingPortProxy(tc), result)) {
+        return -EFAULT;
+    }
+    return result;
 }
 
 /// Target lseek() handler
@@ -2295,22 +2299,23 @@ pread64Func(SyscallDesc *desc, ThreadContext *tc,
         return -EBADF;
     int sim_fd = ffdp->getSimFD();
 
-    SETranslatingPortProxy proxy(tc);
-    if (nbytes && !proxy.tryWriteRange(bufPtr, 1)) {
-        return -EFAULT;
-    }
-
+    // pread does not advance the file offset. Check only bytes returned.
     BufferArg bufArg(bufPtr, nbytes);
     const ssize_t bytes_read =
         pread(sim_fd, bufArg.bufferPtr(), nbytes, offset);
     if (bytes_read == -1) {
         return -errno;
     }
-    if (bytes_read > 0 && !bufArg.tryCopyOut(proxy, bytes_read)) {
-        return -EFAULT;
+    if (!bytes_read) {
+        return 0;
     }
 
-    return bytes_read;
+    SETranslatingPortProxy proxy(tc);
+    const auto bytes = proxy.writablePrefix(bufPtr, bytes_read);
+    if (!bytes || !bufArg.tryCopyOut(proxy, bytes)) {
+        return -EFAULT;
+    }
+    return bytes;
 }
 
 template <class OS>
@@ -2988,16 +2993,49 @@ readFunc(SyscallDesc *desc, ThreadContext *tc,
         return -EBADF;
     int sim_fd = hbfdp->getSimFD();
 
-    struct pollfd pfd;
-    pfd.fd = sim_fd;
-    pfd.events = POLLIN | POLLPRI;
-    if ((poll(&pfd, 1, 0) == 0)
-        && !(hbfdp->getFlags() & OS::TGT_O_NONBLOCK))
+    struct pollfd pfd = {sim_fd, POLLIN | POLLPRI, 0};
+    const int ready = poll(&pfd, 1, 0);
+    if (ready < 0) {
+        return -errno;
+    }
+    if (!ready && !(hbfdp->getFlags() & OS::TGT_O_NONBLOCK)) {
         return SyscallReturn::retry();
+    }
 
     SETranslatingPortProxy proxy(tc);
-    if (nbytes && !proxy.tryWriteRange(buf_ptr, 1)) {
-        return -EFAULT;
+    if (nbytes) {
+        const auto bytes = proxy.writablePrefix(buf_ptr, nbytes);
+        if (bytes < nbytes && std::dynamic_pointer_cast<PipeFDEntry>(hbfdp)) {
+            // Do not consume pipe data on a failed copy. A short
+            // read may still fit entirely in the writable prefix.
+            int available = 0;
+            if (ioctl(sim_fd, FIONREAD, &available) == 0) {
+                if (available == 0 && (pfd.revents & POLLHUP)) {
+                    return 0;
+                }
+                if (static_cast<uint64_t>(available) > bytes) {
+                    return -EFAULT;
+                }
+            }
+        }
+        if (!bytes) {
+            // A read at EOF does not touch the destination.
+            if (std::dynamic_pointer_cast<FileFDEntry>(hbfdp)) {
+                const off_t pos = lseek(sim_fd, 0, SEEK_CUR);
+                char byte;
+                if (pos >= 0) {
+                    const ssize_t n = pread(sim_fd, &byte, 1, pos);
+                    if (n == 0) {
+                        return 0;
+                    }
+                    if (n < 0) {
+                        return -errno;
+                    }
+                }
+            }
+            return -EFAULT;
+        }
+        nbytes = bytes;
     }
 
     BufferArg buf_arg(buf_ptr, nbytes);
@@ -3457,8 +3495,9 @@ getrandomFunc(SyscallDesc *desc, ThreadContext *tc,
     for (int i = 0; i < count; ++i) {
         buf[i] = se_prng->random<uint8_t>();
     }
-    buf.copyOut(proxy);
-
+    if (count && !buf.tryCopyOut(proxy, count)) {
+        return -EFAULT;
+    }
     return count;
 }
 
