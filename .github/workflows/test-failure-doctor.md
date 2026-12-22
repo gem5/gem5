@@ -27,11 +27,14 @@ safe-outputs:
   create-issue:
     title-prefix: "misc: [Test Failure Doctor] "
     labels: [misc, agentic-workflows]
+    max: 25
   add-comment:
+    max: 25
   create-pull-request-review-comment:
-    max: 10
+    max: 25
     target: "*"
   update-issue:
+    max: 25
   noop:
     report-as-issue: false
   report-failure-as-issue: false
