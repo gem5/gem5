@@ -281,7 +281,7 @@ class CleanupTest(unittest.TestCase):
         if args == ("ps", "-aq"):
             return "container"
         if args == ("image", "ls", "-aq"):
-            return "health gem5 other"
+            return " ".join(image["Id"] for image in self.images)
         if args[:3] == ("image", "inspect", "--format"):
             return "health"
         if args[:2] == ("image", "inspect"):
@@ -315,6 +315,34 @@ class CleanupTest(unittest.TestCase):
         os.environ["RUNNER_IMAGE_CACHE_GIB"] = "1"
         self.module.cleanup()
         self.assertEqual(self.removed(), ["other", "gem5"])
+
+    def add_ci_image(self):
+        self.images.append(
+            {
+                "Id": "ci",
+                "RepoTags": ["ghcr.io/gem5/test:old", self.module.CI_IMAGE],
+                "Size": 2 * 1024**3,
+                "Created": "2025-01-01",
+            }
+        )
+
+    def test_old_ci_image_outlasts_newer_images(self):
+        self.add_ci_image()
+        os.environ["RUNNER_IMAGE_CACHE_GIB"] = "3"
+        self.module.cleanup()
+        self.assertEqual(self.removed(), ["other", "gem5"])
+
+    def test_ci_image_still_respects_cap(self):
+        self.add_ci_image()
+        os.environ["RUNNER_IMAGE_CACHE_GIB"] = "1"
+        self.module.cleanup()
+        self.assertEqual(self.removed(), ["other", "gem5", "ci"])
+
+    def test_ci_image_still_respects_free_space(self):
+        self.add_ci_image()
+        self.usage.return_value.free = 1024**3
+        self.module.cleanup()
+        self.assertEqual(self.removed(), ["other", "gem5", "ci"])
 
     def test_free_space_floor_evicts_images(self):
         self.usage.return_value.free = 1024**3

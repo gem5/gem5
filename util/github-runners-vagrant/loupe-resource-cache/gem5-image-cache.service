@@ -1,0 +1,23 @@
+[Unit]
+Description=Read-only gem5 Docker layers
+RequiresMountsFor=/mnt/gem5-resource-master
+After=network.target
+
+[Service]
+DynamicUser=yes
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+RestrictAddressFamilies=AF_INET
+IPAddressDeny=any
+IPAddressAllow=localhost
+WorkingDirectory=/mnt/gem5-resource-master/docker
+ExecStart=/usr/bin/busybox httpd -f -p 127.0.0.1:987 -h .
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

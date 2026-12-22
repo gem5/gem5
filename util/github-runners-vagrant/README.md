@@ -223,10 +223,14 @@ cache to 4 GB. It retains `ghcr.io/gem5/*` images and the small health image,
 subject to a 32 GiB total of Docker image-inspection sizes and a 20 GiB actual
 free-space floor. Shared layers are counted repeatedly, but that size metric
 can exclude unpacked containerd storage; it is not a physical disk-usage cap.
-Oldest-created images are evicted first when a limit is exceeded. Other images
-are removed.
-This deliberately avoids an age filter that would repeatedly delete an old but
-frequently pulled image. Recent diagnostic logs are retained for seven days.
+Cleanup evicts the oldest gem5 images first, saving
+`ghcr.io/gem5/ubuntu-26.04_all-dependencies:latest` for last because most
+CI jobs use it. Only the health image is exempt from eviction. Other images
+are removed. Recent diagnostic logs are retained for seven days.
+
+The [shared image cache](loupe-resource-cache/README.md#docker-image-cache)
+also supplies missing layers from the host through the read-only resource
+export. GHCR still resolves tags and supplies objects the host lacks.
 
 The environment settings `RUNNER_IMAGE_CACHE_GIB`, `RUNNER_MIN_FREE_GIB`, and
 `HEALTH_IMAGE` can override these defaults. Job containers continue pulling their

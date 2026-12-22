@@ -400,3 +400,70 @@ They do not contact GitHub or make production Docker/libvirt changes. Hook tests
 are included in the verified build above. Real deployment additionally requires
 read-only-backend, OverlayFS, cancellation/recovery, actual runner-hook and
 ordinary TestLib cache-hit checks before a VM is resumed.
+
+## Docker image cache
+
+The eleven VMs keep their own Docker stores. To avoid fetching the same
+large layers from GHCR on each VM, the host mirrors the Linux amd64
+objects of `ghcr.io/gem5/ubuntu-26.04_all-dependencies:latest` under
+`/runners/gem5-protected-resources/docker/v2`. These are separate from
+the leased gem5 resource generations. Only the host writes the mirror.
+
+The host uses anonymous read access to this public package. Every five
+minutes it checks the OCI index, reuses previously verified digest files
+of the expected size and downloads missing manifests, configuration,
+attestation and layers. The publisher checks descriptor sizes and SHA256
+before publishing, limits referenced objects to 4 GiB per refresh and
+removes obsolete digests after a successful refresh. A failed download
+leaves the last complete mirror available.
+
+Each guest serves the files with BusyBox on `127.0.0.1:987` from the
+read-only 9p mount. Docker's containerd image store consults this endpoint
+for pull requests by digest under `ghcr.io`. **GHCR resolves tags.** The
+mirror cannot push or resolve tags. Missing objects, including objects
+from other repositories and new layers awaiting refresh, fall through
+to GHCR. The mirror cannot make an offline `:latest` pull succeed.
+
+### Installation and rollback
+
+On Loupe, install `cache_image.py` alongside `host_maintenance.py` and
+run it once as the host's `vagrant` user with Python 3 and curl. Add the
+following line to the same user's crontab, preserving existing entries.
+
+```cron
+*/5 * * * * /usr/bin/python3 /runners/loupe-resource-cache/cache_image.py
+```
+
+After provisioning the protected mount, check that guest Docker uses the
+containerd image store and that BusyBox provides `httpd`. Check that port
+987 on loopback and the two destination files are unused. From a trusted
+copy of this directory in each guest, install the service before enabling
+the mirror. Existing per-registry settings require separate reconciliation.
+
+```sh
+sudo install -m 0644 gem5-image-cache.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now gem5-image-cache.service
+sudo systemctl is-active gem5-image-cache.service
+# Wait for the listener and verify a known digest from the host store.
+url=http://127.0.0.1:987/v2/gem5/ubuntu-26.04_all-dependencies
+curl -fsS --retry 5 --retry-connrefused "$url/manifests/${digest:?}" |
+    sha256sum
+# Check that the returned SHA256 matches before proceeding.
+sudo install -d -m 0755 /etc/docker/certs.d/ghcr.io
+sudo install -m 0644 ghcr-hosts.toml /etc/docker/certs.d/ghcr.io/hosts.toml
+docker pull ghcr.io/gem5/ubuntu-26.04_all-dependencies:latest
+```
+
+Verify the digest against GHCR. A warm pull does not exercise layer
+downloads. For a cold test, use an isolated Docker daemon with its own
+empty containerd store. Check its debug log for blob requests to the
+loopback endpoint and tag resolution at GHCR. Test a different image to
+verify fallback. Do not clear a working runner's Docker store for a test.
+
+To revert, remove only the installed `ghcr.io/hosts.toml` after checking
+its hash, disable and stop `gem5-image-cache.service`, remove its unit and
+reload systemd. Remove the publisher's crontab line after all guests have
+switched back. The independent eviction policy can be reverted by restoring
+the saved `runner-cleanup.py` in both host locations and on each guest.
+Neither change requires a Docker restart on the deployed versions.

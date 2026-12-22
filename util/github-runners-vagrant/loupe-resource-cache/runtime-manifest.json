@@ -11,8 +11,11 @@
   "sources": {
     "LICENSE": "bafc693ac009ddd37e3a96da715eaab7b97891cbf4f800a4a9d93394dfde989c",
     "action-run.sh": "5b04779e5a24f62b37f3c60fa526901cb1862df79813677ee8b58b0a0f493935",
+    "cache_image.py": "98442b10a393f6220e765c6644e8813d5db3b142768660ac12de2800e9dc54f1",
     "container-hook-bundle.tar.gz": "0a485eb3f8a6f64907002900cfc4d86a6fbfb4072a93b9ca343c9219764d78ed",
+    "gem5-image-cache.service": "f6691d6b5abff90de268b091c6a84b23a5bb8fb97f04da611a7c12278c605810",
     "gem5_resource_view.py": "8deb5087c02d63903f720a84faa0b074c177f8df2af168147ba9cc26f38c2f12",
+    "ghcr-hosts.toml": "fc9c662bc1ca2e566f2a4d9368b7ba7d7318217297510c66a116d2e3e0fab3f3",
     "host_guest.py": "4cd50cb8463d02a0aef493aba315c8332b4263bc129bcbd8a6682cfee57969bd",
     "host_maintenance.py": "66cab8218ce3d040edaf4b7a045e0f1f47ee4f6b9c45ed34b3757b35c54655e6",
     "install_guest.py": "2f87701c26e12fbd67e63f5a11a30c5064d644c02fd1072d6bdb3fe16f3984e0",
@@ -20,7 +23,7 @@
     "pinned-resources.json": "aa008b68727b16c2dd2e3c1495dbd16d651efc1f88b76b350558fff283ed6ea1",
     "publish_resources.py": "65aab9622aad9dc939259122658610c654de7e7d055a6adebca5fcaefbe3f6aa",
     "rollback_guest.py": "b4bc2e4600bb4227104aa64f7ee39dd73ed6083e84a4755737999eb8c5e721c9",
-    "runner-cleanup.py": "87704925ff97bfe2df349a06278ea244627915c5c074a02c10d8cdc290d5811b"
+    "runner-cleanup.py": "67635ffe55a53bce431096ae00f1d5f8f0e76efaadce04e4cef0077676a08661"
   },
-  "version": "2026-12-14.1"
+  "version": "2026-12-22.1"
 }
