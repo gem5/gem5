@@ -768,8 +768,12 @@ else:
 # try to identify the needed environment for each target; if we can't, we fall
 # back on instantiating all the environments just to be safe.
 
-# A set of all the extensions on targets.
-target_exts = set({ os.path.splitext(t)[1] for t in BUILD_TARGETS })
+# A set of all the extensions on targets, ignoring compile_commands.json so
+# requesting it does not force instantiating debug, opt, and fast at once.
+non_cdb_targets = [
+    t for t in BUILD_TARGETS if os.path.basename(t) != 'compile_commands.json'
+]
+target_exts = set({ os.path.splitext(t)[1] for t in non_cdb_targets })
 needed_envs = set()
 for ext in target_exts:
     match = next((e for e in envs.values() if ext in (
@@ -779,6 +783,12 @@ for ext in target_exts:
     else:
         needed_envs |= set(envs.keys())
         break
+# When compile_commands.json is the only target (e.g. generating it standalone
+# or after an earlier build), non_cdb_targets is empty so no variant can be
+# inferred. Default to opt so the database is still populated without also
+# instantiating debug and fast.
+if not needed_envs:
+    needed_envs.add('opt')
 
 
 # SCons doesn't know to append a library suffix when there is a '.' in the

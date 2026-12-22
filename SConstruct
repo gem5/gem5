@@ -82,6 +82,7 @@ logging.basicConfig()
 
 # SCons imports
 import SCons
+import SCons.Builder
 import SCons.Node
 import SCons.Node.FS
 import SCons.Tool
@@ -556,27 +557,73 @@ def config_embedded_python(env):
 #
 ########################################################################
 
+# Shared across variant_paths because main.Clone() shares the StaticObject and
+# SharedObject builders (and their emitter dicts) across cloned environments.
+seen_cdb_targets = set()
+
 for variant_path in variant_paths:
     # Make a copy of the build-root environment to use for this config.
     env = main.Clone()
     env['BUILDDIR'] = variant_path
 
-    try:
-        # try-except section is required because
-        # SConsEnvironmentError/UserError exception raises if FindTool
-        # can't find a tool module. This exeption rises BEFORE check
-        # that tool exists and makes FindTool function useless in some way.
-        cdb_tool = SCons.Tool.FindTool(['compilation_db'], env)
+    # Check all BUILD_TARGETS rather than only this variant_path: because
+    # cloned environments share object builders, loading compilation_db for
+    # only one variant would leave sibling variants missing the
+    # __COMPILATIONDB_Entry builder on SCons < 4.11.
+    if any(os.path.basename(t) == 'compile_commands.json'
+           for t in BUILD_TARGETS):
+        try:
+            # compilation_db requires SCons 4.0+. FindTool() raises instead of
+            # returning None when the tool module is missing (before calling
+            # exists()), and different SCons versions raise different
+            # exceptions.
+            cdb_tool = SCons.Tool.FindTool(['compilation_db'], env)
+        except (SConsEnvironmentError, SConsUserError):
+            # Ignore a missing tool module on SCons < 4.0 (matching prior
+            # behavior); compile_commands.json stays unregistered so SCons
+            # reports that it does not know how to build the target.
+            cdb_tool = None
 
         if cdb_tool:
-            env['COMPILATIONDB_USE_ABSPATH'] = True
+            prev_emitters = [
+                (builder, dict(builder.emitter))
+                for builder in SCons.Tool.createObjBuilders(env)
+            ]
             env.Tool(cdb_tool)
+            # SCons's compilation_db emitter appends a new entry on every
+            # StaticObject/SharedObject call, even for the same output node
+            # (e.g. StaticLib and Gem5 sharing `gem5 lib`, or GTests sharing
+            # `gem5 trace` and `gtest lib`). Wrap the emitter appended by
+            # compilation_db to deduplicate by output path across SCons
+            # 4.0-4.10 and 4.11+ (where make_emit_compilation_DB_entry was
+            # removed).
+            for builder, prev in prev_emitters:
+                for suffix, emitter in builder.emitter.items():
+                    if (emitter is prev.get(suffix) or
+                            not isinstance(emitter, SCons.Builder.ListEmitter)
+                            or not emitter):
+                        continue
+                    orig_emitter = emitter[-1]
+                    if (getattr(orig_emitter, '__module__', None) !=
+                            'SCons.Tool.compilation_db'):
+                        continue
+
+                    def emit_once(target, source, env, _orig=orig_emitter):
+                        if target:
+                            key = target[0].abspath
+                            if key in seen_cdb_targets:
+                                return target, source
+                            seen_cdb_targets.add(key)
+                        return _orig(target, source, env)
+
+                    emitter[-1] = emit_once
+
+            # Set after env.Tool() because compilation_db.generate() resets
+            # COMPILATIONDB_USE_ABSPATH to False in SCons < 4.11.
+            env['COMPILATIONDB_USE_ABSPATH'] = True
 
             cdb_path = f"{variant_path}/compile_commands.json"
             env.CompilationDatabase(cdb_path)
-    except (SConsEnvironmentError, SConsUserError):
-        # Looks like different scons versions raise different exeptions
-        pass
 
     gem5_build = os.path.join(variant_path, 'gem5.build')
     env['GEM5BUILD'] = gem5_build
