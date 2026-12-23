@@ -37,16 +37,11 @@
 Checks that a VirtIO 9P request blocked at the server survives a
 checkpoint, both when the simulation goes on and when it is restored.
 
-The test needs a gem5 built with the npfs-backed 9P device and a C
-compiler for static aarch64 Linux programs, which builds the guest's
-init. It is defined only when NPFS_PATH is set in the environment, as it
-must be for the test's gem5 build to include the device, and such a
-compiler is found.
+The test needs a gem5 built with the npfs-backed 9P device. It is
+defined only when NPFS_PATH is set in the environment.
 """
 
 import os
-import platform
-import shutil
 
 from testlib import *
 
@@ -55,22 +50,8 @@ if config.bin_path:
 else:
     resource_path = joinpath(absdirpath(__file__), "..", "resources")
 
-
-def aarch64_cc():
-    """Return the path of a C compiler for aarch64 Linux, or None."""
-    names = ["aarch64-linux-gnu-gcc"]
-    if platform.machine() == "aarch64":
-        names.append("gcc")
-    for name in names:
-        path = shutil.which(name)
-        if path:
-            return path
-    return None
-
-
 # The build treats an NPFS_PATH of "." as unset.
-cc = aarch64_cc()
-if os.environ.get("NPFS_PATH", ".") not in ("", ".") and cc:
+if os.environ.get("NPFS_PATH", ".") not in ("", "."):
     gem5_verify_config(
         name="virtio-9p-lock-across-checkpoint",
         verifiers=(),
@@ -83,7 +64,7 @@ if os.environ.get("NPFS_PATH", ".") not in ("", ".") and cc:
             "configs",
             "lock_across_checkpoint.py",
         ),
-        config_args=["--resource-directory", resource_path, "--cc", cc],
+        config_args=["--resource-directory", resource_path],
         valid_isas=(constants.all_compiled_tag,),
         valid_hosts=constants.supported_hosts,
         length=constants.quick_tag,

@@ -37,9 +37,9 @@
 Check that a 9P request blocked at the server survives a checkpoint.
 
 The guest boots from a host directory that the npfs-backed VirtIO 9P
-device exports. Its init, built here from ../guest/lock_init.c, asks for
-a write lock that a host process holds, so its Tlock blocks at the
-server, and a second guest process takes a checkpoint meanwhile. The
+device exports. Its init, the gem5 resource arm64-virtio-9p-lock-init,
+asks for a write lock that a host process holds, so its Tlock blocks at
+the server, and a second guest process takes a checkpoint meanwhile. The
 drain must take the request back from the server without the guest
 seeing an error, and send it again afterwards.
 
@@ -60,7 +60,7 @@ import fcntl
 import multiprocessing
 import os
 import re
-import subprocess
+import shutil
 import sys
 import time
 
@@ -101,27 +101,18 @@ def _fail(message):
     sys.exit(1)
 
 
-def _make_root(path, cc):
+def _make_root(path, resource_directory):
     """Create the guest's root directory at path and return path."""
     for subdir in ("dev", "locktest", "sbin"):
         os.makedirs(os.path.join(path, subdir))
-    subprocess.run(
-        [
-            cc,
-            "-static",
-            "-O2",
-            "-Wall",
-            "-I",
-            os.path.join(_gem5_root, "include"),
-            "-o",
-            os.path.join(path, "sbin", "init"),
-            os.path.join(_here, "..", "guest", "lock_init.c"),
-            os.path.join(
-                _gem5_root, "util", "m5", "src", "abi", "arm64", "m5op.S"
-            ),
-        ],
-        check=True,
+    init = obtain_resource(
+        "arm64-virtio-9p-lock-init",
+        resource_directory=resource_directory,
+        resource_version="1.0.0",
     )
+    dest = os.path.join(path, "sbin", "init")
+    shutil.copyfile(init.get_local_path(), dest)
+    os.chmod(dest, 0o755)
     open(os.path.join(path, "locktest", "lock"), "w").close()
     return path
 
@@ -218,16 +209,13 @@ parser = argparse.ArgumentParser(
 parser.add_argument(
     "--resource-directory",
     default=None,
-    help="Directory for the kernel and bootloader resources.",
-)
-parser.add_argument(
-    "--cc",
-    required=True,
-    help="C compiler that builds static aarch64 Linux programs.",
+    help="Directory for the guest init, kernel and bootloader resources.",
 )
 args = parser.parse_args()
 
-root = _make_root(os.path.join(m5.options.outdir, "root"), args.cc)
+root = _make_root(
+    os.path.join(m5.options.outdir, "root"), args.resource_directory
+)
 kernel = obtain_resource(
     "arm64-linux-kernel-6.18.19",
     resource_directory=args.resource_directory,
