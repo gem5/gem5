@@ -66,7 +66,7 @@ RUN apt -y update && apt -y upgrade && apt -y install \
     gpg \
     zstd
 
-# Ubuntu's gcovr 7.2 lacks the suspicious_hits.warn option used by TestLib.
+# TestLib needs gcovr 8.3+ to disable the hit count threshold. Ubuntu has 7.2.
 RUN python3 -m venv /opt/gcovr && \
     /opt/gcovr/bin/pip install --no-cache-dir gcovr==8.9 && \
     ln -s /opt/gcovr/bin/gcovr /usr/local/bin/gcovr

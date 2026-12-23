@@ -1,6 +1,7 @@
 // -*- mode:c++ -*-
 
 // Copyright (c) 2011-2013,2017,2019-2020,2025 Arm Limited
+// Copyright 2026 Google LLC
 // All rights reserved
 //
 // The license below extends only to copyright in the software and shall
@@ -46,7 +47,7 @@ let {{
         micro = False
 
         def __init__(self, mnem, Name, size=4, user=False, flavor="normal",
-                     top = False):
+                     top = False, ext=None):
             super().__init__()
 
             self.name = mnem
@@ -55,6 +56,7 @@ let {{
             self.user = user
             self.flavor = flavor
             self.top = top
+            self.ext = ext
 
             self.memFlags = []
             self.instFlags = []
@@ -121,6 +123,13 @@ let {{
         def buildEACode(self):
             # Address computation
             eaCode = ""
+            if self.ext:
+                eaCode += (
+                    "if (!HaveExt(xc->tcBase(), %s)) {\n"
+                    "    return std::make_shared<UndefinedInstruction>("
+                    "machInst, true);\n"
+                    "}\n" % self.ext
+                )
             if self.flavor == "fp":
                 eaCode += vfp64EnabledCheckCode
 
@@ -328,6 +337,15 @@ let {{
     StoreRaw64("stlr", "STLRW64", size=4, flavor="release").emit()
     StoreRaw64("stlrh", "STLRH64", size=2, flavor="release").emit()
     StoreRaw64("stlrb", "STLRB64", size=1, flavor="release").emit()
+
+    StoreImm64("stlurb", "STLURB64_IMM", size=1, flavor="release",
+               ext="ArmExtension::FEAT_LRCPC2").emit()
+    StoreImm64("stlurh", "STLURH64_IMM", size=2, flavor="release",
+               ext="ArmExtension::FEAT_LRCPC2").emit()
+    StoreImm64("stlur", "STLURW64_IMM", size=4, flavor="release",
+               ext="ArmExtension::FEAT_LRCPC2").emit()
+    StoreImm64("stlur", "STLURX64_IMM", size=8, flavor="release",
+               ext="ArmExtension::FEAT_LRCPC2").emit()
 
     StoreEx64("stlxr", "STLXRX64", size=8, flavor="relex").emit()
     StoreEx64("stlxr", "STLXRW64", size=4, flavor="relex").emit()

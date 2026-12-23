@@ -27,6 +27,7 @@ tools:
 
 safe-outputs:
   add-labels:
+    issue-intent: false
     allowed: [arch, arch-arm, arch-mips, arch-power, arch-riscv, arch-sparc, arch-vega, arch-x86, base, base-stats, bug, build error, classic caches, configs, cpu, cpu-kvm, cpu-minor, cpu-o3, cpu-simple, dependencies, dev, dev-amdgpu, dev-arm, dev-hsa, dev-virtio, doc, duplicate, enhancement, ext]
     # agentic-workflows excluded from this list
   add-comment: {}
@@ -37,7 +38,7 @@ engine:
   id: copilot
   env:
     COPILOT_PROVIDER_BASE_URL: https://api.openai.com/v1
-    COPILOT_MODEL: gpt-5-mini
+    COPILOT_MODEL: gpt-5.6-luna
     COPILOT_PROVIDER_API_KEY: ${{ secrets.COPILOT_PROVIDER_API_KEY }}
 
 

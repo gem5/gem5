@@ -1,7 +1,7 @@
 # AMX foundation instruction regressions
 
 The three quick TestLib suites run the same instruction probes on Atomic,
-Timing, and O3. They use the X86 opt build fixture and the x86_64 host tag.
+Timing, and O3. They use the `ALL` opt build fixture and the `x86_64` host tag.
 No guest compiler, AMX host CPU, downloaded binary, or root access is needed.
 
 From `tests/`, list and run the suites (omit `--skip-build` to build gem5):
@@ -16,7 +16,7 @@ through TestLib, so these suites are included without a workflow change.
 For a standalone run from the repository root:
 
 ```sh
-python3 tests/gem5/x86_amx/run.py --gem5 build/X86/gem5.opt --outdir /tmp/amx-regression
+python3 tests/gem5/x86_amx/run.py --gem5 build/ALL/gem5.opt --outdir /tmp/amx-regression
 ```
 
 `--cpus atomic` selects one CPU model. The runner generates minimal x86 ELF

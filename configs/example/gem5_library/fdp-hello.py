@@ -173,9 +173,6 @@ class CacheHierarchy(PrivateL1PrivateL2CacheHierarchy):
                 pf = FetchDirectedPrefetcher(
                     use_virtual_addresses=True, cpu=cpu
                 )
-                # Optionally register the cache to prefetch into to enable
-                # cache snooping
-                pf.registerCache(self.l1icaches[i])
                 self.l1icaches[i].prefetcher.prefetchers.append(pf)
 
             self.l1icaches[i].prefetcher.prefetchers.append(

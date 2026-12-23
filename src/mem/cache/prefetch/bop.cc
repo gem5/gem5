@@ -294,8 +294,7 @@ BOP::bestOffsetLearning(Addr addr)
 
 void
 BOP::calculatePrefetch(const PrefetchInfo &pfi,
-        std::vector<AddrPriority> &addresses,
-        const CacheAccessor &cache)
+                       std::vector<AddrPriority> &addresses)
 {
     Addr addr = pfi.getAddr();
     Addr tag_x = tag(addr);

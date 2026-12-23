@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2023 ARM Limited
+ * Copyright (c) 2026 Google LLC
  * All rights reserved
  *
  * The license below extends only to copyright in the software and shall
@@ -173,6 +174,11 @@ class RubyPrefetcherProxy : public CacheAccessor, public Named
     bool coalesce() const override
     { return cacheCntrl->coalesce(); }
 
+    void
+    notifyPrefetchReady() override
+    {
+        scheduleNextPrefetch();
+    }
 };
 
 } // namespace ruby

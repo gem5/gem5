@@ -4,7 +4,7 @@
 name: Daily Tests
 
 on:
-    # This is triggered weekly via the 'scheduler.yaml' workflow.
+    # This is triggered daily via the 'scheduler.yaml' workflow.
     workflow_dispatch:
 
 jobs:
@@ -33,11 +33,8 @@ jobs:
 
 
     macos-compilation:
-        # The purpose of this is to cache the macOS compilation.
-        # MacOS compilation checks are run as part of the CI tests but as the
-        # MacOS GitHub action runners are quite costly, it's advantageous to
-        # build upon a cache. Putting this in the daily tests means that the
-        # cache is refreshed on a daily basis.
+        # Run both macOS builds here because GitHub cannot reliably
+        # provide macOS runners for every pull request.
         runs-on: macos-26
         needs: get-date
 

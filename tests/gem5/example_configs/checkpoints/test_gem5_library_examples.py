@@ -85,6 +85,8 @@ gem5_verify_config(
     length=constants.quick_tag,
 )
 
+# Creating the SimPoint checkpoints is I/O intensive. The Quick restore
+# test uses a published checkpoint and can run independently.
 gem5_verify_config(
     name="test-simpoints-se-checkpoint",
     fixtures=(),
@@ -103,7 +105,7 @@ gem5_verify_config(
     ],
     valid_isas=(constants.all_compiled_tag,),
     valid_hosts=constants.supported_hosts,
-    length=constants.quick_tag,
+    length=constants.long_tag,
 )
 
 gem5_verify_config(

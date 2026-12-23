@@ -159,8 +159,7 @@ class SBOOE : public Queued
         SBOOE(const SBOOEPrefetcherParams &p);
 
         void calculatePrefetch(const PrefetchInfo &pfi,
-                               std::vector<AddrPriority> &addresses,
-                               const CacheAccessor &cache) override;
+                               std::vector<AddrPriority> &addresses) override;
 };
 
 } // namespace prefetch

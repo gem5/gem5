@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2023 ARM Limited
+ * Copyright (c) 2026 Google LLC
  * All rights reserved
  *
  * The license below extends only to copyright in the software and shall
@@ -68,6 +69,7 @@ RubyPrefetcherProxy::RubyPrefetcherProxy(AbstractController* _parent,
             cacheCntrl->params().system,
             cacheCntrl->getProbeManager(),
             cacheCntrl->m_ruby_system->getBlockSizeBytes());
+        prefetcher->setCacheAccessor(this);
     }
 }
 

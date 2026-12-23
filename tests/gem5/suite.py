@@ -40,6 +40,7 @@ import copy
 import os
 import subprocess
 import sys
+from collections import deque
 
 from testlib.configuration import constants
 from testlib.helper import (
@@ -156,6 +157,25 @@ def gem5_verify_config(
     return testsuites
 
 
+def _log_simulation_error(params, tempdir):
+    """Show the end of the redirected stderr without hiding the failure."""
+    filename = constants.gem5_simulation_stderr
+    try:
+        with open(
+            os.path.join(tempdir, filename), encoding="utf-8", errors="replace"
+        ) as stderr:
+            tail = "".join(deque(stderr, maxlen=50))
+    except OSError:
+        # gem5 may have exited before it redirected stderr.
+        return
+
+    if tail:
+        params.log.error(
+            f"{params.test.name} ({filename}, last 50 lines):\n"
+            f"{tail.rstrip()}"
+        )
+
+
 def _create_test_run_gem5(config, config_args, gem5_args):
     def test_run_gem5(params):
         """
@@ -210,13 +230,17 @@ def _create_test_run_gem5(config, config_args, gem5_args):
         command.append(config)
         # Config_args should set up the program args.
         command.extend(config_args)
-        log_call(
-            params.log,
-            command,
-            time=params.time,
-            stdout=sys.stdout,
-            stderr=sys.stderr,
-        )
+        try:
+            log_call(
+                params.log,
+                command,
+                time=params.time,
+                stdout=sys.stdout,
+                stderr=sys.stderr,
+            )
+        except subprocess.CalledProcessError:
+            _log_simulation_error(params, tempdir)
+            raise
         if gcov == "ind-test-and-gcov":
             # run gcovr to get coverage metrics for each individual test
             run_gcovr(

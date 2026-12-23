@@ -142,7 +142,7 @@ class PhysicalMemory : public Serializable
     std::string _name;
 
     // Global address map
-    AddrRangeMap<AbstractMemory*, 1> addrMap;
+    AddrRangeMap<AbstractMemory *> addrMap;
 
     // Valid address map. Used to quickly check if an address is valid.
     // This ignores all interleaving, unlike the addrMap above.
@@ -287,9 +287,12 @@ class PhysicalMemory : public Serializable
      * @param store_id Unique identifier of this backing store
      * @param range The address range of this backing store
      * @param pmem The host pointer to this backing store
+     * @param shm_fd Shared memory file of the store, or -1
+     * @param shm_offset Offset of the store in shm_fd
      */
     void serializeStore(CheckpointOut &cp, unsigned int store_id,
-                        AddrRange range, uint8_t* pmem) const;
+                        AddrRange range, uint8_t *pmem, int shm_fd = -1,
+                        off_t shm_offset = 0) const;
 
     /**
      * Unserialize the memories in the system. As with the

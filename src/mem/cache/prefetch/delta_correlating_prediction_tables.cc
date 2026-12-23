@@ -127,8 +127,7 @@ DeltaCorrelatingPredictionTables::DCPTEntry::getCandidates(
 void
 DeltaCorrelatingPredictionTables::calculatePrefetch(
     const Base::PrefetchInfo &pfi,
-    std::vector<Queued::AddrPriority> &addresses,
-    const CacheAccessor &cache)
+    std::vector<Queued::AddrPriority> &addresses)
 {
     if (!pfi.hasPC()) {
         DPRINTF(HWPrefetch, "Ignoring request with no PC.\n");
@@ -158,10 +157,9 @@ DCPT::DCPT(const DCPTPrefetcherParams &p)
 
 void
 DCPT::calculatePrefetch(const PrefetchInfo &pfi,
-    std::vector<AddrPriority> &addresses,
-    const CacheAccessor &cache)
+                        std::vector<AddrPriority> &addresses)
 {
-    dcpt.calculatePrefetch(pfi, addresses, cache);
+    dcpt.calculatePrefetch(pfi, addresses);
 }
 
 } // namespace prefetch

@@ -14,6 +14,7 @@
  * modified or unmodified, in source code or in binary form.
  *
  * Copyright (c) 2004-2006 The Regents of The University of Michigan
+ * Copyright (c) 2026 Google LLC
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -221,6 +222,8 @@ struct TimeStruct
         bool clearInterrupt = false; // *F
         /// If a trap is pending
         bool trapPending = false; // *F
+        /// If post-I$ instruction buffers should be invalidated
+        bool clearFetchBuffer = false; // *F
 
         /// Hack for now to send back an strictly ordered access to
         /// the IEW stage.

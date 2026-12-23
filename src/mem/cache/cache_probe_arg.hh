@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2023 ARM Limited
+ * Copyright (c) 2026 Google LLC
  * All rights reserved.
  *
  * The license below extends only to copyright in the software and shall
@@ -35,7 +36,6 @@
  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 
-
 #ifndef __MEM_CACHE_PROBE_ARG_HH__
 #define __MEM_CACHE_PROBE_ARG_HH__
 
@@ -45,11 +45,10 @@ namespace gem5
 {
 
 /**
- * Provides generic cache lookup functions. A cache may provide
- * a CacheAccessor object to other components that need to perform
- * a lookup outside the normal cache control flow. Currently this
- * is used by prefetchers that perform lookups when notified by
- * cache events.
+ * Provides generic cache lookup and notification functions. A cache may
+ * provide a CacheAccessor object to other components such as prefetchers
+ * that need to perform lookups or wake the cache without coupling to a
+ * specific cache implementation.
  */
 struct CacheAccessor
 {
@@ -70,6 +69,9 @@ struct CacheAccessor
 
     /** Determine if cache is coalescing writes */
     virtual bool coalesce() const = 0;
+
+    /** Notify the cache that a queued prefetch request is ready */
+    virtual void notifyPrefetchReady() = 0;
 };
 
 /**

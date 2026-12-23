@@ -177,6 +177,7 @@ class RunPhase(TestPhaseBase):
                     os.path.abspath(test.full_path()),
                     "-rd",
                     os.path.abspath(test.m5out_dir()),
+                    "--silent-redirect",
                     "--listener-mode=off",
                     "--quiet",
                     os.path.abspath(config_path),

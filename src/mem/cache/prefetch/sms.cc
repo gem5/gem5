@@ -84,8 +84,7 @@ Sms::notifyEvict(const EvictionInfo &info)
 }
 void
 Sms::calculatePrefetch(const PrefetchInfo &pfi,
-    std::vector<AddrPriority> &addresses,
-    const CacheAccessor &cache)
+                       std::vector<AddrPriority> &addresses)
 {
 
     if (!pfi.hasPC()) {

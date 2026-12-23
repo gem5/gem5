@@ -648,7 +648,7 @@ VlFFTrimVlMicroOp::VlFFTrimVlMicroOp(ExtMachInst _machInst, uint32_t _microVl,
 
     // Create data dependency with load micros
     for (uint8_t i=0; i<microIdx; i++) {
-        setSrcRegIdx(_numSrcRegs++, vecRegClass[_machInst.vd + i]);
+        setSrcRegIdx(_numSrcRegs++, microops[i]->destRegIdx(0));
     }
 
     this->flags[IsControl] = true;
@@ -825,23 +825,19 @@ std::string VlSegMicroInst::generateDisassembly(Addr pc,
         const loader::SymbolTable *symtab) const
 {
     std::stringstream ss;
-    ss << mnemonic << ' ' << registerName(destRegIdx(0)) << ", " <<
-        '(' << registerName(srcRegIdx(0)) << ')' <<
-        ", "<< registerName(srcRegIdx(1));
-    if (microIdx != 0 || machInst.vtype8.vma == 0 || machInst.vtype8.vta == 0)
-        ss << ", " << registerName(srcRegIdx(2));
+    ss << mnemonic << ' ' << registerName(destRegIdx(0)) << ", " << '('
+       << registerName(srcRegIdx(0)) << ')';
     if (!machInst.vm)
         ss << ", v0.t";
     return ss.str();
 }
 
-VlSegDeIntrlvMicroInst::VlSegDeIntrlvMicroInst(ExtMachInst extMachInst,
-                        uint32_t _micro_vl, uint32_t _dstReg,
-                        uint32_t _numSrcs, uint32_t _microIdx,
-                        uint32_t _numMicroops, uint32_t _field, uint32_t _elen,
-                        uint32_t _vlen, uint32_t _sizeOfElement)
-    : VectorArithMicroInst("vlseg_deintrlv_micro", extMachInst,
-                            SimdAddOp, 0, 0, _elen, _vlen)
+VlSegDeIntrlvMicroInst::VlSegDeIntrlvMicroInst(
+    ExtMachInst extMachInst, uint32_t _micro_vl, uint32_t _dstReg,
+    uint32_t _numSrcs, uint32_t _microIdx, uint32_t _field, uint32_t _elen,
+    uint32_t _vlen, uint32_t _sizeOfElement)
+    : VectorArithMicroInst("vlseg_deintrlv_micro", extMachInst, SimdAddOp, 0,
+                           0, _elen, _vlen)
 {
     setRegIdxArrays(
         reinterpret_cast<RegIdArrayPtr>(
@@ -852,7 +848,6 @@ VlSegDeIntrlvMicroInst::VlSegDeIntrlvMicroInst(ExtMachInst extMachInst,
     _numSrcRegs = 0;
     _numDestRegs = 0;
     numSrcs = _numSrcs;
-    numMicroops = _numMicroops;
     field =_field;
     sizeOfElement = _sizeOfElement;
     microIdx = _microIdx;
@@ -963,13 +958,12 @@ std::string VsSegMicroInst::generateDisassembly(Addr pc,
     return ss.str();
 }
 
-VsSegIntrlvMicroInst::VsSegIntrlvMicroInst(ExtMachInst extMachInst,
-                        uint32_t _micro_vl, uint32_t _dstReg,
-                        uint32_t _numSrcs, uint32_t _microIdx,
-                        uint32_t _numMicroops, uint32_t _field, uint32_t _elen,
-                        uint32_t _vlen, uint32_t _sizeOfElement)
-    : VectorArithMicroInst("vsseg_reintrlv_micro", extMachInst,
-                            SimdAddOp, 0, 0, _elen, _vlen)
+VsSegIntrlvMicroInst::VsSegIntrlvMicroInst(
+    ExtMachInst extMachInst, uint32_t _micro_vl, uint32_t _dstReg,
+    uint32_t _numSrcs, uint32_t _microIdx, uint32_t _emul, uint32_t _field,
+    uint32_t _elen, uint32_t _vlen, uint32_t _sizeOfElement)
+    : VectorArithMicroInst("vsseg_reintrlv_micro", extMachInst, SimdAddOp, 0,
+                           0, _elen, _vlen)
 {
     setRegIdxArrays(
         reinterpret_cast<RegIdArrayPtr>(
@@ -980,7 +974,6 @@ VsSegIntrlvMicroInst::VsSegIntrlvMicroInst(ExtMachInst extMachInst,
     _numSrcRegs = 0;
     _numDestRegs = 0;
     numSrcs = _numSrcs;
-    numMicroops = _numMicroops;
     field =_field;
     sizeOfElement = _sizeOfElement;
     microIdx = _microIdx;
@@ -990,9 +983,9 @@ VsSegIntrlvMicroInst::VsSegIntrlvMicroInst(ExtMachInst extMachInst,
         (_microIdx * numSrcs)]);
 
     _numTypedDestRegs[VecRegClass]++;
-    for (uint8_t i=0; i<_numSrcs; i++) {
-        setSrcRegIdx(_numSrcRegs++, vecRegClass[_dstReg + (i * numMicroops) +
-            (microIdx)]);
+    for (uint8_t i = 0; i < _numSrcs; i++) {
+        setSrcRegIdx(_numSrcRegs++,
+                     vecRegClass[_dstReg + (i * _emul) + microIdx]);
     }
 }
 
@@ -1098,11 +1091,14 @@ VCpyVsMicroInst::generateDisassembly(Addr pc,
     return ss.str();
 }
 
-VPinVdMicroInst::VPinVdMicroInst(ExtMachInst _machInst, uint32_t _microIdx,
-                                 uint32_t _numVdPins, uint32_t _elen,
+VPinVdMicroInst::VPinVdMicroInst(ExtMachInst _machInst, uint32_t _vdRegOffset,
+                                 uint32_t _elemGroupIdx, uint32_t _numVdPins,
+                                 uint32_t _eewb, uint32_t _elen,
                                  uint32_t _vlen)
     : VectorArithMicroInst("vpinvd_v_micro", _machInst, SimdMiscOp, 0,
-                           _microIdx, _elen, _vlen)
+                           _elemGroupIdx, _elen, _vlen),
+      vdRegOffset(_vdRegOffset),
+      eewb(_eewb)
 {
     setRegIdxArrays(
         reinterpret_cast<RegIdArrayPtr>(
@@ -1112,11 +1108,11 @@ VPinVdMicroInst::VPinVdMicroInst(ExtMachInst _machInst, uint32_t _microIdx,
 
     _numSrcRegs = 0;
     _numDestRegs = 0;
-    setDestRegIdx(_numDestRegs++, vecRegClass[_machInst.vd + _microIdx]);
+    setDestRegIdx(_numDestRegs++, vecRegClass[_machInst.vd + vdRegOffset]);
     _numTypedDestRegs[VecRegClass]++;
 
     if (!_machInst.vtype8.vta || (!_machInst.vm && !_machInst.vtype8.vma)) {
-        setSrcRegIdx(_numSrcRegs++, vecRegClass[_machInst.vd + _microIdx]);
+        setSrcRegIdx(_numSrcRegs++, vecRegClass[_machInst.vd + vdRegOffset]);
     }
 
     if (!_machInst.vm) {
@@ -1137,42 +1133,43 @@ VPinVdMicroInst::execute(ExecContext* xc, trace::InstRecord* traceData) const
     if (update_fault != NoFault) { return update_fault; }
 
     const uint32_t vl = machInst.vl;
-    const uint32_t sewb = getSew(machInst.vtype8.vsew) >> 3;
-    const uint32_t micro_vlmax = vtype_VLMAX(machInst.vtype8, vlen, true);
-    const uint32_t micro_vl = std::min(vl - micro_vlmax*microIdx, micro_vlmax);
-    const uint32_t active_bytes = micro_vl * sewb;
-    const uint32_t total_bytes  = micro_vlmax*sewb;
+    const uint32_t micro_vlmax = (vlen >> 3) / eewb;
+    const uint32_t micro_vl =
+        std::min(vl - micro_vlmax * microIdx, micro_vlmax);
+    const uint32_t active_bytes = micro_vl * eewb;
+    const uint32_t total_bytes = micro_vlmax * eewb;
 
     vreg_t& vd_container = *(vreg_t *)xc->getWritableRegOperand(this, 0);
     uint8_t* vd = vd_container.as<uint8_t>();
 
     // tail/mask policy: both undisturbed if one is, 1s if none
-    uint8_t* old_vd;
+    vreg_t old_vd_container;
+    uint8_t *old_vd = nullptr;
     if (!machInst.vtype8.vta || (!machInst.vm && !machInst.vtype8.vma)) {
-        vreg_t old_vd_container;
         xc->getRegOperand(this, 0, &old_vd_container);
         old_vd = old_vd_container.as<uint8_t>();
     }
 
     // apply tail policy
     if (machInst.vtype8.vta && (machInst.vm || machInst.vtype8.vma)) {
-        memset(vd+active_bytes, 0xff, total_bytes-active_bytes);
+        memset(vd + active_bytes, 0xff, total_bytes - active_bytes);
     } else {
-        memcpy(vd+active_bytes, old_vd+active_bytes, total_bytes-active_bytes);
+        memcpy(vd + active_bytes, old_vd + active_bytes,
+               total_bytes - active_bytes);
     }
 
     // apply mask policy
     if (!machInst.vm) {
         vreg_t v0_container;
-        xc->getRegOperand(this, _numSrcRegs-1, &v0_container);
+        xc->getRegOperand(this, _numSrcRegs - 1, &v0_container);
         uint8_t* v0 = v0_container.as<uint8_t>();
 
-        for (uint32_t i=0; i<micro_vl; i++) {
-            if (!machInst.vm && !elem_mask(v0, i + microIdx*micro_vlmax)) {
+        for (uint32_t i = 0; i < micro_vl; i++) {
+            if (!elem_mask(v0, i + microIdx * micro_vlmax)) {
                 if (machInst.vtype8.vma && machInst.vtype8.vta) {
-                    memset(vd + i*sewb, 0xff, sewb);
+                    memset(vd + i * eewb, 0xff, eewb);
                 } else {
-                    memcpy(vd + i*sewb, old_vd + i*sewb, sewb);
+                    memcpy(vd + i * eewb, old_vd + i * eewb, eewb);
                 }
             }
         }

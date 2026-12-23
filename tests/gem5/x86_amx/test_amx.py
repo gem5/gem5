@@ -67,12 +67,12 @@ for cpu in ("atomic", "timing", "o3"):
     TestSuite(
         name=name,
         fixtures=[
-            Gem5Fixture(constants.x86_tag, constants.opt_tag),
+            Gem5Fixture(constants.all_compiled_tag, constants.opt_tag),
             TempdirFixture(),
         ],
         tests=[TestFunction(partial(run_regressions, cpu=cpu), name=name)],
         tags=(
-            constants.x86_tag,
+            constants.all_compiled_tag,
             constants.opt_tag,
             constants.quick_tag,
             constants.host_x86_64_tag,

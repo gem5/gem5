@@ -1,4 +1,5 @@
 // Copyright (c) 2011-2026 Arm Limited
+// Copyright 2026 Google LLC
 // All rights reserved
 //
 // The license below extends only to copyright in the software and shall
@@ -1608,39 +1609,58 @@ namespace Aarch64
             RegIndex rt = (RegIndex)(uint32_t)bits(machInst, 4, 0);
 
             if (bits(machInst, 24) != 0) {
-               if (bits(machInst, 21) != 0) {
-                  return new Unknown64(machInst);
-               }
+                if (bits(machInst, 26) != 0 || bits(machInst, 21) != 0 ||
+                    bits(machInst, 11, 10) != 0) {
+                    return new Unknown64(machInst);
+                }
 
-               warn_once("LoadAcquirePC implemented with SC\n");
-
-               uint8_t switchVal = (bits(machInst, 23, 22) << 0) |
-                                   (bits(machInst, 31, 30) << 2);
-               RegIndex rn = (RegIndex)(uint32_t)bits(machInst, 9, 5);
-               RegIndex rnsp = makeSP(rn);
-               uint64_t imm = sext<9>(bits(machInst, 20, 12));
-               switch (switchVal) {
-                 case 0x1:
-                   return new LDAPURB64_IMM(machInst, rt, rnsp, imm);
-                 case 0x2:
-                   return new LDAPURSBX64_IMM(machInst, rt, rnsp, imm);
-                 case 0x3:
-                   return new LDAPURSBW64_IMM(machInst, rt, rnsp, imm);
-                 case 0x5:
-                   return new LDAPURH64_IMM(machInst, rt, rnsp, imm);
-                 case 0x6:
-                   return new LDAPURSHX64_IMM(machInst, rt, rnsp, imm);
-                 case 0x7:
-                   return new LDAPURSHW64_IMM(machInst, rt, rnsp, imm);
-                 case 0x9:
-                   return new LDAPURX64_IMM(machInst, rt, rnsp, imm);
-                 case 0xd:
-                   return new LDAPURW64_IMM(machInst, rt, rnsp, imm);
-                 case 0xa:
-                   return new LDAPURSW64_IMM(machInst, rt, rnsp, imm);
-                 default:
-                   return new Unknown64(machInst);
-               }
+                uint8_t switchVal = (bits(machInst, 23, 22) << 0) |
+                                    (bits(machInst, 31, 30) << 2);
+                RegIndex rn = (RegIndex)(uint32_t)bits(machInst, 9, 5);
+                RegIndex rnsp = makeSP(rn);
+                int64_t imm9 = sext<9>(bits(machInst, 20, 12));
+                StaticInstPtr ldapur = nullptr;
+                switch (switchVal) {
+                  case 0x0:
+                    return new STLURB64_IMM(machInst, rt, rnsp, imm9);
+                  case 0x1:
+                    ldapur = new LDAPURB64_IMM(machInst, rt, rnsp, imm9);
+                    break;
+                  case 0x2:
+                    ldapur = new LDAPURSBX64_IMM(machInst, rt, rnsp, imm9);
+                    break;
+                  case 0x3:
+                    ldapur = new LDAPURSBW64_IMM(machInst, rt, rnsp, imm9);
+                    break;
+                  case 0x4:
+                    return new STLURH64_IMM(machInst, rt, rnsp, imm9);
+                  case 0x5:
+                    ldapur = new LDAPURH64_IMM(machInst, rt, rnsp, imm9);
+                    break;
+                  case 0x6:
+                    ldapur = new LDAPURSHX64_IMM(machInst, rt, rnsp, imm9);
+                    break;
+                  case 0x7:
+                    ldapur = new LDAPURSHW64_IMM(machInst, rt, rnsp, imm9);
+                    break;
+                  case 0x8:
+                    return new STLURW64_IMM(machInst, rt, rnsp, imm9);
+                  case 0x9:
+                    ldapur = new LDAPURW64_IMM(machInst, rt, rnsp, imm9);
+                    break;
+                  case 0xa:
+                    ldapur = new LDAPURSW64_IMM(machInst, rt, rnsp, imm9);
+                    break;
+                  case 0xc:
+                    return new STLURX64_IMM(machInst, rt, rnsp, imm9);
+                  case 0xd:
+                    ldapur = new LDAPURX64_IMM(machInst, rt, rnsp, imm9);
+                    break;
+                  default:
+                    return new Unknown64(machInst);
+                }
+                warn_once("LoadAcquirePC implemented with SC\n");
+                return ldapur;
             }
             uint8_t switchVal = (bits(machInst, 26) << 0) |
                                 (bits(machInst, 31, 30) << 1);

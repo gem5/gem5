@@ -44,6 +44,7 @@
 #include <sys/types.h>
 #include <unistd.h>
 
+#include <atomic>
 #include <cctype>
 #include <csignal>
 #include <cstring>
@@ -147,8 +148,15 @@ dumprstStatsHandler(int sigtype)
 void
 exitNowHandler(int sigtype)
 {
+    // Immediately exit gem5 on multiple SIGINTS
+    static std::atomic<int> interrupts{0};
+    if (interrupts.fetch_add(1, std::memory_order_seq_cst) > 0) {
+        STATIC_ERR("Second interrupt received, gem5 exiting immediately.\n");
+        _exit(128 + sigtype);
+    }
     async_event = true;
     async_exit = true;
+    warn("Interrupt received, gem5 will exit.\n");
     /* Wake up some event queue to handle event */
     getEventQueue(0)->wakeup();
 }

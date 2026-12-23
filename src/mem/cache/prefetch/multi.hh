@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2014, 2019, 2023 ARM Limited
+ * Copyright (c) 2026 Google LLC
  * All rights reserved
  *
  * The license below extends only to copyright in the software and shall
@@ -58,6 +59,7 @@ class Multi : public Base
   public:
     void setParentInfo(System *sys, ProbeManager *pm,
                        unsigned blk_size) override;
+    void setCacheAccessor(CacheAccessor *accessor) override;
     PacketPtr getPacket() override;
     Tick nextPrefetchReadyTime() const override;
     void prefetchUnused() override;

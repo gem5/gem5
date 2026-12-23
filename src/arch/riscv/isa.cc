@@ -872,7 +872,7 @@ ISA::setMiscReg(RegIndex idx, RegVal val)
                     if (result) {
                         res |= ((RegVal)cfg_val << (8*i));
                     } else {
-                        res |= (old_val & (0xFF << (8*i)));
+                        res |= (old_val & (0xFFULL << (8 * i)));
                     }
                 }
                 setMiscRegNoEffect(idx, res);

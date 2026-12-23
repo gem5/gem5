@@ -5,7 +5,7 @@
 name: CI and Daily Tests for Codecov
 
 on:
-    # This workflow is triggered alongside the weekly tests by scheduler.yaml.
+    # scheduler.yaml dispatches this workflow on develop on Sundays.
     workflow_dispatch:
 
 jobs:

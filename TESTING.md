@@ -81,7 +81,7 @@ cd tests
 ./main.py run
 ```
 
-The above is the *minumum* you should run before posting a pull request to
+The above is the *minimum* you should run before posting a pull request to
 https://github.com/gem5/gem5/pulls/
 
 ## Running tests from multiple directories
@@ -109,7 +109,7 @@ These tests all utilize a binary build `scons build/ALL/gem5.opt`, and thus only
 They incorporate longer running tests which are unsuitable to run as part of the 'quick' tests.
 We run these daily via a scheduled job.
 3. **'very-long' tests**. This suite of tests are designed to finish execution in days.
-They incorporate tests which are too long to run frequntly
+They incorporate tests which are too long to run frequently
 We run these daily via a scheduled job.
 
 When executing `./main.py run` the 'quick' tests are executed.
@@ -240,9 +240,9 @@ Each workflow is made up of individual jobs where ecch job consists of a series 
 
 ### Adding Tests to GitHub Actions
 
-To ensure tests added are run in GitHub Actions you may need to modify the worklfow files.
+To ensure tests added are run in GitHub Actions you may need to modify the workflow files.
 For tests run via `./main.py` we split up the tests via the subdirectories in "tests/gem5".
 For example, all tests under "test/gem5/cpu_tests" are run as one job.
 Therefore tests added to existing directories are likely to be included, but modifications to the workflow files may be needed if new directories are added.
 
-We strongly recommend that when adding or ammending tests, that contributors check the ".github/workflows" files to ensure the tests they specify will be run as intended.
+We strongly recommend that when adding or amending tests, that contributors check the ".github/workflows" files to ensure the tests they specify will be run as intended.

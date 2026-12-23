@@ -56,6 +56,7 @@ from gem5.components.processors.simple_switchable_processor import (
 )
 from gem5.isas import ISA
 from gem5.resources.resource import obtain_resource
+from gem5.simulate.exit_handler import ExitHypercall
 from gem5.utils.requires import requires
 
 parser = argparse.ArgumentParser(
@@ -177,23 +178,27 @@ motherboard = X86Board(
     cache_hierarchy=cache_hierarchy,
 )
 
-kernel_args = motherboard.get_default_kernel_args() + [args.kernel_args]
+kernel_args = [
+    "console=ttyS0",
+    "lpj=7999923",
+    "root=/dev/sda2",
+] + [args.kernel_args]
 
 # Set the Full System workload.
 motherboard.set_kernel_disk_workload(
     kernel=obtain_resource(
-        "x86-linux-kernel-5.4.49",
+        "x86-linux-kernel-6.8.0-52-generic",
         resource_directory=args.resource_directory,
         resource_version="1.0.0",
     ),
     disk_image=obtain_resource(
-        "x86-ubuntu-18.04-img",
+        "x86-ubuntu-24.04-img",
         resource_directory=args.resource_directory,
-        resource_version="1.0.0",
+        resource_version="4.0.0",
     ),
     readfile_contents=dedent("""
-        m5 exit # signal end of boot
-        m5 exit # exit in children and parent
+        # Keep an exit available if fork or processor switching drains one.
+        while m5 exit; do :; done
         """),
     kernel_args=kernel_args,
 )
@@ -218,8 +223,20 @@ root.sim_quantum = int(1e9)
 
 m5.instantiate()
 
-# Simulate the inital boot with the starting KVM cpu
-exit_event = m5.simulate()
+# Continue through known boot notifications until the readfile's first m5
+# exit. Each child then switches processors and runs to another m5 exit.
+while True:
+    exit_event = m5.simulate()
+    if exit_event.getCause() == "m5_exit instruction encountered":
+        break
+    if exit_event.getHypercallId() not in (
+        int(ExitHypercall.KERNEL_BOOTED.value),
+        int(ExitHypercall.AFTER_BOOT.value),
+    ):
+        raise RuntimeError(
+            "Expected a boot notification or readfile m5 exit, got "
+            f"{exit_event.getHypercallId()}: {exit_event.getCause()}"
+        )
 print("Boot finished", exit_event.getCause())
 
 print("Starting fork and switch processors test")
