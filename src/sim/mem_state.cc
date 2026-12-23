@@ -28,6 +28,7 @@
 
 #include "sim/mem_state.hh"
 
+#include <algorithm>
 #include <cassert>
 
 #include "arch/generic/mmu.hh"
@@ -384,6 +385,36 @@ MemState::remapRegion(Addr start_addr, Addr new_start_addr, Addr length)
          */
         length -= _pageBytes;
     } while (length > 0);
+}
+
+uint64_t
+MemState::writablePrefix(Addr addr, uint64_t size) const
+{
+    uint64_t bytes = 0;
+    auto *pt = _ownerProcess->pTable;
+    while (bytes < size && addr + bytes >= addr) {
+        const Addr va = addr + bytes;
+        if (const auto *entry = pt->lookup(va)) {
+            if (entry->flags & EmulationPageTable::ReadOnly) {
+                break;
+            }
+        } else {
+            // Mirror fixupFault's VMA and stack growth checks. Only
+            // the eventual copy should allocate a physical page.
+            const auto vma = std::find_if(
+                _vmaList.begin(), _vmaList.end(),
+                [va](const auto &region) { return region.contains(va); });
+            if (vma != _vmaList.end()) {
+                if (vma->faultSignal(va)) {
+                    break;
+                }
+            } else if (va >= _stackBase || va < _stackBase - _maxStackSize) {
+                break;
+            }
+        }
+        bytes += std::min(size - bytes, _pageBytes - pt->pageOffset(va));
+    }
+    return bytes;
 }
 
 bool

@@ -65,6 +65,15 @@ main(int argc, char **argv)
         mmap(NULL, 2 * page_size, PROT_READ | PROT_WRITE, MAP_PRIVATE, fd, 0);
     CHECK(mapping != MAP_FAILED);
 
+    int empty_fd = open("mmap-eof-empty", O_RDWR | O_CREAT | O_TRUNC, 0600);
+    CHECK(empty_fd >= 0);
+    const size_t span = 64 * page_size;
+    char *fresh = mmap(NULL, span, PROT_READ | PROT_WRITE,
+                       MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    CHECK(fresh != MAP_FAILED);
+    CHECK(read(empty_fd, fresh, span) == 0);
+    CHECK(munmap(fresh, span) == 0);
+
     int pipe_fds[2];
     CHECK(pipe(pipe_fds) == 0);
     CHECK(write(pipe_fds[1], "p", 1) == 1);
@@ -95,6 +104,20 @@ main(int argc, char **argv)
     CHECK(read(pipe_fds[0], pair, 2) == 2 && !memcmp(pair, "ab", 2));
     CHECK(close(pipe_fds[0]) == 0);
 
+    // The first complete pipe buffer must be consumed, but not
+    // the byte whose destination is on the page beyond EOF.
+    char payload[page_size + 1];
+    memset(payload, 'x', page_size);
+    payload[page_size] = 'y';
+    CHECK(pipe(pipe_fds) == 0);
+    CHECK(write(pipe_fds[1], payload, page_size + 1) == page_size + 1);
+    CHECK(close(pipe_fds[1]) == 0);
+    CHECK(read(pipe_fds[0], mapping, page_size + 1) == page_size);
+    CHECK(!memcmp(mapping, payload, page_size));
+    CHECK(read(pipe_fds[0], &byte, 1) == 1 && byte == 'y');
+    CHECK(read(pipe_fds[0], &byte, 1) == 0);
+    CHECK(close(pipe_fds[0]) == 0);
+
     CHECK(write(fd, "g", 1) == 1);
     CHECK(lseek(fd, 0, SEEK_SET) == 0);
     CHECK(read(fd, mapping + page_size - 1, 2) == 1);
@@ -123,8 +146,6 @@ main(int argc, char **argv)
     CHECK(zero_mapping[0] == 0 && zero_mapping[page_size - 1] == 0);
     CHECK(close(zero_fd) == 0);
 
-    int empty_fd = open("mmap-eof-empty", O_RDWR | O_CREAT | O_TRUNC, 0600);
-    CHECK(empty_fd >= 0);
     char *empty_mapping = mmap(NULL, page_size, PROT_READ | PROT_WRITE,
                                MAP_PRIVATE, empty_fd, 0);
     CHECK(empty_mapping != MAP_FAILED);

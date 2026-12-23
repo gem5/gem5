@@ -175,6 +175,9 @@ class MemState : public Serializable
      */
     bool fixupFault(Addr vaddr);
 
+    /** Check the destination of a syscall without faulting in pages. */
+    uint64_t writablePrefix(Addr addr, uint64_t size) const;
+
     /** Return the target signal for a fault that cannot be fixed up. */
     int faultSignal(Addr vaddr) const;
 

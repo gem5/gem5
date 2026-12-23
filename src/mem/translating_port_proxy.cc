@@ -110,18 +110,6 @@ TranslatingPortProxy::tryWriteBlob(
     });
 }
 
-uint64_t
-TranslatingPortProxy::writablePrefix(Addr addr, uint64_t size) const
-{
-    constexpr auto mode = BaseMMU::Write;
-    uint64_t bytes = 0;
-    tryOnBlob(
-        mode,
-        _tc->getMMUPtr()->translateFunctional(addr, size, _tc, mode, flags),
-        [&bytes](const auto &range) { bytes += range.size; });
-    return bytes;
-}
-
 bool
 TranslatingPortProxy::tryMemsetBlob(Addr addr, uint8_t v, uint64_t size) const
 {

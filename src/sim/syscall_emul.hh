@@ -2311,7 +2311,7 @@ pread64Func(SyscallDesc *desc, ThreadContext *tc,
     }
 
     SETranslatingPortProxy proxy(tc);
-    const auto bytes = proxy.writablePrefix(bufPtr, bytes_read);
+    const auto bytes = p->memState->writablePrefix(bufPtr, bytes_read);
     if (!bytes || !bufArg.tryCopyOut(proxy, bytes)) {
         return -EFAULT;
     }
@@ -3003,43 +3003,32 @@ readFunc(SyscallDesc *desc, ThreadContext *tc,
     }
 
     SETranslatingPortProxy proxy(tc);
-    if (nbytes) {
-        const auto bytes = proxy.writablePrefix(buf_ptr, nbytes);
-        if (bytes < nbytes && std::dynamic_pointer_cast<PipeFDEntry>(hbfdp)) {
-            // Do not consume pipe data on a failed copy. A short
-            // read may still fit entirely in the writable prefix.
-            int available = 0;
-            if (ioctl(sim_fd, FIONREAD, &available) == 0) {
-                if (available == 0 && (pfd.revents & POLLHUP)) {
-                    return 0;
-                }
-                if (static_cast<uint64_t>(available) > bytes) {
-                    return -EFAULT;
+    const auto bytes = p->memState->writablePrefix(buf_ptr, nbytes);
+    BufferArg buf_arg(buf_ptr, bytes);
+    ssize_t bytes_read;
+    if (bytes < nbytes && std::dynamic_pointer_cast<PipeFDEntry>(hbfdp)) {
+        // Let the host pipe decide which whole buffers precede the
+        // fault. A one-byte inaccessible tail models the first bad
+        // guest byte without exposing any guest pointer to the host.
+        iovec iov[] = {{buf_arg.bufferPtr(), static_cast<size_t>(bytes)},
+                       {nullptr, 1}};
+        bytes_read = readv(sim_fd, iov, 2);
+    } else if (!bytes && nbytes) {
+        // A read at EOF does not touch the destination.
+        if (std::dynamic_pointer_cast<FileFDEntry>(hbfdp)) {
+            const off_t pos = lseek(sim_fd, 0, SEEK_CUR);
+            char byte;
+            if (pos >= 0) {
+                const ssize_t n = pread(sim_fd, &byte, 1, pos);
+                if (n <= 0) {
+                    return n == 0 ? 0 : -errno;
                 }
             }
         }
-        if (!bytes) {
-            // A read at EOF does not touch the destination.
-            if (std::dynamic_pointer_cast<FileFDEntry>(hbfdp)) {
-                const off_t pos = lseek(sim_fd, 0, SEEK_CUR);
-                char byte;
-                if (pos >= 0) {
-                    const ssize_t n = pread(sim_fd, &byte, 1, pos);
-                    if (n == 0) {
-                        return 0;
-                    }
-                    if (n < 0) {
-                        return -errno;
-                    }
-                }
-            }
-            return -EFAULT;
-        }
-        nbytes = bytes;
+        return -EFAULT;
+    } else {
+        bytes_read = read(sim_fd, buf_arg.bufferPtr(), bytes);
     }
-
-    BufferArg buf_arg(buf_ptr, nbytes);
-    const ssize_t bytes_read = read(sim_fd, buf_arg.bufferPtr(), nbytes);
 
     if (bytes_read == -1) {
         return -errno;

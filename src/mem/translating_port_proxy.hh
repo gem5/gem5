@@ -83,9 +83,6 @@ class TranslatingPortProxy : public PortProxy
       * with page boundries. */
     bool tryWriteBlob(Addr addr, const void *p, uint64_t size) const override;
 
-    /** Return the size of the translatable prefix without copying. */
-    uint64_t writablePrefix(Addr addr, uint64_t size) const;
-
     /**
      * Fill size bytes starting at addr with byte value val.
      */
