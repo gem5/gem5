@@ -106,11 +106,12 @@ pre-agent-steps:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       RUN_IDS: ${{ github.event.inputs.failed_workflow_ids }}
       RUN_ATTEMPTS: ${{ github.event.inputs.failed_workflow_attempts }}
+      GH_REPO: ${{ github.repository }}
     run: |
       RUN_IDS=(${RUN_IDS//,/ })
       RUN_ATTEMPTS=(${RUN_ATTEMPTS//,/ })
       for i in "${!RUN_IDS[@]}"; do
-        gh run download "${RUN_IDS[i]}" --repo "${{ github.repository }}" \
+        gh run download "${RUN_IDS[i]}" --repo "${GH_REPO}" \
           --pattern "*-attempt-${RUN_ATTEMPTS[i]}-*-status-failure-output" \
           --dir "/tmp/gh-aw/failure-artifacts/${RUN_IDS[i]}-attempt-${RUN_ATTEMPTS[i]}" \
           || echo "No failure artifacts for run ${RUN_IDS[i]}, attempt ${RUN_ATTEMPTS[i]}"
