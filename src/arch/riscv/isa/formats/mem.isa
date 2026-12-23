@@ -73,6 +73,8 @@ def getAlignFlag(iop):
       'int32_t': 'MMU::WordAlign',
       'uint64_t': 'MMU::DoubleWordAlign',
       'int64_t': 'MMU::DoubleWordAlign',
+      'std::array<uint32_t, 2>': 'MMU::DoubleWordAlign',
+      'std::array<uint64_t, 2>': 'MMU::QuadWordAlign',
     }
     flag = ''
     operands = iop.operands
