@@ -5,6 +5,15 @@ exports a host directory directly to the guest and serializes the npfs state in
 gem5 checkpoints, which allows a 9P-mounted root filesystem to survive
 checkpoint and restore.
 
+A checkpoint saves the 9P connection state but not the exported directory.
+On restore the server reopens the guest's files by path: a file changed since
+the checkpoint comes back with its new contents, without warning, and gem5
+exits if a file the guest was using is gone or cannot be opened. For a
+reproducible restore, save a copy of the directory when taking the checkpoint
+and put it back at the same path before restoring. Restore with the same
+`confine` setting too, since a confined server saves paths relative to the
+exported directory and an unconfined one saves full host paths.
+
 The backend is written against npfs revision
 `4a958e1f49cafac996ddc650ec6261d344d7966d`. Earlier revisions neither
 interrupt a request that the drain for a checkpoint flushes, so the
