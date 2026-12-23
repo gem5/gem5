@@ -45,6 +45,7 @@ baremetal_tests = (
             "riscv-counter-csr",
         ),
     ),
+    ("riscv-plic", "riscv-plic", "--resource-version", "1.0.0"),
 )
 
 baremetal_config = joinpath(
@@ -57,13 +58,13 @@ baremetal_config = joinpath(
     "riscv_baremetal.py",
 )
 
-for test_name, binary in baremetal_tests:
+for test_name, *config_args in baremetal_tests:
     gem5_verify_config(
         name=f"{test_name}-bare-metal",
         verifiers=(),
         fixtures=(),
         config=baremetal_config,
-        config_args=[binary],
+        config_args=config_args,
         valid_isas=(constants.all_compiled_tag,),
         valid_hosts=constants.supported_hosts,
         length=constants.quick_tag,
