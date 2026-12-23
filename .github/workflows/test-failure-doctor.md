@@ -300,24 +300,27 @@ using the other information available to you.
      - If the failure category was **Flaky Tests**, *do not* open an issue.
      - If the failure category was **Infrastructure**, do not expose the runner
        name or runner filepaths in the issue.
-   - If the failing test was a `CI` Test, leave review comment(s) on the related PR with analysis.
+   - If the failing test was a `CI` Test, leave comment(s) on the related PR with analysis.
      Identify the PR associated with the failed run. If the run's
      `pull_requests` list is empty, look up the PRs associated with the
      run's `head_sha`. If you can't identify a single matching PR, skip
-     the review comments for this run.
-     Immediately before leaving review comments, fetch that PR and compare
+     the comments for this run.
+     Immediately before leaving comments, fetch that PR and compare
      its current `head.sha` with the failed run's `head_sha`. Only leave
      comments if the PR is still open and the two SHAs match.
-      - If there are multiple failing tests, split up the review comments/ failure analysis **by test**
-      and anchor them to the relevant lines or file that caused the failure.
+      - Generally, try to use review comments and anchor the review comments to the file or
+      lines of code that caused the test failure.
+      - If there are multiple failing tests, split up the comments/failure analysis **by test**,
+      and anchor the comments to the relevant lines or file that caused the failure, where possible.
       - If there aren't any particular line(s) changed or file(s) that a test
       failure is related to, or if you can't identify which line(s) or files(s)
-      a failure is caused by, anchor the review comment to the first file shown
-      in the `Files changed` tab on GitHub, and leave the following message at
-      the top of the review comment, below the title:
-      `Note: This comment is meant for the entire PR and is not related to only this file.`
-        - If there are multiple test failures not related to/ not identifiably
-        related to a line or file, consolidate the analysis into one review comment.
+      a failure is caused by, use a normal PR comment.
+      - If there are multiple test failures not related to/ not identifiably
+        related to a line or file, consolidate the analysis into one normal comment.
+      - If there are some failures that can be anchored as review comments, but
+      some that cannot, create separate review comments for failures that can
+      be anchored, and consolidate the failures that can't be anchored into one
+      normal comment.
       - If one of the failure types was **Clang format failure**, leave the following comment:
 
 ## Output Requirements
