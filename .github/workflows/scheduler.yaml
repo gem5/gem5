@@ -1,18 +1,10 @@
 ---
 name: Workflow Scheduler
+run-name: Schedule ${{ github.event.schedule }} on develop
 
-# GitHub scheduled workflows run on the default branch ('stable' in the case of
-# gem5). this means for changes in a workflow to take effect, the default
-# branch must be updated. This is not ideal as it requires regular commits into
-# the stable branch. Ideally we just want to update the workflow on develop and
-# have it run on the develop branch.
-#
-# This workflow is designed to run on the stable branch and will trigger other
-# workflows on the develop branch.
-#
-# Each cron expression identifies the workflow or workflows to dispatch. This
-# avoids using the runner's clock, since GitHub may delay scheduled runs and
-# cause two hourly invocations to observe the same hour.
+# GitHub runs this schedule on stable, the default branch. Dispatch the
+# workflows on develop and use the triggering cron expression to select
+# them. A delayed run can start hours after its scheduled time.
 
 on:
     schedule:
@@ -20,6 +12,9 @@ on:
         - cron: 30 19 * * 0-4,6
         # Daily and Weekly tests at 7:30pm UTC on Friday.
         - cron: 30 19 * * 5
+        # CI and Daily coverage at 7:30am UTC on Sunday, away from the
+        # Friday Weekly tests and halfway between Daily runs.
+        - cron: 30 7 * * 0
         # Compiler tests at 9:30pm UTC on Tuesday.
         - cron: 30 21 * * 2
         # Weekly repository status at 4:30pm UTC on Tuesday.
@@ -28,55 +23,67 @@ on:
         - cron: 30 16 * * 5
         # Test Failure Doctor every two hours.
         - cron: 0 */2 * * *
-
-env:
-  # This is the token used to authenticate with GitHub.
-  # It is required to run the `gh` CLI.
-    GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+permissions:
+    actions: write
+    contents: read  # Resolve the current develop commit.
 
 jobs:
     schedule-workflows:
+        if: github.event.schedule != '0 */2 * * *'
         runs-on: ubuntu-26.04
+        timeout-minutes: 5
+        strategy:
+            # An error dispatching Daily must not prevent Weekly from running.
+            fail-fast: false
+            matrix:
+                workflow: >-
+                    ${{ fromJSON('{
+                      "30 19 * * 0-4,6": ["daily-tests.yaml"],
+                      "30 19 * * 5": ["daily-tests.yaml", "weekly-tests.yaml"],
+                      "30 7 * * 0": ["ci-daily-codecov.yaml"],
+                      "30 21 * * 2": ["compiler-tests.yaml"],
+                      "30 16 * * 2": ["weekly-repo-status.lock.yml"],
+                      "30 16 * * 5": ["agentics-maintenance.yml"]
+                    }')[github.event.schedule] }}
+        concurrency:
+            group: scheduler-${{ matrix.workflow }}
         steps:
-            # This step is necessary to allow the `gh` CLI to be used in the
-            # following steps. The `gh` CLI is used to trigger the workflows.
-            # and needs to be used inside a the same repository where the
-            # workflows are defined.
-            - name: Checkout Repository
-              uses: actions/checkout@v7
-
-            - name: Daily Tests
-              if: >-
-                  github.event.schedule == '30 19 * * 0-4,6' ||
-                  github.event.schedule == '30 19 * * 5'
+            - name: Dispatch ${{ matrix.workflow }} on develop
+              shell: bash
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  WORKFLOW: ${{ matrix.workflow }}
               run: |
-                  gh workflow run daily-tests.yaml --ref develop >/dev/null
-                  echo "Daily test scheduled to run on develop branch."
+                  repo="repos/$GITHUB_REPOSITORY"
+                  sha=$(gh api "$repo/git/ref/heads/develop" --jq .object.sha)
 
-            - name: Weekly Tests and CI-Daily Tests for Codecov
-              if: github.event.schedule == '30 19 * * 5'
-              run: |
-                  gh workflow run weekly-tests.yaml --ref develop >/dev/null
-                  gh workflow run ci-daily-codecov.yaml --ref develop >/dev/null
-                  echo "Weekly test and runs of CI and Daily tests for code" \
-                  "coverage scheduled to run on develop branch."
+                  # A manual run may already cover this commit. Completed
+                  # runs do not suppress future scheduled tests.
+                  active=$(gh api "$repo/actions/workflows/$WORKFLOW/runs" \
+                      --method GET --paginate -f per_page=100 \
+                      -f branch=develop -f head_sha="$sha" \
+                      --jq '.workflow_runs[] | select(.status != "completed")
+                            | .html_url')
 
-            - name: Compiler Tests
-              if: github.event.schedule == '30 21 * * 2'
-              run: |
-                  gh workflow run compiler-tests.yaml --ref develop >/dev/null
-                  echo "Compiler tests scheduled to run on the develop branch."
+                  if [[ -n "$active" ]]; then
+                      echo "Already running or queued for $WORKFLOW on $sha"
+                      echo "$active"
+                  else
+                      echo "Dispatching $WORKFLOW on develop"
+                      gh workflow run "$WORKFLOW" --repo "$GITHUB_REPOSITORY" \
+                          --ref develop
+                  fi | tee -a "$GITHUB_STEP_SUMMARY"
 
-
-            - name: Weekly Repo Status
-              if: github.event.schedule == '30 16 * * 2'
-              run: |
-                  gh workflow run weekly-repo-status.lock.yml \
-                      --ref develop >/dev/null
-                  echo "Weekly repository status scheduled on develop."
-
+    test-failure-doctor:
+        if: github.event.schedule == '0 */2 * * *'
+        runs-on: ubuntu-26.04
+        timeout-minutes: 5
+        steps:
             - name: Test Failure Doctor
-              if: github.event.schedule == '0 */2 * * *'
+              shell: bash
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  GH_REPO: ${{ github.repository }}
               run: |
                   # Runs that completed within the past three hours.
                   since=$(date -u -d '3 hours ago' +%Y-%m-%dT%H:%M:%SZ)
@@ -108,10 +115,3 @@ jobs:
                       >/dev/null
                   echo "Test Failure Doctor scheduled on develop for" \
                   "runs: ${run_ids} (attempts: ${run_attempts})"
-
-            - name: Agentics Maintenance
-              if: github.event.schedule == '30 16 * * 5'
-              run: |
-                  gh workflow run agentics-maintenance.yml \
-                      --ref develop >/dev/null
-                  echo "Agentics maintenance scheduled on develop."
