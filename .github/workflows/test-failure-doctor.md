@@ -135,7 +135,7 @@ attempt of a specific run.
 
 For each run ID and run attempt pair, use `get_workflow_run` using the run ID to
 retrieve its details and retain only runs whose conclusion is `failure`,
-`timed_out`, or `cancelled` and whose `run_attempt` is 1 or 2. Furthermore,
+`timed_out`, or `cancelled` and whose `run_attempt` is 1, 2, or 3. Furthermore,
 check that the **run attempt from `failed_workflow_attempts` that is paired with
 the run ID** matches the **`run_attempt` obtained using `get_workflow_run`**. If they
 don't match, skip the current run ID and run attempt pair.
