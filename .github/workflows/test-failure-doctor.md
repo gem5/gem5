@@ -249,6 +249,11 @@ using the other information available to you.
         `x` out of `y` bytes>
         ```
         where `x` and `y` are integers.
+      - macOS tests fail due to not being able to acquire a runner
+      - The above are only examples; there may be other instances where the
+      tests are flaky, especially if the same pattern of failure occurs across
+      multiple workflow runs for separate PRs or tests, there is no associated
+      code change, and rerunning the failed test fixes the issue.
    - **External Services**: Third-party API failures, downstream dependencies
 
 2. **Deep Dive Analysis**:
