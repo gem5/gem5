@@ -28,10 +28,13 @@
 
 #include "mem/cache/prefetch/indirect_memory.hh"
 
+#include <algorithm>
 #include <limits>
+#include <span>
 
 #include "base/logging.hh"
 #include "params/IndirectMemoryPrefetcher.hh"
+#include "sim/bufval.hh"
 #include "sim/system.hh"
 
 namespace gem5
@@ -124,52 +127,61 @@ IndirectMemory::calculatePrefetch(const PrefetchInfo &pfi,
                 // considered
 
                 if (!miss && !pfi.isWrite() && pfi.getSize() <= 8) {
-                    int64_t index = 0;
-                    bool read_index = true;
-                    switch(pfi.getSize()) {
-                        case sizeof(uint8_t):
-                            index = pfi.get<uint8_t>(byteOrder);
-                            break;
-                        case sizeof(uint16_t):
-                            index = pfi.get<uint16_t>(byteOrder);
-                            break;
-                        case sizeof(uint32_t):
-                            index = pfi.get<uint32_t>(byteOrder);
-                            break;
-                        case sizeof(uint64_t):
-                            index = pfi.get<uint64_t>(byteOrder);
-                            break;
-                        default:
-                            // Ignore non-power-of-two sizes
-                            read_index = false;
+                    std::span<const uint8_t> data;
+                    if (cacheAccessor) {
+                        data = cacheAccessor->getBlockData(pfi.getPaddr(),
+                                                           is_secure);
                     }
-                    if (read_index && !pt_entry->enabled) {
+                    if (data.empty()) {
+                        data = pfi.getData();
+                    }
+                    const unsigned size = pfi.getSize();
+                    if (size == 0 || data.size() < size) {
+                        return;
+                    }
+
+                    const auto [index, valid] =
+                        getUintX(data.data(), size, byteOrder);
+                    if (!valid) {
+                        return;
+                    }
+                    if (!pt_entry->enabled) {
                         // Not enabled (no pattern detected in this stream),
                         // add or update an entry in the pattern detector and
                         // start tracking misses
                         allocateOrUpdateIPDEntry(pt_entry, index);
-                    } else if (read_index) {
-                        // Enabled entry, update the index
-                        pt_entry->index = index;
-                        if (!pt_entry->increasedIndirectCounter) {
-                            pt_entry->indirectCounter--;
-                        } else {
-                            // Set this to false, to see if the new index
-                            // has any match
-                            pt_entry->increasedIndirectCounter = false;
-                        }
+                        return;
+                    }
 
-                        // If the counter is high enough, start prefetching
-                        if (pt_entry->indirectCounter > prefetchThreshold) {
-                            unsigned distance = maxPrefetchDistance *
-                                pt_entry->indirectCounter.calcSaturation();
-                            for (int delta = 1; delta < distance; delta += 1) {
-                                Addr pf_addr = pt_entry->baseAddr +
-                                               indexOffset(pt_entry->index,
-                                                           pt_entry->shift);
-                                addresses.push_back(AddrPriority(pf_addr, 0));
-                            }
-                        }
+                    // Enabled entry, update the index
+                    pt_entry->index = index;
+                    if (!pt_entry->increasedIndirectCounter) {
+                        pt_entry->indirectCounter--;
+                    }
+                    // Set this to false, to see if the new index
+                    // has any match
+                    pt_entry->increasedIndirectCounter = false;
+                    if (pt_entry->indirectCounter <= prefetchThreshold) {
+                        return;
+                    }
+
+                    // If the counter is high enough, start prefetching
+                    const unsigned distance =
+                        maxPrefetchDistance *
+                        pt_entry->indirectCounter.calcSaturation();
+                    const unsigned count =
+                        std::min<size_t>(distance, data.size() / size);
+                    // Use consecutive indices within the current cache block.
+                    for (unsigned i = 0; i < count; ++i) {
+                        const Addr value =
+                            i == 0 ? index
+                                   : getUintX(data.data() + i * size, size,
+                                              byteOrder)
+                                         .first;
+                        addresses.emplace_back(
+                            pt_entry->baseAddr +
+                                indexOffset(value, pt_entry->shift),
+                            0);
                     }
                 }
             }
