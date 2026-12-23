@@ -35,7 +35,7 @@
  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 
-#include "mem/ruby/protocol/chi/tlm/source.hh"
+#include "mem/ruby/protocol/CHI/tlm/source.hh"
 
 #include <utility>
 

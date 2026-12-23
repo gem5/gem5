@@ -1,5 +1,5 @@
 # -*- mode:python -*-
-# Copyright (c) 2026 Arm Limited
+# Copyright (c) 2024-2026 Arm Limited
 # All rights reserved.
 #
 # The license below extends only to copyright in the software and shall
@@ -34,65 +34,57 @@
 # (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+
+from m5.objects.CBusy import CBusyTracker
+from m5.objects.ClockedObject import ClockedObject
+from m5.objects.SnoopHandler import PySnoopHandler
+from m5.objects.TlmController import TlmController
+from m5.objects.TlmSource import (
+    PySource,
+    TlmSource,
+)
+from m5.params import *
 from m5.SimObject import (
     PyBindMethod,
-    SimObject,
+)
+from m5.tlm_chi.port import (
+    TlmSinkPort,
+    TlmSourcePort,
 )
 
 
-class TlmSource(SimObject):
-    type = "TlmSource"
-    abstract = True
-    cxx_header = "mem/ruby/protocol/chi/tlm/source.hh"
-    cxx_class = "gem5::tlm::chi::TlmSource"
-
-
-class PySource(TlmSource):
-    """
-    Python-facing CHI-TLM transaction source.
-
-    To inject a CHI-TLM transaction at a specific tick in the simulation, use:
-
-        inject(payload, phase, when=None)
-
-    This returns a Transaction object which can then be used for transaction
-    expectations or action callbacks.
-    """
-
-    type = "PySource"
-    cxx_header = "mem/ruby/protocol/chi/tlm/source.hh"
-    cxx_class = "gem5::tlm::chi::PySource"
+class TlmGenerator(ClockedObject):
+    type = "TlmGenerator"
+    cxx_header = "mem/ruby/protocol/CHI/tlm/generator.hh"
+    cxx_class = "gem5::tlm::chi::TlmGenerator"
 
     cxx_exports = [
-        PyBindMethod("injectTransaction"),
-        PyBindMethod("injectTransactionAt"),
+        PyBindMethod("isActive"),
+        PyBindMethod("setArrivalRate"),
     ]
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self._transactions = []
-        self._cc_initialized = False
+    cpu_id = Param.Int("TlmGenerator CPU identifier")
+    arrival_rate = Param.Int(
+        2,
+        "Arrival rate for transactions supplied through inject(). Positive "
+        "values specify transactions per cycle; -N means one transaction "
+        "every N cycles. Transactions supplied with a specific tick bypass "
+        "this rate",
+    )
+    departure_rate = Param.Unsigned(
+        2,
+        "Maximum number of admitted transactions to schedule per cycle",
+    )
+    max_pending_tran = OptionalParam.Unsigned(
+        "Max number of pending transactions issued via the inject API"
+    )
+    cbusy_tracker = Param.BackpressureTracker(
+        CBusyTracker(), "Tracks observed incoming CBusy levels"
+    )
+    snp_handler = Param.SnoopHandler(
+        PySnoopHandler(), "Handler for incoming snoop transactions"
+    )
+    chi_source = Param.TlmSource(PySource(), "Source of CHI TLM transactions")
 
-    def inject(self, payload, phase, when=None):
-        from m5.tlm_chi.utils import Transaction
-
-        transaction = Transaction(payload, phase)
-
-        self._transactions.append((when, transaction))
-        if self._cc_initialized:
-            if when is not None:
-                self.getCCObject().injectTransactionAt(when, transaction)
-            else:
-                self.getCCObject().injectTransaction(transaction)
-
-        return transaction
-
-    def createCCObject(self):
-        super().createCCObject()
-
-        for when, tr in self._transactions:
-            if when is not None:
-                self.getCCObject().injectTransactionAt(when, tr)
-            else:
-                self.getCCObject().injectTransaction(tr)
-        self._cc_initialized = True
+    in_port = TlmSinkPort("CHI TLM input/response port")
+    out_port = TlmSourcePort("CHI TLM output/request port")

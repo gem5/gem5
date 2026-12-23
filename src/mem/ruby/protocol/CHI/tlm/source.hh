@@ -41,7 +41,7 @@
 #include <memory>
 #include <vector>
 
-#include "mem/ruby/protocol/chi/tlm/generator.hh"
+#include "mem/ruby/protocol/CHI/tlm/generator.hh"
 #include "params/PySource.hh"
 #include "params/TlmSource.hh"
 #include "sim/sim_object.hh"
