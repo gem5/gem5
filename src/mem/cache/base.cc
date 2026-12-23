@@ -341,6 +341,10 @@ BaseCache::handleTimingReqHit(PacketPtr pkt, CacheBlk *blk, Tick request_time)
     }
 
     if (pkt->needsResponse()) {
+        // Hit probes must see the prefetch flag before a mostly exclusive
+        // cache drops its copy on a response to an upstream cache.
+        maintainClusivity(pkt->fromCache(), blk);
+
         // These delays should have been consumed by now
         assert(pkt->headerDelay == 0);
         assert(pkt->payloadDelay == 0);
@@ -723,6 +727,8 @@ BaseCache::recvAtomic(PacketPtr pkt)
 
     if (!satisfied) {
         lat += handleAtomicReqMiss(pkt, blk, writebacks);
+    } else if (pkt->needsResponse()) {
+        maintainClusivity(pkt->fromCache(), blk);
     }
 
     // Note that we don't invoke the prefetcher at all in atomic mode.
@@ -1554,7 +1560,6 @@ BaseCache::access(PacketPtr pkt, CacheBlk *&blk, Cycles &lat,
         }
 
         satisfyRequest(pkt, blk);
-        maintainClusivity(pkt->fromCache(), blk);
 
         return true;
     }
