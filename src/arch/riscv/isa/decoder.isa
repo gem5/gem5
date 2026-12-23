@@ -3699,7 +3699,7 @@ decode QUADRANT default Unknown::unknown() {
                             }
                         }
 
-                        Rd = sext<32>(frac);
+                        Rd = szext<32>(frac);
                         softfloat_exceptionFlags =
                             (inexact ? softfloat_flag_inexact : 0) |
                             (invalid ? softfloat_flag_invalid : 0);
