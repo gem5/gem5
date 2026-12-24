@@ -789,15 +789,6 @@ for variant_path in variant_paths:
             '-fno-builtin-malloc', '-fno-builtin-calloc',
             '-fno-builtin-realloc', '-fno-builtin-free'])
 
-        if GetOption('gcov'):
-            env.Append(CCFLAGS=['-fprofile-arcs', '-ftest-coverage'],
-                       LINKFLAGS=['-lgcov', '--coverage'])
-            if main["BIN_TARGET_ARCH"] == "aarch64":
-                warning('The --gcov option only works on X86 host systems. If '
-                        'using an Arm system, the build will most likely fail '
-                        'due to the code model being too small.'
-                        )
-
     elif env['CLANG']:
         clang_min_version = "14"
         clang_max_version = "23"
@@ -1110,6 +1101,17 @@ for variant_path in variant_paths:
         print('Using build cache located at', env['CONF']['M5_BUILD_CACHE'])
         CacheDir(env['CONF']['M5_BUILD_CACHE'])
 
+    # Add coverage flags after the configuration checks and the
+    # gem5py_env clone. Otherwise gem5py_m5 and gem5 can write
+    # incompatible profiles for the same embedded Python modules.
+    if env['GCC'] and GetOption('gcov'):
+        env.Append(CCFLAGS=['-fprofile-arcs', '-ftest-coverage'],
+                   LINKFLAGS=['-lgcov', '--coverage'])
+        if main["BIN_TARGET_ARCH"] == "aarch64":
+            warning('The --gcov option only works on X86 host systems. If '
+                    'using an Arm system, the build will most likely fail '
+                    'due to the code model being too small.'
+                    )
 
     env.Append(CCFLAGS='$CCFLAGS_EXTRA')
     env.Append(LINKFLAGS='$LINKFLAGS_EXTRA')
