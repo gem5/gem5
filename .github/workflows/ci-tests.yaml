@@ -69,24 +69,6 @@ jobs:
                   DISABLE_PRE_COMMIT_UV_PATCH: '1'
                   GEM5_CI_PR_BASE_COMMIT: ${{ steps.get-base-commit.outputs.base_commit }}
 
-    get-date:
-    # We use the date to label caches. A cache is a a "hit" if the date is the
-    # request binary and date are the same as what is stored in the cache.
-    # This essentially means the first job to run on a given day for a given
-    # binary will always be a "miss" and will have to build the binary then
-    # upload it as that day's binary to upload. While this isn't the most
-    # efficient way to do this, the alternative was to run take a hash of the
-    # `src` directory contents and use it as a hash. We found there to be bugs
-    # with the hash function where this task would timeout. This approach is
-    # simple, works, and still provides some level of caching.
-        runs-on: ubuntu-26.04
-        outputs:
-            date: ${{ steps.date.outputs.date }}
-        steps:
-            - name: Get the current date
-              id: date
-              run: echo "date=$(date +'%Y-%m-%d')" >> $GITHUB_OUTPUT
-
     unittests-all-fast-opt:
         strategy:
             matrix:
@@ -149,19 +131,21 @@ jobs:
         runs-on: [self-hosted, linux, x64]
         if: github.event.pull_request.draft == false
         container: ghcr.io/gem5/clang-version-23:latest
-        needs: [pre-commit, get-date]
+        needs: [pre-commit]
         timeout-minutes: 90
         steps:
             - name: Repo checkout
               uses: actions/checkout@v7
 
+            # Use a run ID so both CI restores fall back to the latest
+            # matching cache published by Daily Tests.
             - name: Clang compilation cache restoration
               uses: actions/cache/restore@v6
               with:
                   path: build/ALL
-                  key: clang-23-build-ALL-fast-${{ needs.get-date.outputs.date }}
+                  key: clang-23-build-ALL-fast-${{ github.run_id }}
                   restore-keys: |
-                      clang-23-build-ALL-fast
+                      clang-23-build-ALL-fast-
 
             - name: Clang compilation
               working-directory: ${{ github.workspace }}
@@ -171,21 +155,21 @@ jobs:
         runs-on: [self-hosted, linux, x64]
         if: github.event.pull_request.draft == false
         container: ghcr.io/gem5/ubuntu-26.04_all-dependencies:latest
-        needs: [pre-commit, testlib-quick-matrix, get-date]
+        needs: [pre-commit, testlib-quick-matrix]
         strategy:
             matrix:
                 build-target: ${{ fromJson(needs.testlib-quick-matrix.outputs.build-matrix) }}
         steps:
             - uses: actions/checkout@v7
 
-            - name: Cache build/ALL
+            - name: Restore build/ALL
               uses: actions/cache/restore@v6
               if: ${{ endsWith(matrix.build-target, 'build/ALL/gem5.opt') }}
               with:
                   path: build/ALL
-                  key: testlib-build-ubuntu-26.04-ALL-${{ needs.get-date.outputs.date }}
+                  key: testlib-build-ALL-${{ github.run_id }}
                   restore-keys: |
-                      testlib-build-ubuntu-26.04-ALL-
+                      testlib-build-ALL-
 
             - name: Build gem5
               env:

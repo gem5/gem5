@@ -10,15 +10,6 @@ on:
 
 jobs:
 
-    get-date:
-        runs-on: ubuntu-26.04
-        outputs:
-            date: ${{ steps.date.outputs.date }}
-        steps:
-            - name: Get the current date
-              id: date
-              run: echo "date=$(date +'%Y-%m-%d')" >> $GITHUB_OUTPUT
-
   # this builds and runs unittests.fast, opt, and debug
     unittests-fast-opt-debug:
         strategy:
@@ -70,7 +61,7 @@ jobs:
         container: ghcr.io/gem5/ubuntu-26.04_all-dependencies:latest
         outputs:
             test-dirs-matrix-flattened: ${{ steps.flatten-matrix.outputs.matrix }}
-        needs: [get-date, get-testlib-dirs]
+        needs: [get-testlib-dirs]
         steps:
             - name: Flatten matrix into length and testdir pairs
               id: flatten-matrix
@@ -106,16 +97,16 @@ jobs:
         env:
             GEM5_RESOURCE_DIR: /gem5-resource-cache
         timeout-minutes: 1800 # 30 hours
-        needs: [get-date, get-testlib-dirs, flatten-length-and-testdir-matrices]
+        needs: [get-testlib-dirs, flatten-length-and-testdir-matrices]
         steps:
             - uses: actions/checkout@v7
             - name: Cache build/ALL
               uses: actions/cache@v6
               with:
                   path: build/ALL
-                  key: testlib-build-ubuntu-26.04-all-${{ needs.get-date.outputs.date }}
+                  key: testlib-build-gcov-ALL-${{ github.sha }}
                   restore-keys: |
-                      testlib-build-ubuntu-26.04-all
+                      testlib-build-gcov-ALL-
 
             - name: Run ${{ matrix.test-type.length }} ${{ matrix.test-type.testdir }} tests
               id: run-tests
