@@ -265,7 +265,7 @@ class DiffingChecker(Checker):
         diff_path = os.path.join(self.out_dir, diff_file)
         if test_lines != ref_lines:
             flag = "wb" if self.is_bytes_mode() else "w"
-            with open(diff_file, flag) as diff_f:
+            with open(diff_path, flag) as diff_f:
                 for line in self.do_diff(
                     ref_lines, test_lines, ref_file, test_file
                 ):
