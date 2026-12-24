@@ -80,12 +80,10 @@ import fs_bigLITTLE
 # simulated minute is waiting for a reply that will never come.
 _SIM_LIMIT_S = 60.0
 
-# Host seconds a lock holder waits for the guest to pass the checkpoint.
-# A drain that waits for the lock instead of interrupting the request,
-# as with an npfs older than src/dev/virtio/README.md names, can never
-# finish while the lock is held; giving up the lock without the release
-# marker turns that hang into a guest failure.
-_HOLD_LIMIT_S = 1800
+# Host seconds one simulation may take; here it takes about a minute and
+# a half. One that runs longer is stuck where neither the limit on
+# simulated time nor the 9P drain's deadline can end it.
+_RUN_LIMIT_S = 600
 
 # The children must inherit the configured system, so they are forked
 # whatever the platform's default start method.
@@ -128,10 +126,7 @@ def _hold_lock(root, held):
     fd = os.open(os.path.join(locktest, "lock"), os.O_RDWR)
     fcntl.lockf(fd, fcntl.LOCK_EX)
     held.set()
-    deadline = time.monotonic() + _HOLD_LIMIT_S
     while not os.path.exists(os.path.join(locktest, "checkpointed")):
-        if time.monotonic() > deadline:
-            return  # exiting drops the lock
         time.sleep(0.05)
     # The guest looks for this file once it has the lock, to tell a lock
     # granted after the release from one granted early.
@@ -176,20 +171,26 @@ def _run(name, root, cpt_dir, restore):
         if os.path.exists(path):
             os.remove(path)
 
+    outdir = os.path.join(m5.options.outdir, name)
     held = _mp.Event()
     holder = _mp.Process(target=_hold_lock, args=(root, held))
     holder.start()
     try:
         if not held.wait(timeout=60):
             _fail(f"{name}: the host process did not get the lock")
-        sim = _mp.Process(
-            target=_simulate,
-            args=(os.path.join(m5.options.outdir, name), cpt_dir, restore),
-        )
+        sim = _mp.Process(target=_simulate, args=(outdir, cpt_dir, restore))
         sim.start()
-        sim.join()
+        sim.join(_RUN_LIMIT_S)
+        if sim.is_alive():
+            # gem5 leaves SIGTERM at its default action, so this ends it.
+            sim.terminate()
+            sim.join()
+            _fail(
+                f"{name}: the simulation did not finish within "
+                f"{_RUN_LIMIT_S} s; its output is in {outdir}"
+            )
         if sim.exitcode != 0:
-            _fail(f"{name}: the simulation failed")
+            _fail(f"{name}: the simulation failed; its output is in {outdir}")
     finally:
         holder.terminate()
         holder.join()
