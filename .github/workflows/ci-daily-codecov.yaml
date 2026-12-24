@@ -176,17 +176,24 @@ jobs:
             - uses: actions/checkout@v7
             - name: Build ARM/gem5.opt
               run: scons build/ARM/gem5.opt --ignore-style --duplicate-sources --gcov -j$(nproc)
-            - name: disable systemc
-              run: scons setconfig build/ARM --ignore-style USE_SYSTEMC=n
-            - name: Build ARM/libgem5_opt.so
-              run: scons build/ARM/libgem5_opt.so --with-cxx-config --without-python --without-tcmalloc --gcov -j$(nproc) --duplicate-sources
+            # GCC gives .o and .os files with the same stem the same
+            # coverage filenames. Keep the two configurations separate.
+            - name: Build ARM_SYSTEMC/libgem5_opt.so
+              run: |
+                  scons defconfig build/ARM_SYSTEMC build_opts/ARM --ignore-style
+                  scons setconfig build/ARM_SYSTEMC --ignore-style USE_SYSTEMC=n
+                  scons build/ARM_SYSTEMC/libgem5_opt.so --with-cxx-config \
+                      --without-python --without-tcmalloc --gcov -j $(nproc) \
+                      --duplicate-sources --ignore-style
             - name: Compile gem5 within SystemC
               working-directory: ${{ github.workspace }}/util/systemc/gem5_within_systemc
-              run: make
+              run: make ARCH=ARM_SYSTEMC
             - name: Run gem5 within SystemC test
               run: ./build/ARM/gem5.opt configs/deprecated/example/se.py -c tests/test-progs/hello/bin/arm/linux/hello
             - name: Continue gem5 within SystemC test
-              run: LD_LIBRARY_PATH=build/ARM/:/opt/systemc/lib-linux64/ ./util/systemc/gem5_within_systemc/gem5.opt.sc m5out/config.ini
+              run: |
+                  LD_LIBRARY_PATH=build/ARM_SYSTEMC:/opt/systemc/lib-linux64 \
+                      ./util/systemc/gem5_within_systemc/gem5.opt.sc m5out/config.ini
             - name: Upload coverage reports to Codecov
               uses: codecov/codecov-action@v7
               with:
