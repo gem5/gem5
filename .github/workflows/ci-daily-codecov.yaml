@@ -166,8 +166,8 @@ jobs:
                   token: ${{ secrets.CODECOV_TOKEN }}
                   flags: sst-test,overall-length-long
 
-  # Get code coverage for systemc-test (from the Daily Tests).
-    systemc-test:
+  # Get coverage for the gem5-within-systemc-test job from Daily Tests.
+    gem5-within-systemc-test:
         runs-on: [self-hosted, linux, x64]
         container: ghcr.io/gem5/systemc-env:latest
         timeout-minutes: 180

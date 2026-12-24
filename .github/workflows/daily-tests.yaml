@@ -295,9 +295,8 @@ jobs:
               working-directory: ${{ github.workspace }}/ext/sst
               run: sst --add-lib-path=./ sst/example.py
 
-  # This runs the gem5 within SystemC ingration and runs a simple hello-world
-  # simulation with it.
-    systemc-test:
+  # Run an ARM hello-world simulation with gem5 hosted by external SystemC.
+    gem5-within-systemc-test:
         runs-on: [self-hosted, linux, x64]
         container: ghcr.io/gem5/systemc-env:latest
         timeout-minutes: 180
@@ -313,7 +312,7 @@ jobs:
               run: scons setconfig build/ARM --ignore-style USE_SYSTEMC=n
             - name: Build ARM/libgem5_opt.so
               run: scons build/ARM/libgem5_opt.so --with-cxx-config --without-python --without-tcmalloc -j$(nproc) --duplicate-sources
-            - name: Compile gem5 withing SystemC
+            - name: Compile gem5 within SystemC
               working-directory: ${{ github.workspace }}/util/systemc/gem5_within_systemc
               run: make
             - name: Run gem5 within SystemC test
