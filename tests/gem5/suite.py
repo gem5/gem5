@@ -44,8 +44,8 @@ from collections import deque
 
 from testlib.configuration import constants
 from testlib.helper import (
-    gcov_delete_files,
     log_call,
+    reset_gcov_counters,
     run_gcovr,
 )
 from testlib.suite import TestSuite
@@ -212,12 +212,7 @@ def _create_test_run_gem5(config, config_args, gem5_args):
         test_threads = gem5_fixture.test_threads
 
         if gcov == "ind-test-and-gcov":
-            params.log.message(
-                "Now cleaning up gcda and .py.gcno files from previous runs "
-                "or the build process. In the directory "
-                f"{gem5_build_target_dir}."
-            )
-            gcov_delete_files(gem5_build_target_dir, "all")
+            reset_gcov_counters(gem5_build_target_dir)
 
         command = [
             gem5,

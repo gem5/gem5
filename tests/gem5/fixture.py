@@ -58,9 +58,9 @@ from testlib.fixture import Fixture
 from testlib.helper import (
     absdirpath,
     cacheresult,
-    gcov_delete_files,
     joinpath,
     log_call,
+    reset_gcov_counters,
 )
 from testlib.state import Result
 
@@ -157,15 +157,15 @@ class SConsFixture(UniqueFixture):
         return obj
 
     def _setup(self, testitem):
-        if config.skip_build:
-            if config.gcov:
-                log.test_log.message(
-                    "Now removing gcda and .py.gcno files in the directory "
-                    f"{self.target_dir}"
-                )
-                gcov_delete_files(self.target_dir, "all")
-            return
+        if not config.skip_build:
+            self._build()
 
+        # Cached and incremental builds can contain earlier test results.
+        # Individual coverage runs reset counters before each invocation.
+        if config.gcov and config.gcov != "ind-test-and-gcov":
+            reset_gcov_counters(self.target_dir)
+
+    def _build(self):
         if not self.targets:
             log.test_log.error("No SCons targets specified.")
         else:
@@ -238,17 +238,6 @@ class SConsFixture(UniqueFixture):
 
         command.extend(self.targets)
         log_call(log.test_log, command, time=None, stderr=sys.stderr)
-
-        if config.gcov:
-            # Remove gcda files that are created during the build process, as
-            # they cause problems when running gcov after the tests finish.
-            # Similarly, remove gcno files for Python files as they also cause
-            # problems when running gcov.
-            log.test_log.message(
-                "Now removing gcda and .py.gcno files generated during the "
-                f"build process. In the directory {self.target_dir}."
-            )
-            gcov_delete_files(self.target_dir, "all")
 
 
 class Gem5Fixture(SConsFixture):
