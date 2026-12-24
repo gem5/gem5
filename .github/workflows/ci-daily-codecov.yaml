@@ -27,6 +27,7 @@ jobs:
               uses: codecov/codecov-action@v7
               with:
                   token: ${{ secrets.CODECOV_TOKEN }}
+                  fail_ci_if_error: true
                   flags: unittests-${{ matrix.type.build }},overall-unittests,overall-length-${{ matrix.type.length }}
 
     # get TestLib test directories for quick and long tests
@@ -166,6 +167,7 @@ jobs:
                   files: ${{ steps.builds.outputs.files }}
                   disable_search: true
                   plugins: noop
+                  fail_ci_if_error: true
                   flags: overall-testdir-${{steps.sanitize-test-dir.outputs.sanitized-test-dir}},overall-length-${{matrix.test-type.length}},${{steps.sanitize-test-dir.outputs.sanitized-test-dir}}-${{matrix.test-type.length}}
 
   # Get code coverage for sst-test (from the Daily Tests).
@@ -191,6 +193,7 @@ jobs:
               uses: codecov/codecov-action@v7
               with:
                   token: ${{ secrets.CODECOV_TOKEN }}
+                  fail_ci_if_error: true
                   flags: sst-test,overall-length-long
 
   # Get coverage for the gem5-within-systemc-test job from Daily Tests.
@@ -225,6 +228,7 @@ jobs:
               uses: codecov/codecov-action@v7
               with:
                   token: ${{ secrets.CODECOV_TOKEN }}
+                  fail_ci_if_error: true
                   flags: systemc-test,overall-length-long
 
   # Get code coverage for systemc-regression-tests (from the Daily Tests).
@@ -258,6 +262,7 @@ jobs:
               uses: codecov/codecov-action@v7
               with:
                   token: ${{ secrets.CODECOV_TOKEN }}
+                  fail_ci_if_error: true
                   flags: systemc-regression-tests,overall-length-long
 
 # Get code coverage for dramsys-tests (from the Daily Tests).
@@ -291,4 +296,5 @@ jobs:
               uses: codecov/codecov-action@v7
               with:
                   token: ${{ secrets.CODECOV_TOKEN }}
+                  fail_ci_if_error: true
                   flags: dramsys-tests,overall-length-long
