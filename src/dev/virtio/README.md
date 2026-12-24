@@ -43,6 +43,13 @@ request and sends it again after the simulation resumes or is restored, so
 the guest never sees the checkpoint. `tests/gem5/virtio_9p_tests` checks this;
 it runs when `NPFS_PATH` is set in the environment of the test run.
 
+Replay covers a lock request still waiting at the server, not a lock the guest
+already holds. npfs takes the guest's locks with `fcntl` in the gem5 process,
+and a restore, even with a saved copy of the directory put back, reopens the
+file without taking the lock again. The lock stays with the gem5 process that
+took it until that process exits; after that, another process can take a lock
+that the restored guest believes it holds.
+
 npfs answers the drain's flushes within milliseconds, so a longer wait means
 that a server thread is stuck where a signal cannot reach it, such as in a hung
 host file system. If the server has not answered within the device's
