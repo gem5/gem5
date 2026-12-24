@@ -1770,7 +1770,7 @@ CSRWriteMasks[enums::Num_RiscvType][enums::Num_PrivilegeModeSet] = {
             {CSR_MIDELEG, 0ULL},
             {CSR_MEDELEG, 0ULL},
             {CSR_MSTATUS,
-                STATUS_XS_MASK | STATUS_FS_MASK | STATUS_VS_MASK |
+                STATUS_FS_MASK | STATUS_VS_MASK |
                 STATUS_MIE_MASK | STATUS_MPIE_MASK | STATUS_MPP_MASK |
                 STATUS_TW_MASK
             },
@@ -1780,7 +1780,7 @@ CSRWriteMasks[enums::Num_RiscvType][enums::Num_PrivilegeModeSet] = {
             {CSR_MIDELEG, 0ULL},
             {CSR_MEDELEG, 0ULL},
             {CSR_MSTATUS,
-                STATUS_XS_MASK | STATUS_FS_MASK | STATUS_VS_MASK |
+                STATUS_FS_MASK | STATUS_VS_MASK |
                 STATUS_MIE_MASK | STATUS_MPIE_MASK | STATUS_MPP_MASK |
                 STATUS_TW_MASK |
                 STATUS_MPRV_MASK // added for U
@@ -1791,7 +1791,7 @@ CSRWriteMasks[enums::Num_RiscvType][enums::Num_PrivilegeModeSet] = {
             {CSR_MIDELEG, MIDELEG_MASK[enums::MSU]},
             {CSR_MEDELEG, DELEGABLE_EXCPS},
             {CSR_MSTATUS,
-                STATUS_XS_MASK | STATUS_FS_MASK | STATUS_VS_MASK |
+                STATUS_FS_MASK | STATUS_VS_MASK |
                 STATUS_MIE_MASK | STATUS_MPIE_MASK | STATUS_MPP_MASK |
                 STATUS_TW_MASK  | STATUS_TVM_MASK  |
                 STATUS_MPRV_MASK | // added for U
@@ -1804,7 +1804,7 @@ CSRWriteMasks[enums::Num_RiscvType][enums::Num_PrivilegeModeSet] = {
                 SEI_MASK | SSI_MASK | STI_MASK // added for S
             },
             {CSR_SSTATUS,
-                STATUS_XS_MASK | STATUS_FS_MASK | STATUS_VS_MASK |
+                STATUS_FS_MASK | STATUS_VS_MASK |
                 STATUS_SIE_MASK | STATUS_SPIE_MASK | // no TSR here!
                 STATUS_SPP_MASK  | STATUS_SUM_MASK | STATUS_MXR_MASK
                 // added for S
@@ -1820,7 +1820,7 @@ CSRWriteMasks[enums::Num_RiscvType][enums::Num_PrivilegeModeSet] = {
             {CSR_MIDELEG, 0ULL},
             {CSR_MEDELEG, 0ULL},
             {CSR_MSTATUS,
-                STATUS_XS_MASK | STATUS_FS_MASK | STATUS_VS_MASK |
+                STATUS_FS_MASK | STATUS_VS_MASK |
                 STATUS_MIE_MASK | STATUS_MPIE_MASK | STATUS_MPP_MASK |
                 STATUS_TW_MASK
             },
@@ -1830,7 +1830,7 @@ CSRWriteMasks[enums::Num_RiscvType][enums::Num_PrivilegeModeSet] = {
             {CSR_MIDELEG, 0ULL},
             {CSR_MEDELEG, 0ULL},
             {CSR_MSTATUS,
-                STATUS_XS_MASK | STATUS_FS_MASK | STATUS_VS_MASK |
+                STATUS_FS_MASK | STATUS_VS_MASK |
                 STATUS_MIE_MASK | STATUS_MPIE_MASK | STATUS_MPP_MASK |
                 STATUS_TW_MASK  |
                 STATUS_MPRV_MASK // added for U
@@ -1841,7 +1841,7 @@ CSRWriteMasks[enums::Num_RiscvType][enums::Num_PrivilegeModeSet] = {
             {CSR_MIDELEG, MIDELEG_MASK[enums::MSU]},
             {CSR_MEDELEG, DELEGABLE_EXCPS},
             {CSR_MSTATUS,
-                STATUS_XS_MASK | STATUS_FS_MASK | STATUS_VS_MASK |
+                STATUS_FS_MASK | STATUS_VS_MASK |
                 STATUS_MIE_MASK | STATUS_MPIE_MASK | STATUS_MPP_MASK |
                 STATUS_TW_MASK  | STATUS_TVM_MASK  |
                 STATUS_MPRV_MASK | // added for U
@@ -1854,7 +1854,7 @@ CSRWriteMasks[enums::Num_RiscvType][enums::Num_PrivilegeModeSet] = {
                 SEI_MASK | SSI_MASK | STI_MASK // added for S
             },
             {CSR_SSTATUS,
-                STATUS_XS_MASK | STATUS_FS_MASK | STATUS_VS_MASK |
+                STATUS_FS_MASK | STATUS_VS_MASK |
                 STATUS_SIE_MASK | STATUS_SPIE_MASK | // no TSR here!
                 STATUS_SPP_MASK  | STATUS_SUM_MASK | STATUS_MXR_MASK
                 // added for S
@@ -1868,7 +1868,7 @@ CSRWriteMasks[enums::Num_RiscvType][enums::Num_PrivilegeModeSet] = {
             {CSR_MIDELEG, MIDELEG_MASK[enums::MHSU]},
             {CSR_MEDELEG, DELEGABLE_EXCPS_WITH_RVH},
             {CSR_MSTATUS,
-                STATUS_XS_MASK | STATUS_FS_MASK | STATUS_VS_MASK |
+                STATUS_FS_MASK | STATUS_VS_MASK |
                 STATUS_MIE_MASK | STATUS_MPIE_MASK | STATUS_MPP_MASK |
                 STATUS_TW_MASK  | STATUS_TVM_MASK  |
                 STATUS_MPRV_MASK | // added for U
@@ -1883,7 +1883,7 @@ CSRWriteMasks[enums::Num_RiscvType][enums::Num_PrivilegeModeSet] = {
                 VSSI_MASK // added for H
             },
             {CSR_SSTATUS,
-                STATUS_XS_MASK | STATUS_FS_MASK | STATUS_VS_MASK |
+                STATUS_FS_MASK | STATUS_VS_MASK |
                 STATUS_SIE_MASK | STATUS_SPIE_MASK | // no TSR here!
                 STATUS_SPP_MASK  | STATUS_SUM_MASK | STATUS_MXR_MASK
                 // added for S
@@ -1905,7 +1905,7 @@ CSRWriteMasks[enums::Num_RiscvType][enums::Num_PrivilegeModeSet] = {
                 HS_INTERRUPTS & ~SGEI_MASK // added for H
             },
             {CSR_VSSTATUS,
-                STATUS_XS_MASK | STATUS_FS_MASK | STATUS_VS_MASK |
+                STATUS_FS_MASK | STATUS_VS_MASK |
                 STATUS_SIE_MASK | STATUS_SPIE_MASK | // no TSR here!
                 STATUS_SPP_MASK  | STATUS_SUM_MASK | STATUS_MXR_MASK
                 // added for H
