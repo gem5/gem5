@@ -48,9 +48,11 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <cerrno>
 #include <csignal>
 #include <cstring>
 #include <fstream>
+#include <limits>
 #include <optional>
 #include <set>
 #include <vector>
@@ -159,10 +161,10 @@ flushedTag(const VirtDescriptor *desc)
 } // anonymous namespace
 
 VirtIO9PBase::VirtIO9PBase(const Params &params)
-    : VirtIODeviceBase(params, ID_9P,
-                       sizeof(Config) + params.tag.size(),
+    : VirtIODeviceBase(params, ID_9P, sizeof(Config) + params.tag.size(),
                        F_MOUNT_TAG),
-      queue(params.system->physProxy, byteOrder, params.queueSize, *this)
+      queue(params.system->physProxy, byteOrder, params.queueSize, *this),
+      drainTimeout(params.drainTimeout)
 {
     config.reset((Config *)
                  operator new(configSize));
@@ -335,9 +337,11 @@ VirtIO9PBase::drain()
     // system has drained no event may be left to keep simulated time
     // from running ahead of them, to MaxTick if the queue empties. The
     // server answers each flush promptly, so the wait is short, and
-    // the drain takes no simulated time.
+    // the drain takes no simulated time. A server that has not answered
+    // within drainTimeout is stuck, and awaitReply() exits.
+    const Deadline deadline(std::chrono::steady_clock::now() + drainTimeout);
     while (!pendingTransactions.empty() || !drainFlushes.empty()) {
-        awaitReply();
+        awaitReply(deadline);
     }
 
     DPRINTF(VIO9P, "Drain: done, %d requests held\n", heldRequests.size());
@@ -385,6 +389,21 @@ VirtIO9PBase::sendFlush(P9Tag oldtag)
 
     const P9Tag oldtag_p9(htop9(oldtag));
     recvTMsg(header, (const uint8_t *)&oldtag_p9, sizeof(oldtag_p9));
+}
+
+void
+VirtIO9PBase::serverFailed(const std::string &why) const
+{
+    std::string outstanding;
+    for (const auto &[tag, desc] : pendingTransactions) {
+        outstanding += csprintf(", request %d", tag);
+    }
+    for (const auto &[tag, oldtag] : drainFlushes) {
+        outstanding += csprintf(", flush %d of request %d", tag, oldtag);
+    }
+    fatal("%s: %s%s. Outstanding at the server: %s", name(),
+          drainState() == DrainState::Draining ? "cannot drain: " : "", why,
+          outstanding.empty() ? "none" : outstanding.substr(2));
 }
 
 bool
@@ -574,42 +593,81 @@ VirtIO9PProxy::serverDataReady(int fd)
 {
     pollfd pfd{fd, POLLIN, 0};
     do {
-        readReply();
+        readReply(std::nullopt);
     } while (poll(&pfd, 1, 0) > 0 && (pfd.revents & POLLIN));
 }
 
 void
-VirtIO9PProxy::awaitReply()
+VirtIO9PProxy::awaitReply(Deadline deadline)
 {
-    readReply();
+    readReply(deadline);
 }
 
 void
-VirtIO9PProxy::readReply()
+VirtIO9PProxy::readReply(std::optional<Deadline> deadline)
 {
     P9MsgHeader header;
-    readAll((uint8_t *)&header, sizeof(header));
+    readAll((uint8_t *)&header, sizeof(header), deadline);
     header = p9toh(header);
 
     const ssize_t payload_len = header.len - sizeof(header);
     if (payload_len < 0)
         panic("Payload length is negative!\n");
     auto data = std::make_unique<uint8_t[]>(payload_len);
-    readAll(data.get(), payload_len);
+    readAll(data.get(), payload_len, deadline);
 
     sendRMsg(header, data.get(), payload_len);
 }
 
+void
+VirtIO9PProxy::waitForData(Deadline deadline)
+{
+    // Wait in poll(), not in read(): a server that stops partway
+    // through a reply would block a read forever. A signal can end the
+    // poll early, so poll again for the time left.
+    using std::chrono::milliseconds;
+    pollfd pfd{replyFd(), POLLIN, 0};
+    while (true) {
+        const milliseconds left(std::chrono::ceil<milliseconds>(
+            deadline - std::chrono::steady_clock::now()));
+        const int timeout_ms(std::clamp<milliseconds::rep>(
+            left.count(), 0, std::numeric_limits<int>::max()));
+        const int ready(poll(&pfd, 1, timeout_ms));
+        const int poll_errno(errno);
+        if (ready > 0) {
+            return;
+        }
+        if (ready < 0 && poll_errno != EINTR) {
+            serverFailed(csprintf("polling the server failed: %s",
+                                  std::strerror(poll_errno)));
+        }
+        if (ready == 0 && std::chrono::steady_clock::now() >= deadline) {
+            serverFailed(csprintf("the server did not answer within "
+                                  "drainTimeout (%d s)",
+                                  drainTimeout.count()));
+        }
+    }
+}
 
 void
-VirtIO9PProxy::readAll(uint8_t *data, size_t len)
+VirtIO9PProxy::readAll(uint8_t *data, size_t len,
+                       std::optional<Deadline> deadline)
 {
     while (len) {
-        ssize_t ret;
-        while ((ret = read(data, len)) == -EAGAIN)
-            ;
-        if (ret < 0)
-            panic("readAll: Read failed: %i\n", -ret);
+        if (deadline) {
+            waitForData(*deadline);
+        }
+        const ssize_t ret(read(data, len));
+        if (ret == -EAGAIN || ret == -EINTR) {
+            continue;
+        }
+        if (ret == 0) {
+            serverFailed("the server closed the connection");
+        }
+        if (ret < 0) {
+            serverFailed(csprintf("reading from the server failed: %s",
+                                  std::strerror(-ret)));
+        }
 
         len -= ret;
         data += ret;

@@ -127,18 +127,6 @@ VirtIO9PUfs::write(const uint8_t *data, size_t len)
 }
 
 void
-VirtIO9PUfs::awaitReply()
-{
-    // A poll that a signal interrupts falls through to the read, which
-    // blocks just the same; only that warning is lost.
-    pollfd pfd{fd_from_ufs, POLLIN, 0};
-    while (poll(&pfd, 1, 10000) == 0) {
-        warn("%s: still waiting for the 9P server to answer", name());
-    }
-    VirtIO9PProxy::awaitReply();
-}
-
-void
 VirtIO9PUfs::UfsDataEvent::process(int revent)
 {
     parent.serverDataReady(pfd.fd);

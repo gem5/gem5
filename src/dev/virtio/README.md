@@ -17,10 +17,10 @@ exported directory and an unconfined one saves full host paths.
 The backend is written against npfs revision
 `4a958e1f49cafac996ddc650ec6261d344d7966d`. Earlier revisions neither
 interrupt a request that the drain for a checkpoint flushes, so the
-checkpoint waits for the request to finish, nor ensure that a reply reaches
-gem5 before the flush's answer. Later revisions may change the `ufs_start`
-interface. Build the two libraries gem5 links against, then pass the npfs
-source directory to SCons:
+checkpoint waits for the request to finish, up to `drainTimeout`, nor ensure
+that a reply reaches gem5 before the flush's answer. Later revisions may
+change the `ufs_start` interface. Build the two libraries gem5 links against,
+then pass the npfs source directory to SCons:
 
 ```sh
 git clone https://github.com/lionkov/npfs.git /path/to/npfs
@@ -42,6 +42,12 @@ example a lock that another host process holds. The drain then interrupts the
 request and sends it again after the simulation resumes or is restored, so
 the guest never sees the checkpoint. `tests/gem5/virtio_9p_tests` checks this;
 it runs when `NPFS_PATH` is set in the environment of the test run.
+
+npfs answers the drain's flushes within milliseconds, so a longer wait means
+that a server thread is stuck where a signal cannot reach it, such as in a hung
+host file system. If the server has not answered within the device's
+`drainTimeout`, 60 seconds by default, gem5 exits without taking the
+checkpoint and names the requests still at the server.
 
 For ARM full-system boots with `configs/example/arm/fs_bigLITTLE.py`, use a
 host directory as the guest root filesystem with:

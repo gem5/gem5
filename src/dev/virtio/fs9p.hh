@@ -38,8 +38,10 @@
 #ifndef __DEV_VIRTIO_FS9P_HH__
 #define __DEV_VIRTIO_FS9P_HH__
 
+#include <chrono>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 
 #include "base/compiler.hh"
@@ -229,12 +231,28 @@ class VirtIO9PBase : public VirtIODeviceBase
         return false;
     }
 
+    /** A host-time limit on waiting for the server */
+    using Deadline = std::chrono::steady_clock::time_point;
+
     /**
-     * Block until the backend has passed the server's next reply to
-     * sendRMsg(). drain() calls it, when flushOnDrain() is true, until
-     * nothing is left at the server.
+     * Pass the server's next reply to sendRMsg(), waiting for it no
+     * later than deadline. drain() calls it, when flushOnDrain() is
+     * true, until nothing is left at the server. If the deadline passes
+     * first, or the connection fails, it exits through serverFailed().
      */
-    virtual void awaitReply() = 0;
+    virtual void awaitReply(Deadline deadline) = 0;
+
+    /**
+     * Exit because the connection to the server failed; why says how.
+     * The message names the requests and flushes still at the server,
+     * and says whether a drain was under way. The device cannot learn
+     * whether those requests took effect, so it can neither answer the
+     * guest nor send them again after a checkpoint.
+     */
+    [[noreturn]] void serverFailed(const std::string &why) const;
+
+    /** How long drain() waits for the server to answer, in host time */
+    const std::chrono::seconds drainTimeout;
 
     /**
      * Dump a 9p RPC message on the debug output
@@ -320,8 +338,11 @@ class VirtIO9PProxy : public VirtIO9PBase
      */
     void serverDataReady(int fd);
 
-    /** Read the server's next reply, blocking until it arrives */
-    void awaitReply() override;
+    /** Read the server's next reply, waiting until deadline at most */
+    void awaitReply(Deadline deadline) override;
+
+    /** The descriptor the server's replies arrive on */
+    virtual int replyFd() const = 0;
 
     /**
      * Read data from the server behind the proxy.
@@ -349,12 +370,16 @@ class VirtIO9PProxy : public VirtIO9PBase
      *
      * This method calls read until exactly len number of bytes has
      * been read. A read() call is retried if the underlying syscall
-     * was interrupted.
+     * was interrupted. With a deadline, it waits for each part of the
+     * data only until then. It exits through serverFailed() if the
+     * deadline passes, the server closes the connection, or a read
+     * fails.
      *
      * @param data Memory location to store results in.
      * @param len Number of bytes to read.
+     * @param deadline When to stop waiting, if ever.
      */
-    void readAll(uint8_t *data, size_t len);
+    void readAll(uint8_t *data, size_t len, std::optional<Deadline> deadline);
     /**
      * Convenience function that writes exactly len bytes.
      *
@@ -379,8 +404,17 @@ class VirtIO9PProxy : public VirtIO9PBase
     bool deviceUsed;
 
   private:
-    /** Read one reply from the server and hand it to sendRMsg() */
-    void readReply();
+    /**
+     * Read one reply from the server and hand it to sendRMsg(),
+     * waiting until deadline at most, if one is given.
+     */
+    void readReply(std::optional<Deadline> deadline);
+
+    /**
+     * Wait until the server has data to read, exiting through
+     * serverFailed() if it has none by deadline.
+     */
+    void waitForData(Deadline deadline);
 };
 
 struct VirtIO9PDiodParams;
@@ -396,7 +430,7 @@ class VirtIO9PDiod : public VirtIO9PProxy
     VirtIO9PDiod(const Params &params);
     virtual ~VirtIO9PDiod();
 
-    void startup();
+    void startup() override;
 
   protected:
     /**
@@ -404,8 +438,15 @@ class VirtIO9PDiod : public VirtIO9PProxy
      */
     void startDiod();
 
-    ssize_t read(uint8_t *data, size_t len);
-    ssize_t write(const uint8_t *data, size_t len);
+    ssize_t read(uint8_t *data, size_t len) override;
+    ssize_t write(const uint8_t *data, size_t len) override;
+
+    int
+    replyFd() const override
+    {
+        return fd_from_diod;
+    }
+
     /** Kill the diod child process at the end of the simulation */
     void terminateDiod();
 
@@ -448,7 +489,7 @@ class VirtIO9PSocket : public VirtIO9PProxy
     VirtIO9PSocket(const Params &params);
     virtual ~VirtIO9PSocket();
 
-    void startup();
+    void startup() override;
 
   protected:
     /**
@@ -459,8 +500,14 @@ class VirtIO9PSocket : public VirtIO9PProxy
     /** 9p server disconnect notification */
     void socketDisconnect();
 
-    ssize_t read(uint8_t *data, size_t len);
-    ssize_t write(const uint8_t *data, size_t len);
+    ssize_t read(uint8_t *data, size_t len) override;
+    ssize_t write(const uint8_t *data, size_t len) override;
+
+    int
+    replyFd() const override
+    {
+        return fdSocket;
+    }
 
   private:
     class SocketDataEvent : public PollEvent
