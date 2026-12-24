@@ -654,7 +654,9 @@ class RiscvBoard(
             node.append(FdtPropertyStrings("device_type", "cpu"))
             node.append(FdtPropertyWords("reg", state.CPUAddrCells(i)))
             mmu_type = (
-                self._kvm_mmu_type if core.is_kvm_core() else "riscv,sv48"
+                self._kvm_mmu_type
+                if core.is_kvm_core()
+                else core.core.isa[0].get_mmu_type()
             )
             node.append(FdtPropertyStrings("mmu-type", mmu_type))
             if core.core.isa[0].reports_extension("Zicbom"):
