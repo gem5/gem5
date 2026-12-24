@@ -75,8 +75,20 @@ def GdbXml(xml_id, symbol, tags=None):
     cc, hh = env.Blob(symbol, xml_id)
     Source(cc, tags=tags)
 
+binding_envs = {}
+binding_dir = Dir('python/_m5')
+
 class Source(SourceFile):
-    pass
+    def static(self, env):
+        # Only the generated SimObject bindings have this common prefix.
+        if (env['OBJSUFFIX'] in binding_envs and
+                self.tnode.dir == binding_dir and
+                self.tnode.name.startswith('param_')):
+            bindings, pch = binding_envs[env['OBJSUFFIX']]
+            obj = super().static(bindings)
+            env.Depends(obj, pch)
+            return obj
+        return super().static(env)
 
 class SourceLib(SourceItem):
     def __init__(self, *args, **kwargs):
@@ -166,36 +178,44 @@ class SimObject(PySource):
         build_dir = Dir(env['BUILDDIR'])
         module = self.modpath
 
-        # Generate all of the SimObject param C++ files.
+        # Import each module once to generate its parameters and enums.
+        targets = []
         for simobj in sim_objects:
-            # Some helper functions
+            cc_file = build_dir.File(f'python/_m5/param_{simobj}.cc')
+            targets.extend([build_dir.File(f'params/{simobj}.hh'), cc_file])
+            Source(cc_file, tags=self.tags,
+                   add_tags=('python' if env['USE_PYTHON'] else None))
+
+        for enum in enums:
+            cc_file = build_dir.File(f'enums/{enum}.cc')
+            targets.extend([build_dir.File(f'enums/{enum}.hh'), cc_file])
+            Source(cc_file, tags=self.tags,
+                   add_tags=('python' if env['USE_PYTHON'] else None))
+
+        if targets:
+            generators = [
+                build_tools.File(name) for name in (
+                    'sim_object_param_struct_hh.py',
+                    'sim_object_param_struct_cc.py',
+                    'enum_hh.py', 'enum_cc.py', 'code_formatter.py')
+            ]
+            gem5py_env.Command(
+                targets,
+                [Value(module), '${GEM5PY_M5_STAMP}', '${PYSCRIPT}',
+                 *generators],
+                MakeAction(
+                    '"${GEM5PY_M5}" "${PYSCRIPT}" "${MODULE}" '
+                    '"${USE_PYTHON}" ${TARGETS}',
+                    Transform("SO Param", 1)),
+                PYSCRIPT=build_tools.File('sim_object_params.py'),
+                MODULE=module, USE_PYTHON=env['USE_PYTHON'])
+
+        for simobj in sim_objects:
             srcs = [ Value(module), Value(simobj),
                     "${GEM5PY_M5_STAMP}", "${PYSCRIPT}" ]
             def cmdline(*args):
                 all_args = [ 'GEM5PY_M5', 'PYSCRIPT', 'MODULE' ] + list(args)
                 return ' '.join(list('"${%s}"' % arg for arg in all_args))
-
-            # Params header.
-            params_hh = build_dir.File(f'params/{simobj}.hh').get_abspath()
-            gem5py_env.Command([ "${PARAMS_HH}" ], srcs,
-                    MakeAction(cmdline('PARAMS_HH'), Transform("SO Param", 2)),
-                    MODULE=module,
-                    SIMOBJ=simobj,
-                    PYSCRIPT=build_tools.File('sim_object_param_struct_hh.py'),
-                    PARAMS_HH=params_hh)
-
-            # Params cc.
-            cc_file = build_dir.File(f'python/_m5/param_{simobj}.cc')
-            gem5py_env.Command([ "${PARAMS_CC}" ], srcs,
-                    MakeAction(cmdline('PARAMS_CC', 'USE_PYTHON'),
-                        Transform("SO Param", 2)),
-                    PYSCRIPT=build_tools.File('sim_object_param_struct_cc.py'),
-                    MODULE=module,
-                    SIMOBJ=simobj,
-                    PARAMS_CC=cc_file.get_abspath(),
-                    USE_PYTHON=env['USE_PYTHON'])
-            Source(cc_file.get_abspath(), tags=self.tags,
-                   add_tags=('python' if env['USE_PYTHON'] else None))
 
             # CXX config header.
             config_hh = build_dir.File(f'cxx_config/{simobj}.hh').get_abspath()
@@ -216,33 +236,6 @@ class SimObject(PySource):
                     CXXCONFIG_CC=cc_file.get_abspath())
             if GetOption('with_cxx_config'):
                 Source(cc_file.get_abspath(), tags=self.tags)
-
-        # C++ versions of enum params.
-        for enum in enums:
-            gem5py_env.Command([ "${ENUM_HH}" ],
-                    [ Value(module), Value(enum),
-                        "${GEM5PY_M5_STAMP}", "${ENUMHH_PY}" ],
-                    MakeAction('"${GEM5PY_M5}" "${ENUMHH_PY}" "${MODULE}" ' \
-                            '"${ENUM_HH}"',
-                        Transform("ENUMDECL", 2)),
-                    MODULE=module,
-                    ENUM=enum,
-                    ENUM_HH=build_dir.File(f'enums/{enum}.hh').get_abspath(),
-                    ENUMHH_PY=build_tools.File('enum_hh.py'))
-            cc_file = build_dir.File(f'enums/{enum}.cc')
-            gem5py_env.Command([ "${ENUM_CC}" ],
-                    [ Value(module), Value(enum),
-                        "${GEM5PY_M5_STAMP}", "${ENUMCC_PY}" ],
-                    MakeAction('"${GEM5PY_M5}" "${ENUMCC_PY}" "${MODULE}" ' \
-                            '"${ENUM_CC}" "${USE_PYTHON}"',
-                        Transform("ENUM STR", 2)),
-                    MODULE=module,
-                    ENUM=enum,
-                    ENUM_CC=cc_file.get_abspath(),
-                    ENUMCC_PY=build_tools.File('enum_cc.py'),
-                    USE_PYTHON=env['USE_PYTHON'])
-            Source(cc_file.get_abspath(), tags=self.tags,
-                   add_tags=('python' if env['USE_PYTHON'] else None))
 
 # This regular expression is simplistic and assumes that the import takes up
 # the entire line, doesn't have the keyword "public", uses double quotes, has
@@ -500,14 +493,16 @@ Export('GTest')
 # Debug Flags
 #
 
-debug_flags = set()
+debug_flags = {}
 def DebugFlagCommon(name, flags, desc, fmt, tags):
     if name == "All":
         raise AttributeError('The "All" flag name is reserved')
     if name in debug_flags:
         raise AttributeError(f'Flag {name} already specified')
 
-    debug_flags.add(name)
+    if isinstance(tags, str):
+        tags = [tags]
+    debug_flags[name] = frozenset(tags or ())
 
     hh_file = Dir(env['BUILDDIR']).Dir('debug').File(f'{name}.hh')
     gem5py_env.Command(hh_file,
@@ -518,21 +513,6 @@ def DebugFlagCommon(name, flags, desc, fmt, tags):
         DEBUGFLAGHH_PY=build_tools.File('debugflaghh.py'),
         NAME=name, DESC=desc, FMT=('True' if fmt else 'False'),
         COMPONENTS=':'.join(flags))
-    cc_file = Dir(env['BUILDDIR']).Dir('debug').File('%s.cc' % name)
-    gem5py_env.Command(cc_file,
-            [ "${GEM5PY}", "${DEBUGFLAGCC_PY}" ],
-            MakeAction('"${GEM5PY}" "${DEBUGFLAGCC_PY}" "${TARGET}" "${NAME}"',
-                Transform("TRACING", 0)),
-            DEBUGFLAGCC_PY=build_tools.File('debugflagcc.py'), NAME=name)
-
-    if not tags:
-        tags = set()
-    if isinstance(tags, str):
-        tags = { tags }
-    if not isinstance(tags, set):
-        tags = set(tags)
-    tags.add('gem5 trace')
-    Source(cc_file, tags=tags)
 
 def DebugFlag(name, desc=None, fmt=False, tags=None):
     DebugFlagCommon(name, (), desc, fmt, tags=tags)
@@ -599,6 +579,22 @@ for extra_dir in extras_dir_list:
             build_dir = os.path.join(env['BUILDDIR'], root[prefix_len:])
             SConscript(os.path.join(root, 'SConscript'), variant_dir=build_dir,
                        duplicate=GetOption('duplicate_sources'))
+
+# Include every debug flag, even if no other source references it. Group
+# flags with the same tags so each target still gets the same flags. Split
+# by initial to limit recompilation when a flag is added or removed.
+debug_flag_groups = collections.defaultdict(list)
+for name, tags in sorted(debug_flags.items()):
+    debug_flag_groups[tags, name[0]].append(name)
+
+for (tags, _), names in debug_flag_groups.items():
+    cc_file = File(f'debug/flags/{names[0]}.cc')
+    gem5py_env.Command(cc_file,
+        [ "${GEM5PY}", "${DEBUGFLAGCC_PY}" ],
+        MakeAction('"${GEM5PY}" "${DEBUGFLAGCC_PY}" "${TARGET}" ${NAMES}',
+                   Transform("TRACING", 0)),
+        DEBUGFLAGCC_PY=build_tools.File('debugflagcc.py'), NAMES=names)
+    Source(cc_file, tags=tags, add_tags='gem5 trace')
 
 for opt in env['CONF'].keys():
     env.ConfigFile(opt)
@@ -808,9 +804,42 @@ SharedLib(lib_name, lib_filter)
 Gem5('gem5', with_any_tags('gem5 lib', 'main'))
 
 
+# The PCH must use the same flags as the objects that consume it.
+def precompile_bindings(env):
+    header = File('python/sim_object_bindings.hh')
+    name = env.subst('gem5.build/sim_object_bindings.${ENV_LABEL}.hh')
+    suffix = '.gch' if env['GCC'] else '.pch'
+    bindings = env.Clone()
+    if env['GCC']:
+        # GCC can lose pybind11's diagnostic pragmas when loading a PCH.
+        # Keep warnings from these external headers out of gem5 code.
+        bindings.Append(CXXFLAGS=['-isystem', Dir('#ext/pybind11/include')])
+    pch_env = bindings.Clone()
+    pch_env.Append(CXXFLAGS=['-x', 'c++-header'])
+    if env['CLANG']:
+        # SCons tracks the header contents, not their timestamps.
+        pch_env.Append(CXXFLAGS=['-Xclang', '-fno-pch-timestamp'])
+    pch = pch_env.Command(
+        name + suffix, header, MakeAction('$CXXCOM', Transform('PCH')),
+        source_scanner=SCons.Scanner.C.CScanner())[0]
+    # Compiler versions and absolute paths are embedded in the PCH.
+    env.Depends(pch, Value((env['CXX_VERSION_STRING'], Dir('#').abspath)))
+    env.NoCache(pch)
+
+    if env['GCC']:
+        # GCC looks for <header>.gch before reading <header>.
+        include = os.path.splitext(pch.abspath)[0]
+        bindings.Append(CXXFLAGS=['-include', include, '-Winvalid-pch'])
+    else:
+        bindings.Append(CXXFLAGS=['-include-pch', pch])
+    return bindings, pch
+
+
 # Function to create a new build environment as clone of current
 # environment 'env' with modified object suffix and optional stripped
 # binary.
 for env in (envs[e] for e in needed_envs):
+    if env['USE_PYTHON'] and not GetOption('without_pch'):
+        binding_envs[env['OBJSUFFIX']] = precompile_bindings(env)
     for cls in TopLevelMeta.all:
         cls.declare_all(env)
