@@ -38,10 +38,7 @@ import testlib.result as result
 import testlib.runner as runner
 import testlib.terminal as terminal
 import testlib.uid as uid
-from testlib.helper import (
-    isas_in_build_dir,
-    run_gcovr,
-)
+from testlib.helper import run_gcovr
 
 
 def entry_message():
@@ -344,19 +341,18 @@ def run_schedule(test_schedule, log_handler):
 
     if configuration.config.gcov == "all-test-and-gcov":
         cfg = configuration.config
-        # Run gcovr on each ISA in the build directory
-        built_isas = isas_in_build_dir(cfg.build_dir)
-
-        for isa_dir in built_isas:
+        # Other build directories may contain profiles from earlier runs.
+        targets = query.QueryRunner(test_schedule).build_targets()
+        for build_dir in sorted({os.path.dirname(t) for t in targets}):
             run_gcovr(
                 cfg.base_dir,
-                os.path.join(cfg.build_dir, isa_dir),
+                build_dir,
                 cfg.result_path,
                 cfg.test_threads,
-                isa_dir,
+                os.path.basename(build_dir),
                 log.test_log,
                 None,
-                configuration.config.gcov,
+                cfg.gcov,
             )
 
     return 1 if failed else 0

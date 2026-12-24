@@ -63,16 +63,19 @@ class QueryRunner:
         for fixture in self.schedule.all_fixtures():
             log.test_log.message(fixture, machine_readable=True)
 
-    def list_build_targets(self):
-        log.test_log.message(terminal.separator())
-        log.test_log.message("Listing all gem5 Build Targets.", bold=True)
-        log.test_log.message(terminal.separator())
+    def build_targets(self):
         builds = []
         for fixture in self.schedule.all_fixtures():
             build = fixture.get_get_build_info()
             if build and build not in builds:
                 builds.append(build)
-        for build in builds:
+        return builds
+
+    def list_build_targets(self):
+        log.test_log.message(terminal.separator())
+        log.test_log.message("Listing all gem5 Build Targets.", bold=True)
+        log.test_log.message(terminal.separator())
+        for build in self.build_targets():
             log.test_log.message(build, machine_readable=True)
 
     def list_suites(self):

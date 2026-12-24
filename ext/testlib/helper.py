@@ -529,14 +529,6 @@ def reset_gcov_counters(target_dir):
                 os.remove(os.path.join(root, file))
 
 
-def isas_in_build_dir(build_dir):
-    return [
-        dir
-        for dir in os.listdir(build_dir)
-        if os.path.isdir(os.path.join(build_dir, dir))
-    ]
-
-
 def run_gcovr(
     base_dir,
     build_target_dir,

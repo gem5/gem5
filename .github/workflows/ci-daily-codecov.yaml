@@ -45,7 +45,8 @@ jobs:
               working-directory: ${{ github.workspace }}/tests
               id: dir-matrix
               run: |
-                  ./main.py list gem5 --suites -q --length=${{ matrix.type }} --gcov=test-only > "$RUNNER_TEMP/test-suites"
+                  ./main.py list gem5 --suites -q --length=${{ matrix.type }} \
+                      --gcov=all-test-and-gcov > "$RUNNER_TEMP/test-suites"
                   test_dirs=$(jq -Rsc '
                     split("\n") |
                     map(select(startswith("SuiteUID:")) |
@@ -96,17 +97,38 @@ jobs:
                 - /gem5-resource-cache:/gem5-resource-cache
         env:
             GEM5_RESOURCE_DIR: /gem5-resource-cache
+            TEST_DIR: ${{ matrix.test-type.testdir }}
+            LENGTH: ${{ matrix.test-type.length }}
         timeout-minutes: 1800 # 30 hours
         needs: [get-testlib-dirs, flatten-length-and-testdir-matrices]
         steps:
             - uses: actions/checkout@v7
-            - name: Cache build/ALL
+
+            - name: Identify TestLib builds and coverage reports
+              id: builds
+              working-directory: ${{ github.workspace }}/tests
+              run: |
+                  ./main.py list "$TEST_DIR" --length="$LENGTH" \
+                      --gcov=all-test-and-gcov --build-targets -q \
+                      > "$RUNNER_TEMP/build-targets"
+                  jq -Rrs '
+                    split("\n") |
+                    map(select(length > 0) | split("/")[-2]) | unique |
+                    if length == 0 then error("No TestLib builds found")
+                    else . end |
+                    "key=" + join("+"),
+                    "paths<<EOF", (.[] | "build/" + .), "EOF",
+                    "files=" + (map("tests/testing-results/" + . +
+                                    "-gcov-results.xml") | join(","))
+                  ' "$RUNNER_TEMP/build-targets" >> "$GITHUB_OUTPUT"
+
+            - name: Cache TestLib builds
               uses: actions/cache@v6
               with:
-                  path: build/ALL
-                  key: testlib-build-gcov-ALL-${{ github.sha }}
+                  path: ${{ steps.builds.outputs.paths }}
+                  key: testlib-gcov-${{ steps.builds.outputs.key }}-${{ github.sha }}
                   restore-keys: |
-                      testlib-build-gcov-ALL-
+                      testlib-gcov-${{ steps.builds.outputs.key }}-
 
             - name: Run ${{ matrix.test-type.length }} ${{ matrix.test-type.testdir }} tests
               id: run-tests
@@ -115,12 +137,14 @@ jobs:
               run: |
                   resource_dir="$GEM5_RESOURCE_DIR"
                   # These legacy fixtures do not checksum or lock downloads.
-                  case "${{ matrix.test-type.testdir }}" in
+                  case "$TEST_DIR" in
                     gem5/cpu_tests|gem5/fdp_tests|gem5/m5threads_test_atomic)
                       resource_dir="$RUNNER_TEMP/gem5-testlib-downloads"
                       ;;
                   esac
-                  ./main.py run ${{ matrix.test-type.testdir }} --length ${{ matrix.test-type.length }} --gcov=test-only -j$(nproc) -vv --bin-path "$resource_dir"
+                  ./main.py run "$TEST_DIR" --length="$LENGTH" \
+                      --gcov=all-test-and-gcov -j"$(nproc)" -vv \
+                      --bin-path "$resource_dir"
 
             - name: Sanitize test-dir for artifact name
               id: sanitize-test-dir
@@ -139,6 +163,9 @@ jobs:
               uses: codecov/codecov-action@v7
               with:
                   token: ${{ secrets.CODECOV_TOKEN }}
+                  files: ${{ steps.builds.outputs.files }}
+                  disable_search: true
+                  plugins: noop
                   flags: overall-testdir-${{steps.sanitize-test-dir.outputs.sanitized-test-dir}},overall-length-${{matrix.test-type.length}},${{steps.sanitize-test-dir.outputs.sanitized-test-dir}}-${{matrix.test-type.length}}
 
   # Get code coverage for sst-test (from the Daily Tests).
