@@ -67,6 +67,7 @@ namespace gem5
 namespace RiscvISA
 {
 
+// clang-format off
 enum MiscRegIndex
 {
     MISCREG_PRV = 0,
@@ -291,16 +292,19 @@ enum MiscRegIndex
     MISCREG_HPMCOUNTER30H,
     MISCREG_HPMCOUNTER31H,
     MISCREG_JVT,
+    MISCREG_MENVCFG,
 
     NUM_PHYS_MISCREGS,
     MISCREG_FFLAGS_EXE = NUM_PHYS_MISCREGS,
 
     NUM_MISCREGS
 };
+// clang-format on
 
 inline constexpr RegClass miscRegClass(MiscRegClass, MiscRegClassName,
         NUM_MISCREGS, debug::MiscRegs);
 
+// clang-format off
 enum CSRIndex
 {
     CSR_FFLAGS = 0x001,
@@ -398,6 +402,8 @@ enum CSRIndex
     CSR_MTVEC = 0x305,
     CSR_MCOUNTEREN = 0x306,
     CSR_MSTATUSH = 0x310, // rv32 only
+    CSR_MENVCFG = 0x30A,
+    CSR_MENVCFGH = 0x31A, // rv32 only
     CSR_MSCRATCH = 0x340,
     CSR_MEPC = 0x341,
     CSR_MCAUSE = 0x342,
@@ -577,6 +583,7 @@ enum CSRIndex
 
     // H-extension (RV64) CSRs end here
 };
+// clang-format on
 
 struct CSRMetadata
 {
@@ -601,6 +608,7 @@ constexpr uint64_t isaExtsFlags() {
     return 0ULL;
 }
 
+// clang-format off
 const std::unordered_map<int, CSRMetadata> CSRData = {
     {CSR_FFLAGS,
         {"fflags", MISCREG_FFLAGS, rvTypeFlags(RV64, RV32),
@@ -850,6 +858,13 @@ const std::unordered_map<int, CSRMetadata> CSRData = {
          isaExtsFlags()}},
     {CSR_MSTATUSH,
         {"mstatush", MISCREG_MSTATUSH, rvTypeFlags(RV32), isaExtsFlags()}},
+    {CSR_MENVCFG,
+        {"menvcfg", MISCREG_MENVCFG, rvTypeFlags(RV64, RV32),
+         isaExtsFlags('u')}},
+    // menvcfgh holds bits 63:32 of menvcfg. All fields there belong to
+    // extensions gem5 does not implement, so its CSR mask is zero.
+    {CSR_MENVCFGH,
+        {"menvcfgh", MISCREG_MENVCFG, rvTypeFlags(RV32), isaExtsFlags('u')}},
     {CSR_MSCRATCH,
         {"mscratch", MISCREG_MSCRATCH, rvTypeFlags(RV64, RV32),
          isaExtsFlags()}},
@@ -1322,6 +1337,7 @@ const std::unordered_map<int, CSRMetadata> CSRData = {
         {"vsatp", MISCREG_VSATP, rvTypeFlags(RV64),
         isaExtsFlags('h')}},
 };
+// clang-format on
 
 /**
  * These fields are specified in the RISC-V Instruction Set Manual, Volume II,
@@ -1448,6 +1464,13 @@ BitUnion64(SENVCFG)
     Bitfield<3,1> wpri_3;
     Bitfield<0> fiom;
 EndBitUnion(SENVCFG)
+
+BitUnion64(MENVCFG)
+    Bitfield<7> cbze;
+    Bitfield<6> cbcfe;
+    Bitfield<5, 4> cbie;
+    Bitfield<0> fiom;
+EndBitUnion(MENVCFG)
 
 BitUnion64(JVT)
     Bitfield<63,6> base;
@@ -1585,6 +1608,13 @@ const RegVal MSTATUSH_MASKS[enums::Num_PrivilegeModeSet] = {
     [enums::MSU] = STATUS_MBE_MASK[RV32] | STATUS_SBE_MASK[RV32],
 };
 
+const RegVal MENVCFG_FIOM_MASK = 1ULL << 0;
+const RegVal MENVCFG_CBIE_MASK = 3ULL << 4;
+const RegVal MENVCFG_CBCFE_MASK = 1ULL << 6;
+const RegVal MENVCFG_CBZE_MASK = 1ULL << 7;
+const RegVal MENVCFG_MASK = MENVCFG_FIOM_MASK | MENVCFG_CBIE_MASK |
+                            MENVCFG_CBCFE_MASK | MENVCFG_CBZE_MASK;
+
 const RegVal
 HSTATUS_MASKS[enums::Num_RiscvType][enums::Num_PrivilegeModeSet] = {
     [RV32] = {
@@ -1690,6 +1720,7 @@ const RegVal DELEGABLE_INTS_MASK = SSI_MASK | STI_MASK | SEI_MASK |
 // H-extension
 const RegVal HS_INTERRUPTS = SGEI_MASK | VSSI_MASK | VSTI_MASK | VSEI_MASK;
 
+// clang-format off
 const std::unordered_map<int, RegVal>
 CSRMasks[enums::Num_RiscvType][enums::Num_PrivilegeModeSet] = {
     [RV32] = {
@@ -1714,6 +1745,8 @@ CSRMasks[enums::Num_RiscvType][enums::Num_PrivilegeModeSet] = {
             {CSR_SIE, SI_MASK[enums::MU]},
             {CSR_SIP, SI_MASK[enums::MU]},
             {CSR_MSTATUS, MSTATUS_MASKS[RV32][enums::MU]},
+            {CSR_MENVCFG, MENVCFG_MASK},
+            {CSR_MENVCFGH, 0},
             {CSR_MISA, MISA_MASKS[RV32]},
             {CSR_MIE, MI_MASK[enums::MU]},
             {CSR_MSTATUSH, MSTATUSH_MASKS[enums::MU]},
@@ -1727,6 +1760,8 @@ CSRMasks[enums::Num_RiscvType][enums::Num_PrivilegeModeSet] = {
             {CSR_SIE, SI_MASK[enums::MSU]},
             {CSR_SIP, SI_MASK[enums::MSU]},
             {CSR_MSTATUS, MSTATUS_MASKS[RV32][enums::MSU]},
+            {CSR_MENVCFG, MENVCFG_MASK},
+            {CSR_MENVCFGH, 0},
             {CSR_MISA, MISA_MASKS[RV32]},
             {CSR_MIE, MI_MASK[enums::MSU]},
             {CSR_MSTATUSH, MSTATUSH_MASKS[enums::MSU]},
@@ -1754,6 +1789,7 @@ CSRMasks[enums::Num_RiscvType][enums::Num_PrivilegeModeSet] = {
             {CSR_SIE, SI_MASK[enums::MU]},
             {CSR_SIP, SI_MASK[enums::MU]},
             {CSR_MSTATUS, MSTATUS_MASKS[RV64][enums::MU]},
+            {CSR_MENVCFG, MENVCFG_MASK},
             {CSR_MISA, MISA_MASKS[RV64]},
             {CSR_MIE, MI_MASK[enums::MU]},
             {CSR_MIP, MI_MASK[enums::MU]},
@@ -1766,6 +1802,7 @@ CSRMasks[enums::Num_RiscvType][enums::Num_PrivilegeModeSet] = {
             {CSR_SIE, SI_MASK[enums::MSU]},
             {CSR_SIP, SI_MASK[enums::MSU]},
             {CSR_MSTATUS, MSTATUS_MASKS[RV64][enums::MSU]},
+            {CSR_MENVCFG, MENVCFG_MASK},
             {CSR_MISA, MISA_MASKS[RV64]},
             {CSR_MIE, MI_MASK[enums::MSU]},
             {CSR_MIP, MI_MASK[enums::MSU]},
@@ -1785,13 +1822,14 @@ CSRMasks[enums::Num_RiscvType][enums::Num_PrivilegeModeSet] = {
             {CSR_HIP, HS_INTERRUPTS},
             {CSR_HVIP, HS_INTERRUPTS & ~SGEI_MASK},
             {CSR_MSTATUS, MSTATUS_MASKS[RV64][enums::MHSU]},
+            {CSR_MENVCFG, MENVCFG_MASK},
             {CSR_MISA, MISA_MASKS[RV64]},
             {CSR_MIE, MI_MASK[enums::MHSU]},
             {CSR_MIP, MI_MASK[enums::MHSU]},
         },
     },
 };
-
+// clang-format on
 
 // Write masks are needed since some visible (readable)
 // register bits can be read-only.
