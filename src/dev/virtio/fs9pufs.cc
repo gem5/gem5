@@ -120,8 +120,8 @@ ssize_t
 VirtIO9PUfs::write(const uint8_t *data, size_t len)
 {
     gem5_assert(fd_to_ufs >= 0,
-                "%s: cannot write %d bytes to UFS: invalid pipe fd %d",
-                name(), len, fd_to_ufs);
+                "%s: cannot write %d bytes to UFS: invalid pipe fd %d", name(),
+                len, fd_to_ufs);
     const int ret(::write(fd_to_ufs, static_cast<const void *>(data), len));
     return ret < 0 ? -errno : ret;
 }
@@ -132,8 +132,9 @@ VirtIO9PUfs::awaitReply()
     // A poll that a signal interrupts falls through to the read, which
     // blocks just the same; only that warning is lost.
     pollfd pfd{fd_from_ufs, POLLIN, 0};
-    while (poll(&pfd, 1, 10000) == 0)
+    while (poll(&pfd, 1, 10000) == 0) {
         warn("%s: still waiting for the 9P server to answer", name());
+    }
     VirtIO9PProxy::awaitReply();
 }
 

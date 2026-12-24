@@ -83,7 +83,11 @@ class VirtIO9PUfs : public VirtIO9PProxy
      * README.md on; an older npfs answers the flush only when the
      * request completes, so a drain waits for it.
      */
-    bool flushOnDrain() const override { return true; }
+    bool
+    flushOnDrain() const override
+    {
+        return true;
+    }
 
     /**
      * Wait for the server's next reply, warning every ten seconds until

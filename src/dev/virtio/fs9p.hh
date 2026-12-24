@@ -223,7 +223,11 @@ class VirtIO9PBase : public VirtIODeviceBase
      * all three to tell which flushed requests it may send again, and
      * on the third also to keep the wait in drain() short.
      */
-    virtual bool flushOnDrain() const { return false; }
+    virtual bool
+    flushOnDrain() const
+    {
+        return false;
+    }
 
     /**
      * Block until the backend has passed the server's next reply to
@@ -372,7 +376,7 @@ class VirtIO9PProxy : public VirtIO9PBase
      * that we do not, and cannot, track the complete state across
      * host and guest.
      */
-     bool deviceUsed;
+    bool deviceUsed;
 
   private:
     /** Read one reply from the server and hand it to sendRMsg() */

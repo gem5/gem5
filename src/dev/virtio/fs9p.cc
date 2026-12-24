@@ -189,8 +189,9 @@ VirtIO9PBase::FSQueue::onNotify()
     // While a drain is under way the device must not take requests, so
     // that the set it has to finish stays fixed; drainResume() takes
     // whatever the guest posted meanwhile.
-    if (parent.drainState() == DrainState::Running)
+    if (parent.drainState() == DrainState::Running) {
         VirtQueue::onNotify();
+    }
 }
 
 void
@@ -242,8 +243,8 @@ VirtIO9PBase::sendRMsg(const P9MsgHeader &header, const uint8_t *data, size_t si
 
     const auto pending(pendingTransactions.find(header.tag));
     panic_if(pending == pendingTransactions.end(),
-             "%s: reply for tag %d, which has no pending request",
-             name(), header.tag);
+             "%s: reply for tag %d, which has no pending request", name(),
+             header.tag);
     VirtDescriptor *desc(pending->second);
 
     // A flush makes a blocked request fail with EINTR and no effect, so
@@ -251,8 +252,7 @@ VirtIO9PBase::sendRMsg(const P9MsgHeader &header, const uint8_t *data, size_t si
     // Clunk is the exception, since it drops the fid even when the
     // close underneath it is interrupted.
     if (header.type == P9_RLERROR && size >= sizeof(uint32_t) &&
-        isDrainFlushed(header.tag) &&
-        requestHeader(desc).type != P9_TCLUNK) {
+        isDrainFlushed(header.tag) && requestHeader(desc).type != P9_TCLUNK) {
         uint32_t ecode;
         memcpy(&ecode, data, sizeof(ecode));
         if (p9toh(ecode) == P9_EINTR) {
@@ -264,14 +264,16 @@ VirtIO9PBase::sendRMsg(const P9MsgHeader &header, const uint8_t *data, size_t si
     // An Rflush answers a guest's Tflush. Read the tag it flushed now,
     // because the guest may reuse the chain once it has the reply.
     std::optional<P9Tag> abandoned;
-    if (header.type == P9_RFLUSH)
+    if (header.type == P9_RFLUSH) {
         abandoned = flushedTag(desc);
+    }
 
     pendingTransactions.erase(pending);
     deliverReply(desc, header, data, size);
 
-    if (abandoned)
+    if (abandoned) {
         releaseAbandoned(*abandoned);
+    }
 }
 
 void
@@ -303,8 +305,9 @@ VirtIO9PBase::releaseAbandoned(P9Tag tag)
     // Return its chain empty: a zero used length tells the guest that
     // no reply was written, and the guest has already given it up.
     const auto pending(pendingTransactions.find(tag));
-    if (pending == pendingTransactions.end())
+    if (pending == pendingTransactions.end()) {
         return;
+    }
 
     DPRINTF(VIO9P, "Releasing request %d, flushed by the guest\n", tag);
     queue.produceDescriptor(pending->second, 0);
@@ -315,14 +318,17 @@ VirtIO9PBase::releaseAbandoned(P9Tag tag)
 DrainState
 VirtIO9PBase::drain()
 {
-    if (!flushOnDrain())
+    if (!flushOnDrain()) {
         return DrainState::Drained;
+    }
 
     flushRequests();
 
-    DPRINTF(VIO9P, "Drain: %d requests and %d flushes at the server, "
-            "%d requests held\n", pendingTransactions.size(),
-            drainFlushes.size(), heldRequests.size());
+    DPRINTF(VIO9P,
+            "Drain: %d requests and %d flushes at the server, "
+            "%d requests held\n",
+            pendingTransactions.size(), drainFlushes.size(),
+            heldRequests.size());
 
     // Wait here instead of reporting Draining. The answers come from
     // the host, not from simulated events, and once the rest of the
@@ -330,8 +336,9 @@ VirtIO9PBase::drain()
     // from running ahead of them, to MaxTick if the queue empties. The
     // server answers each flush promptly, so the wait is short, and
     // the drain takes no simulated time.
-    while (!pendingTransactions.empty() || !drainFlushes.empty())
+    while (!pendingTransactions.empty() || !drainFlushes.empty()) {
         awaitReply();
+    }
 
     DPRINTF(VIO9P, "Drain: done, %d requests held\n", heldRequests.size());
     return DrainState::Drained;
@@ -345,8 +352,9 @@ VirtIO9PBase::flushRequests()
     // again. The guest's Tflush ends when the request does.
     std::set<P9Tag> guest_flushed;
     for (const auto &[tag, desc] : pendingTransactions) {
-        if (requestHeader(desc).type == P9_TFLUSH)
+        if (requestHeader(desc).type == P9_TFLUSH) {
             guest_flushed.insert(flushedTag(desc));
+        }
     }
 
     // Collect first: a backend may answer from within recvTMsg().
@@ -358,8 +366,9 @@ VirtIO9PBase::flushRequests()
         }
     }
 
-    for (const P9Tag tag : to_flush)
+    for (const P9Tag tag : to_flush) {
         sendFlush(tag);
+    }
 }
 
 void
@@ -371,8 +380,8 @@ VirtIO9PBase::sendFlush(P9Tag oldtag)
     header.tag = freeTag();
     drainFlushes[header.tag] = oldtag;
 
-    DPRINTF(VIO9P, "Drain: flushing request %d with tag %d\n",
-            oldtag, header.tag);
+    DPRINTF(VIO9P, "Drain: flushing request %d with tag %d\n", oldtag,
+            header.tag);
 
     const P9Tag oldtag_p9(htop9(oldtag));
     recvTMsg(header, (const uint8_t *)&oldtag_p9, sizeof(oldtag_p9));
@@ -381,10 +390,9 @@ VirtIO9PBase::sendFlush(P9Tag oldtag)
 bool
 VirtIO9PBase::isDrainFlushed(P9Tag tag) const
 {
-    return std::any_of(drainFlushes.begin(), drainFlushes.end(),
-                       [tag](const auto &flush) {
-                           return flush.second == tag;
-                       });
+    return std::any_of(
+        drainFlushes.begin(), drainFlushes.end(),
+        [tag](const auto &flush) { return flush.second == tag; });
 }
 
 P9Tag
@@ -407,8 +415,9 @@ void
 VirtIO9PBase::holdRequest(P9Tag tag)
 {
     const auto pending(pendingTransactions.find(tag));
-    if (pending == pendingTransactions.end())
+    if (pending == pendingTransactions.end()) {
         return;
+    }
 
     DPRINTF(VIO9P, "Drain: holding request %d\n", tag);
     heldRequests[tag] = pending->second->index();
@@ -433,8 +442,9 @@ VirtIO9PBase::drainResume()
     // Take what the guest posted while the drain held the ring. The
     // guest will not notify again for it. A queue the guest has not set
     // up has no ring to read.
-    if (queue.getAddress() != 0)
+    if (queue.getAddress() != 0) {
         queue.onNotify();
+    }
 }
 
 void
@@ -473,8 +483,8 @@ VirtIO9PBase::unserialize(CheckpointIn &cp)
         for (size_t i = 0; i < held_tags.size(); ++i) {
             fatal_if(held_descs[i] >= queue.getSize(),
                      "%s: checkpoint holds request %d at descriptor %d, "
-                     "past the queue's %d", name(), held_tags[i],
-                     held_descs[i], queue.getSize());
+                     "past the queue's %d",
+                     name(), held_tags[i], held_descs[i], queue.getSize());
             heldRequests[held_tags[i]] = held_descs[i];
         }
     }
