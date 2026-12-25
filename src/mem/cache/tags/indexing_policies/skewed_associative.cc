@@ -55,8 +55,13 @@ namespace gem5
 
 SkewedAssociative::SkewedAssociative(const Params &p)
     : BaseIndexingPolicy(p, p.size / p.entry_size, floorLog2(p.entry_size)),
-      msbShift(floorLog2(numSets) - 1)
+      msbShift(floorLog2(numSets) - 1),
+      setMask(numSets - 1),
+      tagShift(setShift + floorLog2(numSets))
 {
+    fatal_if(!isPowerOf2(numSets),
+             "# of sets must be a power of 2 for skewed indexing");
+
     if (assoc > NUM_SKEWING_FUNCTIONS) {
         warn_once("Associativity higher than number of skewing functions. " \
                   "Expect sub-optimal skewing.\n");
