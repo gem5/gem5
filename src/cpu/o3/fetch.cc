@@ -736,14 +736,19 @@ Fetch::finishTranslation(const Fault &fault, const RequestPtr &mem_req)
 
     assert(!cpu->switchedOut());
 
-    // Wake up CPU if it was idle
-    cpu->wakeCPU();
-
     auto &lb = lineBuffer[tid];
     auto it = std::find_if(
         lb.begin(), lb.end(), [&mem_req](const LineBufferEntry &e) {
             return e.req == mem_req && e.state == LineEntryState::Translating;
         });
+
+    // Wake up CPU if it was idle. Not for a lookahead request: no stage
+    // waits for it, and it is issued in a tick in which possibly no stage is
+    // active. Waking the CPU then would count the cycles it was idle again
+    // and run this tick a second time.
+    if (it == lb.end() || it->isDemand) {
+        cpu->wakeCPU();
+    }
 
     if (it == lb.end() || fetchStatus[tid] == TrapPending ||
         (it->isDemand && fetchStatus[tid] != ItlbWait)) {

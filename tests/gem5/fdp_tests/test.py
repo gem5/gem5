@@ -82,7 +82,7 @@ for isa in valid_isas:
             fixtures=[workload_binary],
         )
 
-for name in ("overlap",):
+for name in ("overlap", "straight"):
     gem5_verify_config(
         name=f"fdp_test_X86DerivO3CPU_{name}",
         verifiers=(),
