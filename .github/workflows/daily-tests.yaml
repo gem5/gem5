@@ -11,7 +11,8 @@ jobs:
 
     pre-commit:
         runs-on: ubuntu-26.04
-        cache-mode: read
+        # Populate caches on develop for read-only use by PRs targeting it.
+        cache-mode: write
         steps:
             - uses: actions/checkout@v7
             - uses: actions/setup-python@v7
