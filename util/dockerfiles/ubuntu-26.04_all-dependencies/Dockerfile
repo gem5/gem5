@@ -57,6 +57,7 @@ RUN apt -y update && apt -y upgrade && apt -y install \
     cmake \
     doxygen \
     clang-format \
+    lld \
     vim \
     sudo \
     jq \
