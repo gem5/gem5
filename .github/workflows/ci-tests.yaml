@@ -185,23 +185,44 @@ jobs:
               if: success() || failure()
               run: echo "sanitized-build-target=$(echo '${{ matrix.build-target }}' | sed 's/[\\|\.]/-/g' | sed 's/[\/|__w|gem5|build]//g')" >> $GITHUB_OUTPUT
 
-        # Upload the gem5 binary as an artifact.
-        # Note: the "achor.txt" file is a hack to make sure the paths are
-        # preserverd in the artifact. The upload-artifact action finds the
-        # closest common directory and uploads everything relative to that.
-        # E.g., if we upload "build/ARM/gem5.opt" and "build/RISCV/gem5.opt"
-        # Then upload-artifact will upload "ARM/gem5.opt" and "RISCV/gem5.opt",
-        # stripping the "build" directory. By adding the "anchor.txt" file, we
-        # ensure the "build" directory is preserved.
-            - run: echo "anchor" > anchor.txt
-            - uses: actions/upload-artifact@v7
+            - name: Prepare the Quick test executable
+              id: stage
+              env:
+                  BUILD_TARGET: ${{ matrix.build-target }}
+              run: |
+                  # Preserve the path TestLib expects without modifying the build.
+                  stage=$(mktemp -d "$RUNNER_TEMP/quick-exec.XXXXXXXX")
+                  target=$(realpath --relative-to=. "$BUILD_TARGET")
+                  case "$target" in
+                      build/*/gem5.*) ;;
+                      *) echo "Unexpected build target: $target" >&2; exit 1 ;;
+                  esac
+                  mkdir -p "$stage/$(dirname "$target")"
+                  objcopy --strip-debug "$BUILD_TARGET" "$stage/$target"
+                  test -s "$stage/$target"
+                  echo "dir=$stage" >> "$GITHUB_OUTPUT"
+
+                  # Anchor the full executable at the same path in its archive.
+                  echo "anchor" > anchor.txt
+
+            # Rebuilds replace both artifacts. Consumer-only reruns reuse them.
+            - name: Upload the full executable for debugging
+              uses: actions/upload-artifact@v7
               with:
                   name: ci-tests-${{ github.run_number }}-testlib-quick-all-gem5-builds-${{ steps.sanitize-build-target.outputs.sanitized-build-target }}
-                  # Rebuilds replace artifacts; consumer-only reruns reuse them.
                   overwrite: true
+                  if-no-files-found: error
                   path: |
-                      build/*/gem5.*
+                      ${{ matrix.build-target }}
                       anchor.txt
+
+            - name: Upload the Quick test executable
+              uses: actions/upload-artifact@v7
+              with:
+                  name: ci-tests-${{ github.run_number }}-testlib-quick-exec-${{ steps.sanitize-build-target.outputs.sanitized-build-target }}
+                  overwrite: true
+                  if-no-files-found: error
+                  path: ${{ steps.stage.outputs.dir }}
 
     testlib-quick-execution:
         name: quick-tests
@@ -220,7 +241,7 @@ jobs:
             - uses: actions/download-artifact@v8
               name: Download gem5 artifacts
               with:
-                  pattern: ci-tests-${{ github.run_number }}-testlib-quick-all-gem5-builds*
+                  pattern: ci-tests-${{ github.run_number }}-testlib-quick-exec-*
                   merge-multiple: true
 
         # Check that the gem5.opt artifact exists and is executable.
