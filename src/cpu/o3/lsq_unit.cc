@@ -13,6 +13,7 @@
  * modified or unmodified, in source code or in binary form.
  *
  * Copyright (c) 2004-2006 The Regents of The University of Michigan
+ * Copyright 2026 Google LLC
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -420,38 +421,40 @@ LSQUnit::insertLoad(const DynInstPtr &load_inst)
     // transactional state and nesting depth must be tracked
     // in the in-order part of the core.
     if (load_inst->isHtmStart()) {
-        htmStarts++;
-        DPRINTF(HtmCpu, ">> htmStarts++ (%d) : htmStops (%d)\n",
-                htmStarts, htmStops);
+        if (const auto &htm_cpt = cpu->tcBase(lsqID)->getHtmCheckpointPtr()) {
+            htmStarts++;
+            DPRINTF(HtmCpu, ">> htmStarts++ (%d) : htmStops (%d)\n", htmStarts,
+                    htmStops);
 
-        const int htm_depth = htmStarts - htmStops;
-        const auto& htm_cpt = cpu->tcBase(lsqID)->getHtmCheckpointPtr();
-        auto htm_uid = htm_cpt->getHtmUid();
+            const int htm_depth = htmStarts - htmStops;
+            auto htm_uid = htm_cpt->getHtmUid();
 
-        // for debugging purposes
-        if (!load_inst->inHtmTransactionalState()) {
-            htm_uid = htm_cpt->newHtmUid();
-            DPRINTF(HtmCpu, "generating new htmUid=%u\n", htm_uid);
-            if (htm_depth != 1) {
-                DPRINTF(HtmCpu,
-                    "unusual HTM transactional depth (%d)"
-                    " possibly caused by mispeculation - htmUid=%u\n",
-                    htm_depth, htm_uid);
+            // for debugging purposes
+            if (!load_inst->inHtmTransactionalState()) {
+                htm_uid = htm_cpt->newHtmUid();
+                DPRINTF(HtmCpu, "generating new htmUid=%u\n", htm_uid);
+                if (htm_depth != 1) {
+                    DPRINTF(HtmCpu,
+                            "unusual HTM transactional depth (%d)"
+                            " possibly caused by mispeculation - htmUid=%u\n",
+                            htm_depth, htm_uid);
+                }
             }
+            load_inst->setHtmTransactionalState(htm_uid, htm_depth);
         }
-        load_inst->setHtmTransactionalState(htm_uid, htm_depth);
     }
 
     if (load_inst->isHtmStop()) {
-        htmStops++;
-        DPRINTF(HtmCpu, ">> htmStarts (%d) : htmStops++ (%d)\n",
-                htmStarts, htmStops);
+        if (cpu->tcBase(lsqID)->getHtmCheckpointPtr()) {
+            htmStops++;
+            DPRINTF(HtmCpu, ">> htmStarts (%d) : htmStops++ (%d)\n", htmStarts,
+                    htmStops);
 
-        if (htmStops==1 && htmStarts==0) {
-            DPRINTF(HtmCpu,
-            "htmStops==1 && htmStarts==0. "
-            "This generally shouldn't happen "
-            "(unless due to misspeculation)\n");
+            if (htmStops == 1 && htmStarts == 0) {
+                DPRINTF(HtmCpu, "htmStops==1 && htmStarts==0. "
+                                "This generally shouldn't happen "
+                                "(unless due to misspeculation)\n");
+            }
         }
     }
 }

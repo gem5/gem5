@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2020-2021 ARM Limited
+ * Copyright 2026 Google LLC
  * All rights reserved
  *
  * The license below extends only to copyright in the software and shall
@@ -39,7 +40,10 @@
 
 #include <sstream>
 
+#include "arch/arm/insts/pred_inst.hh"
+#include "arch/arm/utility.hh"
 #include "debug/ArmTme.hh"
+#include "enums/ArmExtension.hh"
 
 namespace gem5
 {
@@ -91,6 +95,9 @@ Fault
 MicroTfence64::execute(
     ExecContext *xc, trace::InstRecord *traceData) const
 {
+    if (!HaveExt(xc->tcBase(), ArmExtension::TME)) {
+        return undefined();
+    }
     return NoFault;
 }
 
@@ -136,6 +143,9 @@ Fault
 Tstart64::execute(
     ExecContext *xc, trace::InstRecord *traceData) const
 {
+    if (!HaveExt(xc->tcBase(), ArmExtension::TME)) {
+        return undefined();
+    }
     panic("TME is not supported with atomic memory");
 
     return NoFault;
@@ -173,15 +183,18 @@ Fault
 Tcancel64::execute(
     ExecContext *xc, trace::InstRecord *traceData) const
 {
+    if (!HaveExt(xc->tcBase(), ArmExtension::TME)) {
+        return undefined();
+    }
     panic("TME is not supported with atomic memory");
 
     return NoFault;
 }
 
-MacroTmeOp::MacroTmeOp(const char *mnem,
-                       ExtMachInst _machInst,
-                       OpClass __opClass) :
-  PredMacroOp(mnem, machInst, __opClass) {
+MacroTmeOp::MacroTmeOp(const char *mnem, ExtMachInst _machInst,
+                       OpClass __opClass)
+    : PredMacroOp(mnem, _machInst, __opClass)
+{
     _numSrcRegs = 0;
     _numDestRegs = 0;
 
@@ -203,13 +216,16 @@ MicroTcommit64::MicroTcommit64(ExtMachInst machInst)
 Fault
 MicroTcommit64::execute(ExecContext *xc, trace::InstRecord *traceData) const
 {
+    if (!HaveExt(xc->tcBase(), ArmExtension::TME)) {
+        return undefined();
+    }
     panic("TME is not supported with atomic memory");
 
     return NoFault;
 }
 
-Tcommit64::Tcommit64(ExtMachInst _machInst) :
-                     MacroTmeOp("tcommit", machInst, MemReadOp)
+Tcommit64::Tcommit64(ExtMachInst _machInst)
+    : MacroTmeOp("tcommit", _machInst, MemReadOp)
 {
     numMicroops = 2;
     microOps = new StaticInstPtr[numMicroops];

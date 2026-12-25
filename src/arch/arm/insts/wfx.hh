@@ -100,6 +100,7 @@ class WFxOpBase
                   const ArmISA::ArmStaticInst &inst, Type wfx_type) const;
 
     Tick localTimeout(ThreadContext *tc, RegVal timeout) const;
+    bool localTimeoutExpired(ThreadContext *tc, RegVal timeout) const;
 
     Fault generateTrap(ThreadContext *tc, ArmISA::ExceptionLevel target_el,
                        const ArmISA::ArmStaticInst &inst, Type wfx_type) const;

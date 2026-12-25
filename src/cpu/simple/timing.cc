@@ -912,13 +912,16 @@ TimingSimpleCPU::completeIfetch(PacketPtr pkt)
     preExecute();
 
     // hardware transactional memory
-    if (curStaticInst && curStaticInst->isHtmStart()) {
+    bool htm_started = false;
+    if (curStaticInst && curStaticInst->isHtmStart() &&
+        t_info.tcBase()->getHtmCheckpointPtr()) {
         // if this HtmStart is not within a transaction,
         // then assign it a new htmTransactionUid
         if (!t_info.inHtmTransactionalState())
             t_info.newHtmTransactionUid();
         SimpleThread* thread = t_info.thread;
         thread->htmTransactionStarts++;
+        htm_started = true;
         DPRINTF(HtmCpu, "htmTransactionStarts++=%u\n",
             thread->htmTransactionStarts);
     }
@@ -931,6 +934,9 @@ TimingSimpleCPU::completeIfetch(PacketPtr pkt)
         // response callback or the instruction faulted and has started an
         // ifetch
         if (_status == BaseSimpleCPU::Running) {
+            if (fault != NoFault && htm_started) {
+                t_info.thread->htmTransactionStarts--;
+            }
             if (fault != NoFault && traceData) {
                 traceFault();
             }
@@ -1129,7 +1135,8 @@ TimingSimpleCPU::completeDataAccess(PacketPtr pkt)
     // hardware transactional memory
     // Track HtmStop instructions,
     // e.g. instructions which commit a transaction.
-    if (curStaticInst && curStaticInst->isHtmStop()) {
+    if (curStaticInst && curStaticInst->isHtmStop() &&
+        t_info->tcBase()->getHtmCheckpointPtr()) {
         t_info->thread->htmTransactionStops++;
         DPRINTF(HtmCpu, "htmTransactionStops++=%u\n",
             t_info->thread->htmTransactionStops);
