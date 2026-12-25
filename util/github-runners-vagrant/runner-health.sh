@@ -42,7 +42,7 @@ inodes=$(df --output=iavail . | tail -1)
 probe=$(mktemp -d "$PWD/.runner-health.XXXXXXXX")
 trap 'sudo -n rm -rf -- "$probe"' EXIT
 printf 'host-to-container\n' > "$probe/input"
-args=(--rm --pull=never --network none -v "$probe:/probe")
+args=(--rm --pull=never --network bridge -v "$probe:/probe")
 if [[ -n "$RUNNER_RESOURCE_CACHE" ]]; then
     # A missing mount must never silently become a private local cache.
     mountpoint -q "$RUNNER_RESOURCE_CACHE"

@@ -169,10 +169,15 @@ sudo systemctl status gem5-runner.service
 ```
 
 Health gates check Docker access **as the runner user**, free bytes and inodes,
-container execution, bidirectional workspace bind mounts, and the shared cache.
-After three failed health attempts, failures persist `~/runner-state/quarantine` and stop registration. After fixing
-the reported issue, run `./runner-health.sh`, remove that marker, and start the
-service. Do not repeatedly restart a quarantined runner without fixing it.
+bidirectional workspace bind mounts, and the shared cache. The local health
+container attaches to Docker's default `bridge` network, just as the QEMU
+setup action does. This catches a missing `docker0` even when `docker info`
+succeeds. The probe makes no external requests.
+
+After three failed checks, the controller creates `~/runner-state/quarantine`
+and stops registration. After fixing the reported issue, run
+`./runner-health.sh`, remove that marker, and start the service. Do not
+repeatedly restart a quarantined runner without fixing it.
 
 To drain:
 

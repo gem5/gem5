@@ -82,6 +82,27 @@ class ControllerTest(unittest.TestCase):
         self.assertEqual(self.calls(), [])
         self.assertTrue((self.root / "runner-state/quarantine").exists())
 
+    def test_broken_docker_bridge_prevents_registration(self):
+        shutil.copy(Path(__file__).with_name("runner-health.sh"), self.root)
+        self.script("bin/id", "echo 1000")
+        self.script("bin/df", "echo 99999999999")
+        self.script("bin/mountpoint", "true")
+        self.script("bin/sudo", "true")
+        self.script(
+            "bin/docker",
+            """
+            if [[ "$1" == info ]]; then exit 0; fi
+            [[ "$1" == run && " $* " == *" --network bridge "* ]]
+            [[ " $* " == *" --pull=never "* ]]
+            echo bridge >> calls
+            exit 125
+            """,
+        )
+        result = self.run_controller()
+        self.assertEqual(result.returncode, 78, result.stderr)
+        self.assertEqual(self.calls(), ["bridge"] * 3)
+        self.assertTrue((self.root / "runner-state/quarantine").exists())
+
     def test_drain_completes_job_then_cleanup(self):
         result = self.run_controller()
         self.assertEqual(result.returncode, 0, result.stderr)
