@@ -321,8 +321,8 @@ def parse_options():
     option(
         "--remote-gdb-port",
         type="int",
-        default=0,
-        help="Remote gdb base port (set to non 0 to enable listening)",
+        default=7000,
+        help="Remote gdb base port (set to 0 to disable listening)",
     )
 
     option(
