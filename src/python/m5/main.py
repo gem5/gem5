@@ -43,6 +43,8 @@ import runpy
 import socket
 import sys
 
+from m5.objects import Workload
+
 __all__ = ["options", "arguments", "main"]
 
 usage = "%prog [gem5 options] script.py [script options]"
@@ -410,6 +412,7 @@ def main():
         trace,
     )
     from .util import (
+        fatal,
         inform,
         isInteractive,
         panic,
@@ -590,6 +593,8 @@ def main():
     # enabled
     if options.listener_mode == "off":
         m5.disableAllListeners()
+    elif options.listener_mode == "auto" and options.remote_gdb_port:
+        inform("Enabling listeners as remote GDB enabled.")
     elif options.listener_mode == "auto":
         if not isInteractive():
             inform("Standard input is not a terminal, disabling listeners.")
@@ -601,6 +606,8 @@ def main():
 
     if not options.allow_remote_connections:
         m5.listenersLoopbackOnly()
+
+    Workload.remote_gdb_port = options.remote_gdb_port
 
     for when in options.debug_break:
         debug.schedBreak(int(when))
