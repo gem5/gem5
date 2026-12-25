@@ -121,7 +121,9 @@ jobs:
                   # Match Gem5Fixture, including objects used only by tests.
                   scons --ignore-style defconfig "build/$BUILD_TARGET" "build_opts/$BUILD_TARGET"
                   scons --ignore-style setconfig "build/$BUILD_TARGET" USE_TEST_OBJECTS=y
-                  scons --ignore-style "build/$BUILD_TARGET/gem5.opt" -j "$(nproc)"
+                  # Quick CI restores the ALL build from this cache.
+                  scons --ignore-style "build/$BUILD_TARGET/gem5.opt" \
+                      ${{ matrix.target == 'ALL' && '--linker=lld' || '' }} -j "$(nproc)"
 
             - name: Tarball the build executable
               env:

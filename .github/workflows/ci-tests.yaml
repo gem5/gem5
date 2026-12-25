@@ -178,7 +178,7 @@ jobs:
                   build_dir=$(dirname "$BUILD_TARGET")
                   build_config=$(basename "$build_dir")
                   scons defconfig "$build_dir" "build_opts/$build_config"
-                  scons "$BUILD_TARGET" -j "$(nproc)"
+                  scons "$BUILD_TARGET" --linker=lld -j "$(nproc)"
 
             - name: Sanitize build-target for artifact name
               id: sanitize-build-target
