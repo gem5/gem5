@@ -81,3 +81,13 @@ for isa in valid_isas:
             valid_isas=(constants.all_compiled_tag,),
             fixtures=[workload_binary],
         )
+
+for name in ("overlap",):
+    gem5_verify_config(
+        name=f"fdp_test_X86DerivO3CPU_{name}",
+        verifiers=(),
+        config=joinpath(getcwd(), f"run_{name}.py"),
+        config_args=[],
+        valid_isas=(constants.all_compiled_tag,),
+        fixtures=[],
+    )

@@ -1561,6 +1561,14 @@ Fetch::fetch(bool &status_change)
                     if ((num_ft < maxFTPerCycle) &&
                         (num_taken < maxTakenPredPerCycle)) {
                         curFT = ftq->readHead(tid);
+                        // The next fetch target may not contain the PC. On
+                        // x86 it can start inside the last instruction and
+                        // end there, if the BTB knows a branch at one of
+                        // its bytes. Then stop for this cycle. The next one
+                        // starts by checking the PC and resteers the BAC.
+                        if (curFT && !curFT->inRange(this_pc.instAddr())) {
+                            curFT = nullptr;
+                        }
                     }
                 } else {
                     // Poping the head FT was not successful. The BPU predicted
