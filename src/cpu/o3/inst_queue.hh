@@ -412,7 +412,7 @@ class InstructionQueue
     /** The memory dependence unit, which tracks/predicts memory dependences
      *  between instructions.
      */
-    MemDepUnit memDepUnit[MaxThreads];
+    std::vector<MemDepUnit *> memDepUnit;
 
     /** The queue to the execute stage.  Issued instructions will be written
      *  into it.

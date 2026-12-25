@@ -1,4 +1,16 @@
 /*
+ * Copyright (c) 2026 Arm Limited
+ * All rights reserved.
+ *
+ * The license below extends only to copyright in the software and shall
+ * not be construed as granting a license to any other intellectual
+ * property including but not limited to intellectual property relating
+ * to a hardware implementation of the functionality of the software
+ * licensed hereunder.  You may use the software subject to the license
+ * terms below provided that you ensure that this notice is replicated
+ * unmodified and in its entirety in all distributions of the software,
+ * modified or unmodified, in source code or in binary form.
+ *
  * Copyright (c) 2004-2005 The Regents of The University of Michigan
  * All rights reserved.
  *
@@ -33,20 +45,17 @@
 #include <memory>
 #include <vector>
 
-#include "base/cprintf.hh"
 #include "base/logging.hh"
 #include "base/stats/group.hh"
 #include "base/stats/units.hh"
 #include "base/trace.hh"
 #include "base/types.hh"
 #include "cpu/inst_seq.hh"
-#include "cpu/o3/cpu.hh"
 #include "cpu/o3/dyn_inst.hh"
 #include "cpu/o3/dyn_inst_ptr.hh"
 #include "cpu/o3/inst_queue.hh"
 #include "cpu/o3/limits.hh"
 #include "debug/MemDepUnit.hh"
-#include "params/BaseO3CPU.hh"
 
 namespace gem5
 {
@@ -60,15 +69,13 @@ int MemDepUnit::MemDepEntry::memdep_insert = 0;
 int MemDepUnit::MemDepEntry::memdep_erase = 0;
 #endif
 
-MemDepUnit::MemDepUnit() : iqPtr(NULL), stats(nullptr) {}
-
-MemDepUnit::MemDepUnit(const BaseO3CPUParams &params)
-    : _name(params.name + ".memdepunit"),
-      depPred(_name + ".storesets", params.store_set_clear_period,
+MemDepUnit::MemDepUnit(const Params &params)
+    : SimObject(params),
+      depPred(name() + ".storesets", params.store_set_clear_period,
               params.SSITSize, params.SSITAssoc, params.SSITReplPolicy,
               params.SSITIndexingPolicy, params.LFSTSize),
       iqPtr(NULL),
-      stats(nullptr)
+      stats(this)
 {
     DPRINTF(MemDepUnit, "Creating MemDepUnit object.\n");
 }
@@ -98,20 +105,11 @@ MemDepUnit::~MemDepUnit()
 }
 
 void
-MemDepUnit::init(const BaseO3CPUParams &params, ThreadID tid, CPU *cpu)
+MemDepUnit::initThread(ThreadID tid)
 {
-    _name = csprintf("%s.memDep%d", params.name, tid);
-
     DPRINTF(MemDepUnit, "Creating MemDepUnit %i object.\n",tid);
 
     id = tid;
-
-    depPred.init(params.store_set_clear_period,
-                 params.SSITSize, params.SSITAssoc, params.SSITReplPolicy,
-                 params.SSITIndexingPolicy, params.LFSTSize);
-
-    std::string stats_group_name = csprintf("MemDepUnit__%i", tid);
-    cpu->addStatGroup(stats_group_name.c_str(), &stats);
 }
 
 MemDepUnit::MemDepUnitStats::MemDepUnitStats(statistics::Group *parent)

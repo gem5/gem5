@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2012, 2014, 2020 ARM Limited
+ * Copyright (c) 2012, 2014, 2020, 2026 Arm Limited
  * All rights reserved
  *
  * The license below extends only to copyright in the software and shall
@@ -53,6 +53,8 @@
 #include "cpu/o3/limits.hh"
 #include "cpu/o3/store_set.hh"
 #include "debug/MemDepUnit.hh"
+#include "params/MemDepUnit.hh"
+#include "sim/sim_object.hh"
 
 namespace gem5
 {
@@ -68,12 +70,9 @@ struct SNHash
     }
 };
 
-struct BaseO3CPUParams;
-
 namespace o3
 {
 
-class CPU;
 class InstructionQueue;
 
 /**
@@ -87,26 +86,19 @@ class InstructionQueue;
  * utilize.  Thus this class should be most likely be rewritten for other
  * dependence prediction schemes.
  */
-class MemDepUnit
+class MemDepUnit : public SimObject
 {
-  protected:
-    std::string _name;
-
   public:
-    /** Empty constructor. Must call init() prior to using in this case. */
-    MemDepUnit();
+    PARAMS(MemDepUnit);
 
     /** Constructs a MemDepUnit with given parameters. */
-    MemDepUnit(const BaseO3CPUParams &params);
+    MemDepUnit(const Params &params);
 
     /** Frees up any memory allocated. */
     ~MemDepUnit();
 
-    /** Returns the name of the memory dependence unit. */
-    std::string name() const { return _name; }
-
     /** Initializes the unit with parameters and a thread id. */
-    void init(const BaseO3CPUParams &params, ThreadID tid, CPU *cpu);
+    void initThread(ThreadID tid);
 
     /** Determine if we are drained. */
     bool isDrained() const;
