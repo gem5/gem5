@@ -158,7 +158,6 @@ class Plic : public PlicBase
 
   // Register bank
   private:
-
     /**
      * MMIO Registers
      *
@@ -180,7 +179,8 @@ class Plic : public PlicBase
      *
      * Enable:
      * - memory map: 0x0002000 - 0x01F2000
-     *   (15872 contexts, 1024 sources, 1 bit each)
+     *   (15872 contexts, 1024 sources, 1 bit each, enable_padding byte
+     *   spacing, 0x80 by default)
      * - gem5: vector<vector<bitset<32>>>
      *   (index: [context_id addr_offset], size: [n_context, ceil(n_src/32)])
      * ... reserved[2]
@@ -204,7 +204,7 @@ class Plic : public PlicBase
         const Addr pendingStart = 0x1000;
         const Addr enableStart = 0x2000;
         const Addr thresholdStart = 0x0200000;
-        const Addr enablePadding = 0x80;
+        const Addr enablePadding;
         const Addr thresholdPadding = 0x1000;
         const Addr maxBankSize = 0x4000000;
 
@@ -218,9 +218,12 @@ class Plic : public PlicBase
         std::vector<RegisterRaz> claim_holes;
         std::vector<RegisterRaz> reserved;
 
-        PlicRegisters(const std::string &name, Addr base, Plic* plic) :
-          RegisterBankLE(name, base),
-          plic(plic) {}
+        PlicRegisters(const std::string &name, Addr base, Plic *plic,
+                      Addr enable_padding)
+            : RegisterBankLE(name, base),
+              enablePadding(enable_padding),
+              plic(plic)
+        {}
 
         Plic* plic;
 

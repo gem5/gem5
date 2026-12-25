@@ -41,6 +41,7 @@
 #include <algorithm>
 #include <deque>
 
+#include "base/intmath.hh"
 #include "cpu/base.hh"
 #include "debug/Plic.hh"
 #include "mem/packet.hh"
@@ -59,7 +60,7 @@ Plic::Plic(const Params &params)
       system(params.system),
       nSrc(params.n_src),
       outputLatency(params.output_latency),
-      registers(params.name, pioAddr, this),
+      registers(params.name, pioAddr, this, params.enable_padding),
       update([this] { updateIntState(); }, name() + ".update")
 {
     fatal_if(params.hart_config != "" && params.n_contexts != 0,
@@ -266,6 +267,17 @@ void
 Plic::PlicRegisters::init()
 {
     using namespace std::placeholders;
+
+    const Addr min_enable_padding = plic->nSrc32 * 4;
+    fatal_if(!isPowerOf2(enablePadding) || enablePadding < min_enable_padding,
+             "%s: enable_padding %#x must be a power of two and at least "
+             "%#x",
+             plic->name(), enablePadding, min_enable_padding);
+    fatal_if(enableStart + plic->contextConfigs.size() * enablePadding >
+                 thresholdStart,
+             "%s: enable registers of %d contexts with enable_padding %#x "
+             "overlap the threshold registers",
+             plic->name(), plic->contextConfigs.size(), enablePadding);
 
     // Calculate reserved space size
     const size_t reserve0_size = pendingStart - plic->nSrc * 4;
