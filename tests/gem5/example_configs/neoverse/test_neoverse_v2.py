@@ -43,3 +43,22 @@ gem5_verify_config(
     fixtures=(),
     length=constants.quick_tag,
 )
+
+# Boots Ubuntu 24.04 on one Neoverse V2 core. The config prints "Third exit"
+# at the last exit, after `after_boot.sh` has run.
+ubuntu_boot_verifier = verifier.MatchRegex(
+    re.compile(r"Third exit: Exit Handler AfterBootScriptExitHandler called")
+)
+
+gem5_verify_config(
+    name="test-config-neoverse-v2-arm-ubuntu-24.04-boot",
+    verifiers=(ubuntu_boot_verifier,),
+    config=joinpath(
+        config.base_dir, "configs", "example", "arm", "neoverse-fs.py"
+    ),
+    config_args=[],
+    valid_isas=(constants.all_compiled_tag,),
+    valid_hosts=constants.supported_hosts,
+    fixtures=(),
+    length=constants.long_tag,
+)
