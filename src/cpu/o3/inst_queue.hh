@@ -42,9 +42,11 @@
 #ifndef __CPU_O3_INST_QUEUE_HH__
 #define __CPU_O3_INST_QUEUE_HH__
 
+#include <array>
 #include <list>
 #include <map>
 #include <queue>
+#include <unordered_map>
 #include <vector>
 
 #include "base/statistics.hh"
@@ -463,11 +465,6 @@ class InstructionQueue
     typedef std::priority_queue<
         DynInstPtr, std::vector<DynInstPtr>, PqCompare> ReadyInstQueue;
 
-    /** List of ready instructions, per op class.  They are separated by op
-     *  class to allow for easy mapping to FUs.
-     */
-    ReadyInstQueue readyInsts[Num_OpClasses];
-
     /** List of non-speculative instructions that will be scheduled
      *  once the IQ gets a signal from commit.  While it's redundant to
      *  have the key be a part of the value (the sequence number is stored
@@ -479,40 +476,35 @@ class InstructionQueue
 
     typedef std::map<InstSeqNum, DynInstPtr>::iterator NonSpecMapIt;
 
-    /** Entry for the list age ordering by op class. */
+    struct ReadyQueue;
+
     struct ListOrderEntry
     {
+        ReadyQueue *queue;
         OpClass queueType;
         InstSeqNum oldestInst;
     };
 
-    /** List that contains the age order of the oldest instruction of each
-     *  ready queue.  Used to select the oldest instruction available
-     *  among op classes.
-     *  @todo: Might be better to just move these entries around instead
-     *  of creating new ones every time the position changes due to an
-     *  instruction issuing.  Not sure std::list supports this.
-     */
+    using ListOrderIt = std::list<ListOrderEntry>::iterator;
+
+    struct ReadyQueue
+    {
+        ReadyInstQueue insts;
+        ListOrderIt orderIt;
+    };
+
+    /** Ready instructions grouped by FU pool and operation class. */
+    std::unordered_map<const FUPool *, std::array<ReadyQueue, Num_OpClasses>>
+        readyQueues;
+
+    /** Age-ordered heads of all nonempty ready queues. */
     std::list<ListOrderEntry> listOrder;
 
-    typedef typename std::list<ListOrderEntry>::iterator ListOrderIt;
+    /** Enqueue a ready instruction and update its queue's age order. */
+    void enqueueReadyInst(const DynInstPtr &inst);
 
-    /** Tracks if each ready queue is on the age order list. */
-    bool queueOnList[Num_OpClasses];
-
-    /** Iterators of each ready queue.  Points to their spot in the age order
-     *  list.
-     */
-    ListOrderIt readyIt[Num_OpClasses];
-
-    /** Add an op class to the age order list. */
-    void addToOrderList(OpClass op_class);
-
-    /**
-     * Called when the oldest instruction has been removed from a ready queue;
-     * this places that ready queue into the proper spot in the age order list.
-     */
-    void moveToYoungerInst(ListOrderIt age_order_it);
+    /** Remove the oldest instruction and return the next candidate to try. */
+    ListOrderIt popReadyInst(ListOrderIt order_it);
 
     DependencyGraph<DynInstPtr> dependGraph;
 
