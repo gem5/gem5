@@ -74,6 +74,7 @@ from m5.params import (
     AddrRange,
     Port,
 )
+from m5.util import warn
 
 from ...isas import ISA
 from ...resources.resource import AbstractResource
@@ -212,6 +213,7 @@ class ArmBoard(ArmSystem, AbstractBoard, KernelDiskWorkload):
         # its nodes. The device tree must describe the memory of every NUMA
         # node, with its node id.
         numa_node_ranges = memory.get_numa_node_ranges()
+        self._has_numa_memory = numa_node_ranges is not None
         if numa_node_ranges is not None:
             self.mem_ranges = [r for rs in numa_node_ranges for r in rs]
             self.numa_memory_node_ids = [
@@ -372,6 +374,26 @@ class ArmBoard(ArmSystem, AbstractBoard, KernelDiskWorkload):
     @overrides(AbstractBoard)
     def _pre_instantiate(self, full_system: bool | None = None) -> Root:
         root = super()._pre_instantiate(full_system=full_system)
+
+        # The cache hierarchy (or the user) places the cores in the NUMA nodes
+        # of the memory. Warn if nobody did, as the cpu nodes of the device tree
+        # would have no NUMA information.
+        cpus = [
+            core.get_simobject()
+            for core in self.get_processor().get_cores()
+            if hasattr(core.get_simobject(), "numa_node_id")
+        ]
+        if (
+            self._has_numa_memory
+            and cpus
+            and all(int(cpu.numa_node_id) < 0 for cpu in cpus)
+        ):
+            warn(
+                "The memory is split in NUMA nodes but no core has a NUMA "
+                "node id, so the CPUs are not in any NUMA node in the device "
+                "tree. Place the cores in the NUMA nodes with "
+                "`set_numa_node_id()` (e.g., in the cache hierarchy)."
+            )
 
         # Add the PCI devices.
         self.pci_devices = self._pci_devices

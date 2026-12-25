@@ -55,6 +55,11 @@ class NumaMemory(AbstractMemorySystem):
     The ranges of every NUMA node are available with
     :meth:`get_numa_node_ranges`, so the cache hierarchy and the board
     (e.g., to describe the NUMA nodes to the OS) can use them.
+
+    .. note::
+
+        Only the :class:`ArmBoard` uses the NUMA node ranges so far. On other
+        boards, a ``NumaMemory`` works as a memory without NUMA information.
     """
 
     def __init__(self, node_memories: list[AbstractMemorySystem]) -> None:
