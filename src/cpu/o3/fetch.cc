@@ -520,6 +520,12 @@ Fetch::isDrained() const
         }
     }
 
+    // The cache has refused a request and is going to call recvReqRetry(),
+    // also if the request has been squashed since.
+    if (cacheBlocked) {
+        return false;
+    }
+
     /* The pipeline might start up again in the middle of the drain
      * cycle if the finish translation event is scheduled, so make
      * sure that's not the case.
@@ -1675,6 +1681,10 @@ Fetch::recvReqRetry()
         // Access has been squashed since it was sent out.  Just clear
         // the cache being blocked.
         cacheBlocked = false;
+        // A drain may have waited for this only, with the CPU asleep.
+        if (cpu->isDraining()) {
+            cpu->wakeCPU();
+        }
     }
 }
 
