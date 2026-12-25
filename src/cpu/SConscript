@@ -104,6 +104,8 @@ SimObject('TimingExpr.py', sim_objects=[
     'TimingExprRef', 'TimingExprUn', 'TimingExprBin', 'TimingExprIf'],
     enums=['TimingExprOp'])
 
+GTest('decode_cache.test', 'decode_cache.test.cc')
+
 Source('activity.cc')
 Source('base.cc')
 Source('exetrace.cc')
