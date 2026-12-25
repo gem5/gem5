@@ -354,17 +354,20 @@ class CacheBlk : public TaggedEntry
 
     /**
      * Track the fact that a local locked was issued to the
-     * block. Invalidate any previous LL to the same address.
+     * block. Invalidate any previous intersecting LL from the same
+     * context while preserving reservations held by peer contexts.
      */
     void trackLoadLocked(PacketPtr pkt)
     {
         assert(pkt->isLLSC());
         auto l = lockList.begin();
         while (l != lockList.end()) {
-            if (l->intersects(pkt->req))
+            if (l->contextId == pkt->req->contextId() &&
+                l->intersects(pkt->req)) {
                 l = lockList.erase(l);
-            else
+            } else {
                 ++l;
+            }
         }
 
         lockList.emplace_front(pkt->req);
@@ -470,9 +473,12 @@ class CacheBlk : public TaggedEntry
             }
 
             req->setExtraData(success ? 1 : 0);
-            // clear any intersected locks from other contexts (our LL
-            // should already have cleared them)
-            clearLoadLocks(req);
+            // Clear any intersected locks from other contexts only when
+            // the store conditional succeeds; failed SCs must not clear
+            // peer reservations.
+            if (success) {
+                clearLoadLocks(req);
+            }
             return success;
         } else {
             // a normal write, if there is any lock not from this
