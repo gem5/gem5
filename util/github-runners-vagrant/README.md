@@ -80,7 +80,10 @@ original disk. Check the libvirt disk source before working on a VM.
 settings without credentials. All eleven runners accept jobs and have four
 vCPUs and 32 GiB of RAM each. Runners 8, 9 and 10 have 168 GiB roots in the
 `loupe-ssd` pool with `disk_cache: "none"`. The other eight have 256 GiB
-roots on HDD in the `default` pool. Runner 6 retains `disk_cache: "none"`.
+roots on HDD in the `default` pool and use the host page cache. Runner 6
+sets `disk_cache: "writeback"` explicitly so the provider also sets
+`discard: "unmap"`. The other seven HDD guests use the default cache mode.
+
 The settings select version `2026.9.8.2` of the prebuilt
 `gem5/runner-ubuntu2204` box for new VMs. Changing the box does not
 rebuild existing guests. No extra runner labels are configured.

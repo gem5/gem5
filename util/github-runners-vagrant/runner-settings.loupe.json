@@ -24,7 +24,7 @@
         "box_version": "2026.9.8.2",
         "prebuilt": true,
         "storage_pool": "default",
-        "disk_cache": "none"
+        "disk_cache": "writeback"
     },
     "loupe-7": {
         "box": "gem5/runner-ubuntu2204",
