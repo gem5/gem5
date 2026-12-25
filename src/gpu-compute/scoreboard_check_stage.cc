@@ -205,17 +205,24 @@ ScoreboardCheckStage::ready(Wavefront *w, nonrdytype_e *rdyStatus,
         std::string opcode = ii->staticInstruction()->opcode();
         const char *gfx_str = GfxVersionStrings[int(w->gfxVersion)];
 
-        panic_if(!computeUnit.mfma_cycles.count(w->gfxVersion),
-                 "No MFMA timings for %s\n", gfx_str);
-        panic_if(!computeUnit.mfma_cycles[w->gfxVersion].count(opcode),
-                 "No %s MFMA timings for %s opcode\n", gfx_str, opcode);
+        int mfma_cycle;
+        if (w->gfxVersion == GfxVersion::gfx1250) {
+            // gfx1250 (MI455X) uses WMMA instructions whose per-opcode
+            // latencies are not publicly available. Use a constant
+            // placeholder until more information is available.
+            mfma_cycle = 8;
+        } else {
+            panic_if(!computeUnit.mfma_cycles.count(w->gfxVersion),
+                     "No MFMA timings for %s\n", gfx_str);
+            panic_if(!computeUnit.mfma_cycles[w->gfxVersion].count(opcode),
+                     "No %s MFMA timings for %s opcode\n", gfx_str, opcode);
+            mfma_cycle = computeUnit.mfma_cycles[w->gfxVersion][opcode];
+        }
 
         if (computeUnit.matrix_core_ready[w->simdId] <= curTick()) {
             computeUnit.matrix_core_ready[w->simdId] =
-                curTick() +
-                computeUnit.cyclesToTicks(
-                    Cycles(computeUnit.mfma_scale *
-                           computeUnit.mfma_cycles[w->gfxVersion][opcode]));
+                curTick() + computeUnit.cyclesToTicks(
+                                Cycles(computeUnit.mfma_scale * mfma_cycle));
         } else {
             *rdyStatus = NRDY_MATRIX_CORE;
             return false;

@@ -51,6 +51,7 @@ namespace gem5
 {
 
 class AMDGPUInterruptHandler;
+class MESPacketProcessor;
 class SDMAEngine;
 class System;
 
@@ -128,8 +129,8 @@ class AMDGPUDevice : public PciEndpoint
             return k.start();
         }
     };
-    std::unordered_map<int, PM4PacketProcessor *> pm4PktProcs;
-    std::unordered_map<AddrRange, PM4PacketProcessor *, AddrRangeHasher>
+    std::unordered_map<int, MESPacketProcessor *> pm4PktProcs;
+    std::unordered_map<AddrRange, MESPacketProcessor *, AddrRangeHasher>
         pm4Ranges;
 
     // SDMAs mapped by doorbell offset

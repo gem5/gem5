@@ -52,7 +52,7 @@ namespace gem5
 
 AMDGPUInterruptHandler::AMDGPUInterruptHandler(
     const AMDGPUInterruptHandlerParams &p)
-    : DmaDevice(p)
+    : DmaVirtDevice(p)
 {
     memset(&regs, 0, sizeof(AMDGPUIHRegs));
 }
@@ -79,7 +79,8 @@ AMDGPUInterruptHandler::prepareInterruptCookie(ContextID cntxt_id,
                                                uint32_t source_id,
                                                unsigned node_id)
 {
-    assert(client_id == SOC15_IH_CLIENTID_RLC ||
+    assert(client_id == SOC21_IH_CLIENTID_GFX ||
+           client_id == SOC15_IH_CLIENTID_RLC ||
            client_id == SOC15_IH_CLIENTID_SDMA0 ||
            client_id == SOC15_IH_CLIENTID_SDMA1 ||
            client_id == SOC15_IH_CLIENTID_SDMA2 ||
@@ -89,7 +90,8 @@ AMDGPUInterruptHandler::prepareInterruptCookie(ContextID cntxt_id,
            client_id == SOC15_IH_CLIENTID_SDMA6 ||
            client_id == SOC15_IH_CLIENTID_SDMA7 ||
            client_id == SOC15_IH_CLIENTID_GRBM_CP);
-    assert(source_id == CP_EOP || source_id == TRAP_ID);
+    assert(source_id == CP_EOP || source_id == TRAP_ID ||
+           source_id == GFX_11_0_0__SRCID__SDMA_TRAP);
 
     /**
      * Setup the fields in the interrupt cookie (see header file for more
@@ -142,11 +144,17 @@ AMDGPUInterruptHandler::submitWritePointer()
 {
     uint8_t *dataPtr = new uint8_t[sizeof(uint32_t)];
     regs.IH_Wptr += sizeof(AMDGPUInterruptCookie);
-    Addr paddr = regs.WptrAddr;
+    Addr addr = regs.WptrAddr;
     std::memcpy(dataPtr, &regs.IH_Wptr, sizeof(uint32_t));
 
-    dmaEvent = new AMDGPUInterruptHandler::DmaEvent(this, 2, dataPtr);
-    dmaWrite(paddr, sizeof(uint32_t), dmaEvent, dataPtr);
+    if (gpuDevice->getGfxVersion() == GfxVersion::gfx1250) {
+        auto cb = new DmaVirtCallback<uint32_t>(
+            [=, this](const uint32_t &val) { completeWptr(dataPtr); });
+        dmaWriteVirt(getGARTAddr(addr), sizeof(uint32_t), cb, dataPtr);
+    } else {
+        dmaEvent = new AMDGPUInterruptHandler::DmaEvent(this, 2, dataPtr);
+        dmaWrite(addr, sizeof(uint32_t), dmaEvent, dataPtr);
+    }
 }
 
 void
@@ -158,18 +166,66 @@ AMDGPUInterruptHandler::submitInterruptCookie()
 
     uint8_t *dataPtr = new uint8_t[cookieSize];
     std::memcpy(dataPtr, cookie, cookieSize);
-    Addr paddr = regs.baseAddr + regs.IH_Wptr;
+    Addr addr = regs.baseAddr + regs.IH_Wptr;
 
     DPRINTF(AMDGPUDevice, "InterruptHandler rptr: 0x%x wptr: 0x%x\n",
             regs.IH_Rptr, regs.IH_Wptr);
-    dmaEvent = new AMDGPUInterruptHandler::DmaEvent(this, 1, dataPtr);
-    dmaWrite(paddr, cookieSize, dmaEvent, dataPtr);
+    DPRINTF(AMDGPUDevice, "InterruptHandler write to %lx\n", addr);
+
+    if (gpuDevice->getGfxVersion() == GfxVersion::gfx1250) {
+        auto cb = new DmaVirtCallback<uint32_t>(
+            [=, this](const uint32_t &val) { completeSubmit(dataPtr); });
+        dmaWriteVirt(getGARTAddr(addr), cookieSize, cb, dataPtr);
+    } else {
+        dmaEvent = new AMDGPUInterruptHandler::DmaEvent(this, 1, dataPtr);
+        dmaWrite(addr, cookieSize, dmaEvent, dataPtr);
+    }
 
     interruptQueue.pop();
 }
 
 void
-AMDGPUInterruptHandler::writeMMIO(PacketPtr pkt, Addr mmio_offset)
+AMDGPUInterruptHandler::completeWptr(uint8_t *dataPtr)
+{
+    DPRINTF(AMDGPUDevice, "Submit interrupt wptr complete\n");
+
+    delete[] dataPtr;
+
+    intrPost();
+}
+
+void
+AMDGPUInterruptHandler::completeSubmit(uint8_t *dataPtr)
+{
+    DPRINTF(AMDGPUDevice, "Submit interrupt cookie complete\n");
+
+    delete[] dataPtr;
+
+    submitWritePointer();
+}
+
+/**
+ * GFX12 can use GART addresses instead of raw physical addresses.
+ */
+Addr
+AMDGPUInterruptHandler::getGARTAddr(Addr addr) const
+{
+    if (!gpuDevice->getVM().inAGP(addr)) {
+        Addr low_bits = bits(addr, 11, 0);
+        addr = (((addr >> 12) << 3) << 12) | low_bits;
+    }
+    return addr;
+}
+
+TranslationGenPtr
+AMDGPUInterruptHandler::translate(Addr vaddr, Addr size)
+{
+    return TranslationGenPtr(
+        new AMDGPUVM::GARTTranslationGen(&gpuDevice->getVM(), vaddr, size));
+}
+
+void
+AMDGPUInterruptHandler::writeMMIOGfx9(PacketPtr pkt, Addr mmio_offset)
 {
     switch (mmio_offset) {
         case mmIH_RB_CNTL:
@@ -207,14 +263,64 @@ AMDGPUInterruptHandler::writeMMIO(PacketPtr pkt, Addr mmio_offset)
 }
 
 void
+AMDGPUInterruptHandler::writeMMIOGfx12(PacketPtr pkt, Addr mmio_offset)
+{
+    switch (mmio_offset) {
+        case MI455X_IH_RB_CNTL:
+            setCntl(pkt->getLE<uint32_t>());
+            break;
+        case MI455X_IH_RB_BASE:
+            setBase(pkt->getLE<uint32_t>());
+            break;
+        case MI455X_IH_RB_BASE_HI:
+            setBaseHi(pkt->getLE<uint32_t>());
+            break;
+        case MI455X_IH_RB_RPTR:
+            setRptr(pkt->getLE<uint32_t>());
+            break;
+        case MI455X_IH_RB_WPTR:
+            setWptr(pkt->getLE<uint32_t>());
+            break;
+        case MI455X_IH_RB_WPTR_ADDR_LO:
+            setWptrAddrLo(pkt->getLE<uint32_t>());
+            break;
+        case MI455X_IH_RB_WPTR_ADDR_HI:
+            setWptrAddrHi(pkt->getLE<uint32_t>());
+            break;
+        case MI455X_IH_DOORBELL_RPTR:
+            setDoorbellOffset(pkt->getLE<uint32_t>());
+            if (bits(pkt->getLE<uint32_t>(), 28, 28)) {
+                gpuDevice->setDoorbellType(getDoorbellOffset() << 2,
+                                           InterruptHandler);
+            }
+            break;
+        default:
+            DPRINTF(AMDGPUDevice, "IH Unknown MMIO %#x\n", mmio_offset);
+            break;
+    }
+}
+
+void
+AMDGPUInterruptHandler::writeMMIO(PacketPtr pkt, Addr mmio_offset)
+{
+    if (gpuDevice->getGfxVersion() == GfxVersion::gfx1250) {
+        writeMMIOGfx12(pkt, mmio_offset);
+    } else {
+        writeMMIOGfx9(pkt, mmio_offset);
+    }
+}
+
+void
 AMDGPUInterruptHandler::setCntl(const uint32_t &data)
 {
+    DPRINTF(AMDGPUDevice, "IH setCntl %x\n", data);
     regs.IH_Cntl = data;
 }
 
 void
 AMDGPUInterruptHandler::setBase(const uint32_t &data)
 {
+    DPRINTF(AMDGPUDevice, "IH setBase %x\n", data);
     regs.baseAddr = data;
     regs.baseAddr <<= 8;
 }
@@ -222,24 +328,28 @@ AMDGPUInterruptHandler::setBase(const uint32_t &data)
 void
 AMDGPUInterruptHandler::setBaseHi(const uint32_t &data)
 {
+    DPRINTF(AMDGPUDevice, "IH setBaseHi %x\n", data);
     regs.baseAddr |= static_cast<uint64_t>(data) << 40;
 }
 
 void
 AMDGPUInterruptHandler::setRptr(const uint32_t &data)
 {
+    DPRINTF(AMDGPUDevice, "IH setRptr %x\n", data);
     regs.IH_Rptr = data;
 }
 
 void
 AMDGPUInterruptHandler::setWptr(const uint32_t &data)
 {
+    DPRINTF(AMDGPUDevice, "IH setWptr %x\n", data);
     regs.IH_Wptr = data;
 }
 
 void
 AMDGPUInterruptHandler::setWptrAddrLo(const uint32_t &data)
 {
+    DPRINTF(AMDGPUDevice, "IH setWptrAddrLo %x\n", data);
     regs.IH_Wptr_Addr_Lo = data;
     regs.WptrAddr |= regs.IH_Wptr_Addr_Lo;
 }
@@ -247,6 +357,7 @@ AMDGPUInterruptHandler::setWptrAddrLo(const uint32_t &data)
 void
 AMDGPUInterruptHandler::setWptrAddrHi(const uint32_t &data)
 {
+    DPRINTF(AMDGPUDevice, "IH setWptrAddrHi %x\n", data);
     regs.IH_Wptr_Addr_Hi = data;
     regs.WptrAddr |= ((uint64_t)regs.IH_Wptr_Addr_Hi) << 32;
 }
@@ -254,12 +365,14 @@ AMDGPUInterruptHandler::setWptrAddrHi(const uint32_t &data)
 void
 AMDGPUInterruptHandler::setDoorbellOffset(const uint32_t &data)
 {
+    DPRINTF(AMDGPUDevice, "IH setDoorbellOffset %x\n", data);
     regs.IH_Doorbell = data & 0x3ffffff;
 }
 
 void
 AMDGPUInterruptHandler::updateRptr(const uint32_t &data)
 {
+    DPRINTF(AMDGPUDevice, "IH updateRptr %x\n", data);
     regs.IH_Rptr = data; // update ring buffer rptr offset
 }
 

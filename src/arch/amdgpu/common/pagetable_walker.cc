@@ -34,11 +34,13 @@
 #include <memory>
 
 #include "arch/amdgpu/common/faults.hh"
+#include "dev/amdgpu/amdgpu_device.hh"
 #include "mem/abstract_mem.hh"
 #include "mem/packet_access.hh"
 
 namespace gem5
 {
+
 namespace AMDGPU
 {
 
@@ -47,32 +49,32 @@ namespace AMDGPU
  */
 Fault
 Walker::startFunctional(Addr base, Addr &addr, unsigned &logBytes,
-                        BaseMMU::Mode mode, bool &isSystem)
+                        BaseMMU::Mode mode, bool &_isSystem, uint16_t vmid)
 {
-    PageTableEntry pte;
+    GenericPTE gpte;
     Addr vaddr = addr;
-    Fault fault = startFunctional(base, vaddr, pte, logBytes, mode);
-    isSystem = pte.s;
-    addr = ((pte.ppn << PageShift) + (vaddr & mask(logBytes)));
+    Fault fault = startFunctional(base, vaddr, gpte, logBytes, mode, vmid);
+    _isSystem = isSystem(gpte);
+    addr = ((getPPN(gpte) << PageShift) + (vaddr & mask(logBytes)));
 
     return fault;
 }
 
 Fault
-Walker::startFunctional(Addr base, Addr vaddr, PageTableEntry &pte,
-                        unsigned &logBytes, BaseMMU::Mode mode)
+Walker::startFunctional(Addr base, Addr vaddr, GenericPTE &pte,
+                        unsigned &logBytes, BaseMMU::Mode mode, uint16_t vmid)
 {
     DPRINTF(GPUPTWalker,
             "Vega walker walker: %p funcState: %p "
             "funcState->walker %p\n",
             this, &funcState, funcState.getWalker());
-    funcState.initState(mode, base, vaddr, true);
+    funcState.initState(mode, base, vaddr, true, vmid);
     return funcState.startFunctional(base, vaddr, pte, logBytes);
 }
 
 Fault
-Walker::WalkerState::startFunctional(Addr base, Addr vaddr,
-                                     PageTableEntry &pte, unsigned &logBytes)
+Walker::WalkerState::startFunctional(Addr base, Addr vaddr, GenericPTE &pte,
+                                     unsigned &logBytes)
 {
     Fault fault = NoFault;
     DPRINTF(GPUPTWalker,
@@ -107,7 +109,8 @@ Walker::WalkerState::startFunctional(Addr base, Addr vaddr,
  * Timing mode methods
  */
 void
-Walker::startTiming(PacketPtr pkt, Addr base, Addr vaddr, BaseMMU::Mode mode)
+Walker::startTiming(PacketPtr pkt, Addr base, Addr vaddr, BaseMMU::Mode mode,
+                    uint16_t vmid)
 {
     DPRINTF(GPUPTWalker,
             "Vega walker starting with addr: %#lx "
@@ -116,7 +119,7 @@ Walker::startTiming(PacketPtr pkt, Addr base, Addr vaddr, BaseMMU::Mode mode)
 
     WalkerState *newState = new WalkerState(this, pkt);
 
-    newState->initState(mode, base, vaddr);
+    newState->initState(mode, base, vaddr, false, vmid);
     currStates.push_back(newState);
     DPRINTF(GPUPTWalker, "There are %ld walker states\n", currStates.size());
 
@@ -125,7 +128,7 @@ Walker::startTiming(PacketPtr pkt, Addr base, Addr vaddr, BaseMMU::Mode mode)
 
 void
 Walker::WalkerState::initState(BaseMMU::Mode _mode, Addr baseAddr, Addr vaddr,
-                               bool is_functional)
+                               bool is_functional, uint16_t vmid)
 {
     DPRINTF(GPUPTWalker, "Walker::WalkerState::initState\n");
     DPRINTF(GPUPTWalker, "Walker::WalkerState::initState %p\n", this);
@@ -137,16 +140,31 @@ Walker::WalkerState::initState(BaseMMU::Mode _mode, Addr baseAddr, Addr vaddr,
     timing = !is_functional;
     enableNX = true;
     dataSize = 8; // 64-bit PDEs / PTEs
-    nextState = PDE2;
 
-    DPRINTF(GPUPTWalker, "Setup walk with base %#lx\n", baseAddr);
+    // The number of page-table levels is programmed by the driver into
+    // GCVM_CONTEXTx_CNTL.PAGE_TABLE_DEPTH. This should be either 3 (4-level
+    // page table) in gfx9 or 4 (5-level page table) in gfx1250. gem5 does
+    // not support arbitrary values of this register. This depth check is
+    // intended to switch between the 4-level and 5-level page table layouts.
+    uint32_t depth = 0;
+    if (walker->gpuDevice) {
+        depth = walker->gpuDevice->getVM().getPageTableDepth(vmid);
+    }
 
-    // First level in Vega is PDE2. Calculate the address for that PDE using
-    // baseAddr and vaddr.
-    state = PDE2;
     Addr logical_addr = vaddr >> PageShift;
-    Addr pde2Addr = (((baseAddr >> 6) << 3) + (logical_addr >> 3 * 9)) << 3;
-    DPRINTF(GPUPTWalker, "Walk PDE2 address is %#lx\n", pde2Addr);
+    State rootState = (depth >= 4) ? PDE3 : PDE2;
+    // Each directory level indexes 9 bits of the page number; the root level's
+    // index is the page number shifted past all lower levels.
+    int rootShift = (rootState == PDE3) ? (4 * 9) : (3 * 9);
+    Addr rootAddr = (((baseAddr >> 6) << 3) + (logical_addr >> rootShift))
+                    << 3;
+
+    state = rootState;
+    nextState = rootState;
+
+    DPRINTF(GPUPTWalker,
+            "Setup walk with base %#lx depth %d root %s addr %#lx\n", baseAddr,
+            depth, (rootState == PDE3) ? "PDE3" : "PDE2", rootAddr);
 
     // Start populating the VegaTlbEntry response
     entry.vaddr = logical_addr;
@@ -154,7 +172,7 @@ Walker::WalkerState::initState(BaseMMU::Mode _mode, Addr baseAddr, Addr vaddr,
     // Prepare the read packet that will be used at each level
     Request::Flags flags = Request::PHYSICAL;
 
-    RequestPtr request = std::make_shared<Request>(pde2Addr, dataSize, flags,
+    RequestPtr request = std::make_shared<Request>(rootAddr, dataSize, flags,
                                                    walker->deviceRequestorId);
 
     read = new Packet(request, MemCmd::ReadReq);
@@ -184,7 +202,7 @@ Walker::WalkerState::startWalk()
             sendPackets();
         } else {
             // Set physical page address in entry
-            entry.paddr = entry.pte.ppn << PageShift;
+            entry.paddr = walker->getPPN(entry.pte) << PageShift;
             entry.paddr += entry.vaddr & mask(entry.logBytes);
 
             // Insert to TLB
@@ -203,9 +221,10 @@ Walker::WalkerState::stepWalk()
 {
     assert(state != Ready && state != Waiting && read);
     Fault fault = NoFault;
-    PageTableEntry pte = read->getLE<uint64_t>();
+    uint64_t pte = read->getLE<uint64_t>();
 
-    bool uncacheable = !pte.c;
+    auto gpte = static_cast<CommonPTE>(pte);
+    bool uncacheable = !gpte.c;
     Addr nextRead = 0;
     bool doEndWalk = false;
 
@@ -233,35 +252,41 @@ Walker::WalkerState::stepWalk()
 }
 
 void
-Walker::WalkerState::walkStateMachine(PageTableEntry &pte, Addr &nextRead,
+Walker::WalkerState::walkStateMachine(GenericPTE &gpte, Addr &nextRead,
                                       bool &doEndWalk, Fault &fault)
 {
+    CommonPTE pte = static_cast<CommonPTE>(gpte);
+
     Addr vaddr = entry.vaddr;
     bool badNX = pte.x && mode == BaseMMU::Execute && enableNX;
     Addr part1 = 0;
     Addr part2 = 0;
-    PageDirectoryEntry pde = static_cast<PageDirectoryEntry>(pte);
-
-    // Block fragment size can change the size of the pages pointed to while
-    // moving to the next PDE. A value of 0 implies native page size. A
-    // non-zero value implies the next leaf in the page table is a PTE unless
-    // the F bit is set. If we see a non-zero value, set it here and print
-    // for debugging.
-    if (pde.blockFragmentSize) {
-        DPRINTF(GPUPTWalker,
-                "blockFragmentSize: %d, pde: %#016lx, state: %d\n",
-                pde.blockFragmentSize, pde, state);
-        blockFragmentSize = pde.blockFragmentSize;
-
-        // At this time, only a value of 9 is used in the driver:
-        // https://github.com/torvalds/linux/blob/master/drivers/gpu/drm/
-        //     amd/amdgpu/gmc_v9_0.c#L1165
-        assert(pde.blockFragmentSize == 9);
-    }
+    bool translateFurther = false;
 
     switch (state) {
+        case PDE3:
+            if (walker->pBit(gpte)) {
+                DPRINTF(GPUPTWalker, "Treating PDE3 as PTE: %#016x frag: %d\n",
+                        (uint64_t)pte, pte.fragment);
+                entry.pte = pte;
+                int fragment = pte.fragment;
+                entry.logBytes = PageShift + std::min(4 * 9, fragment);
+                entry.vaddr <<= PageShift;
+                entry.vaddr = entry.vaddr & ~mask(entry.logBytes);
+                doEndWalk = true;
+            }
+
+            // Read the pde2Addr
+            part1 = ((((uint64_t)pte) >> 6) << 3);
+            part2 = offsetFunc(vaddr, 4 * 9, 3 * 9);
+            nextRead = ((part1 + part2) << 3) & mask(48);
+            DPRINTF(GPUPTWalker,
+                    "Got PDE3 entry %#016x. write:%s->%#016x va:%#016x\n",
+                    (uint64_t)pte, pte.w == 0 ? "yes" : "no", nextRead, vaddr);
+            nextState = PDE2;
+            break;
         case PDE2:
-            if (pde.p) {
+            if (walker->pBit(gpte)) {
                 DPRINTF(GPUPTWalker, "Treating PDE2 as PTE: %#016x frag: %d\n",
                         (uint64_t)pte, pte.fragment);
                 entry.pte = pte;
@@ -282,7 +307,7 @@ Walker::WalkerState::walkStateMachine(PageTableEntry &pte, Addr &nextRead,
             nextState = PDE1;
             break;
         case PDE1:
-            if (pde.p) {
+            if (walker->pBit(gpte)) {
                 DPRINTF(GPUPTWalker, "Treating PDE1 as PTE: %#016x frag: %d\n",
                         (uint64_t)pte, pte.fragment);
                 entry.pte = pte;
@@ -303,7 +328,11 @@ Walker::WalkerState::walkStateMachine(PageTableEntry &pte, Addr &nextRead,
             nextState = PDE0;
             break;
         case PDE0:
-            if (pde.p || (blockFragmentSize && !pte.f)) {
+            if (walker->haveFBit()) {
+                translateFurther = blockFragmentSize && !walker->fBit(gpte);
+            }
+
+            if (walker->pBit(gpte) || translateFurther) {
                 DPRINTF(GPUPTWalker, "Treating PDE0 as PTE: %#016x frag: %d\n",
                         (uint64_t)pte, pte.fragment);
                 entry.pte = pte;
@@ -315,12 +344,12 @@ Walker::WalkerState::walkStateMachine(PageTableEntry &pte, Addr &nextRead,
             }
             // Read the PteAddr
             part1 = ((((uint64_t)pte) >> 6) << 3);
-            if (pte.f) {
+            if (walker->haveFBit() && walker->fBit(gpte)) {
                 // For F bit we want to use the blockFragmentSize in the
                 // previous PDE and the blockFragmentSize in this PTE for
                 // offset function.
                 part2 = offsetFunc(vaddr, blockFragmentSize,
-                                   pde.blockFragmentSize);
+                                   walker->getBlockFragmentSize(gpte));
             } else {
                 part2 = offsetFunc(vaddr, 9, 0);
             }
@@ -346,6 +375,9 @@ Walker::WalkerState::walkStateMachine(PageTableEntry &pte, Addr &nextRead,
     if (badNX || !pte.v) {
         doEndWalk = true;
         fault = pageFault(pte.v);
+        // Intentionally send back to TLBs which have more information for
+        // better error message prints instead of fatal()ing here.
+        warn("Page fault on virtual address %#016x", vaddr);
         nextState = state;
     }
 }
@@ -514,9 +546,103 @@ Walker::WalkerState::pageFault(bool present)
 uint64_t
 Walker::WalkerState::offsetFunc(Addr logicalAddr, int top, int lsb)
 {
-    assert(top < 32);
-    assert(lsb < 32);
-    return ((logicalAddr & ((1 << top) - 1)) >> lsb);
+    // top can be up to 4 * 9 (36) for the PDB3 root level, so use 64-bit math.
+    assert(top <= 48);
+    assert(lsb < 48);
+    return ((logicalAddr & ((1ULL << top) - 1)) >> lsb);
+}
+
+uint64_t
+Walker::getPPN(GenericPTE pte)
+{
+    if (getGfxVersion() == GfxVersion::gfx1250) {
+        Gfx12PTE g12pte = static_cast<Gfx12PTE>(pte);
+
+        return g12pte.ppn;
+    }
+
+    Gfx9PTE g9pte = static_cast<Gfx9PTE>(pte);
+
+    return g9pte.ppn;
+}
+
+uint64_t
+Walker::getBlockFragmentSize(GenericPTE gpte)
+{
+    if (getGfxVersion() == GfxVersion::gfx1250) {
+        Gfx12PDE g12pde = static_cast<Gfx12PDE>(gpte);
+
+        return g12pde.blockFragmentSize;
+    }
+
+    Gfx9PDE g9pde = static_cast<Gfx9PDE>(gpte);
+
+    return g9pde.blockFragmentSize;
+}
+
+int
+Walker::getMtype(GenericPTE gpte)
+{
+    if (getGfxVersion() == GfxVersion::gfx1250) {
+        Gfx12PTE g12pte = static_cast<Gfx12PTE>(gpte);
+
+        return g12pte.m;
+    }
+
+    Gfx9PTE g9pte = static_cast<Gfx9PTE>(gpte);
+
+    return g9pte.m;
+}
+
+bool
+Walker::isSystem(GenericPTE gpte)
+{
+    CommonPTE cpte = static_cast<CommonPTE>(gpte);
+
+    return cpte.s;
+}
+
+bool
+Walker::haveFBit()
+{
+    if (getGfxVersion() != GfxVersion::gfx1250) {
+        return true;
+    }
+
+    return false;
+}
+
+bool
+Walker::fBit(GenericPTE gpte)
+{
+    if (getGfxVersion() != GfxVersion::gfx1250) {
+        Gfx9PTE g9pte = static_cast<Gfx9PTE>(gpte);
+
+        return g9pte.f;
+    }
+
+    return false;
+}
+
+bool
+Walker::pBit(GenericPTE gpte)
+{
+    if (getGfxVersion() == GfxVersion::gfx1250) {
+        Gfx12PDE g12pde = static_cast<Gfx12PDE>(gpte);
+
+        return g12pde.p;
+    }
+
+    Gfx9PDE g9pde = static_cast<Gfx9PDE>(gpte);
+
+    return g9pde.p;
+}
+
+GfxVersion
+Walker::getGfxVersion()
+{
+    assert(gpuDevice);
+    return gpuDevice->getGfxVersion();
 }
 
 /**
