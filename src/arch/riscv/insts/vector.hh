@@ -619,13 +619,16 @@ class VlIndexMicroInst : public VectorMemMicroInst
     uint32_t vs2RegIdx;
     uint32_t vs2ElemIdx;
     VlIndexMicroInst(const char *mnem, ExtMachInst _machInst,
-                    OpClass __opClass, uint32_t _vdRegIdx, uint32_t _vdElemIdx,
-                    uint32_t _vs2RegIdx, uint32_t _vs2ElemIdx, uint32_t _elen,
-                    uint32_t _vlen)
-        : VectorMemMicroInst(mnem, _machInst, __opClass, 1,
-                             0, 0, _elen, _vlen)
-        , vdRegIdx(_vdRegIdx), vdElemIdx(_vdElemIdx)
-        , vs2RegIdx(_vs2RegIdx), vs2ElemIdx(_vs2ElemIdx)
+                     OpClass __opClass, uint32_t _vdRegIdx,
+                     uint32_t _vdElemIdx, uint32_t _vs2RegIdx,
+                     uint32_t _vs2ElemIdx, uint32_t _offset, uint32_t _elen,
+                     uint32_t _vlen)
+        : VectorMemMicroInst(mnem, _machInst, __opClass, 1, 0, _offset, _elen,
+                             _vlen),
+          vdRegIdx(_vdRegIdx),
+          vdElemIdx(_vdElemIdx),
+          vs2RegIdx(_vs2RegIdx),
+          vs2ElemIdx(_vs2ElemIdx)
     {}
 
     std::string generateDisassembly(
@@ -654,11 +657,14 @@ class VsIndexMicroInst : public VectorMemMicroInst
     VsIndexMicroInst(const char *mnem, ExtMachInst _machInst,
                      OpClass __opClass, uint32_t _vs3RegIdx,
                      uint32_t _vs3ElemIdx, uint32_t _vs2RegIdx,
-                     uint32_t _vs2ElemIdx, uint32_t _elen, uint32_t _vlen)
-        : VectorMemMicroInst(mnem, _machInst, __opClass, 1, 0, 0, _elen,
+                     uint32_t _vs2ElemIdx, uint32_t _offset, uint32_t _elen,
+                     uint32_t _vlen)
+        : VectorMemMicroInst(mnem, _machInst, __opClass, 1, 0, _offset, _elen,
                              _vlen),
-          vs3RegIdx(_vs3RegIdx), vs3ElemIdx(_vs3ElemIdx),
-          vs2RegIdx(_vs2RegIdx), vs2ElemIdx(_vs2ElemIdx)
+          vs3RegIdx(_vs3RegIdx),
+          vs3ElemIdx(_vs3ElemIdx),
+          vs2RegIdx(_vs2RegIdx),
+          vs2ElemIdx(_vs2ElemIdx)
     {}
 
     std::string generateDisassembly(
