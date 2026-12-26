@@ -99,3 +99,14 @@ DebugFlag('Branch')
 DebugFlag('Tage')
 DebugFlag('LTage')
 DebugFlag('TageSCL')
+
+GTest(
+    'ras.test',
+    'ras.test.cc',
+    'ras.cc',
+    '../../base/stats/info.cc',
+    '../../base/statistics.cc',
+    '../reg_class.cc',
+    '../../sim/bufval.cc',
+    with_tag('gem5 simobject'),
+)
