@@ -82,6 +82,27 @@ class ControllerTest(unittest.TestCase):
         self.assertEqual(self.calls(), [])
         self.assertTrue((self.root / "runner-state/quarantine").exists())
 
+    def test_broken_docker_bridge_prevents_registration(self):
+        shutil.copy(Path(__file__).with_name("runner-health.sh"), self.root)
+        self.script("bin/id", "echo 1000")
+        self.script("bin/df", "echo 99999999999")
+        self.script("bin/mountpoint", "true")
+        self.script("bin/sudo", "true")
+        self.script(
+            "bin/docker",
+            """
+            if [[ "$1" == info ]]; then exit 0; fi
+            [[ "$1" == run && " $* " == *" --network bridge "* ]]
+            [[ " $* " == *" --pull=never "* ]]
+            echo bridge >> calls
+            exit 125
+            """,
+        )
+        result = self.run_controller()
+        self.assertEqual(result.returncode, 78, result.stderr)
+        self.assertEqual(self.calls(), ["bridge"] * 3)
+        self.assertTrue((self.root / "runner-state/quarantine").exists())
+
     def test_drain_completes_job_then_cleanup(self):
         result = self.run_controller()
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -178,6 +199,46 @@ class ControllerTest(unittest.TestCase):
             self.assertEqual(self.run_controller().returncode, 0)
         self.assertEqual(self.calls(), [])
 
+    def enable_resource_helper(self):
+        self.script("resource-view", "exit 0")
+        controller = self.root / "action-run.sh"
+        controller.write_text(
+            controller.read_text().replace(
+                "/usr/local/sbin/gem5-resource-view",
+                str(self.root / "resource-view"),
+            )
+        )
+
+    def test_resource_startup_recovers_before_registration(self):
+        self.enable_resource_helper()
+        result = self.run_controller()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            self.calls(),
+            [
+                "cleanup",
+                "health",
+                "curl",
+                "config",
+                "run",
+                "cleanup",
+                "health",
+            ],
+        )
+
+    def test_resource_startup_respects_existing_drain(self):
+        self.enable_resource_helper()
+        (self.root / "runner-state/drain").touch()
+        self.assertEqual(self.run_controller().returncode, 0)
+        self.assertEqual(self.calls(), [])
+
+    def test_resource_startup_failure_prevents_registration(self):
+        self.enable_resource_helper()
+        self.script("runner-cleanup.py", "echo cleanup >> calls; exit 1")
+        result = self.run_controller()
+        self.assertEqual(result.returncode, 78, result.stderr)
+        self.assertEqual(self.calls(), ["cleanup"])
+
 
 class CleanupTest(unittest.TestCase):
     def setUp(self):
@@ -241,7 +302,7 @@ class CleanupTest(unittest.TestCase):
         if args == ("ps", "-aq"):
             return "container"
         if args == ("image", "ls", "-aq"):
-            return "health gem5 other"
+            return " ".join(image["Id"] for image in self.images)
         if args[:3] == ("image", "inspect", "--format"):
             return "health"
         if args[:2] == ("image", "inspect"):
@@ -276,6 +337,34 @@ class CleanupTest(unittest.TestCase):
         self.module.cleanup()
         self.assertEqual(self.removed(), ["other", "gem5"])
 
+    def add_ci_image(self):
+        self.images.append(
+            {
+                "Id": "ci",
+                "RepoTags": ["ghcr.io/gem5/test:old", self.module.CI_IMAGE],
+                "Size": 2 * 1024**3,
+                "Created": "2025-01-01",
+            }
+        )
+
+    def test_old_ci_image_outlasts_newer_images(self):
+        self.add_ci_image()
+        os.environ["RUNNER_IMAGE_CACHE_GIB"] = "3"
+        self.module.cleanup()
+        self.assertEqual(self.removed(), ["other", "gem5"])
+
+    def test_ci_image_still_respects_cap(self):
+        self.add_ci_image()
+        os.environ["RUNNER_IMAGE_CACHE_GIB"] = "1"
+        self.module.cleanup()
+        self.assertEqual(self.removed(), ["other", "gem5", "ci"])
+
+    def test_ci_image_still_respects_free_space(self):
+        self.add_ci_image()
+        self.usage.return_value.free = 1024**3
+        self.module.cleanup()
+        self.assertEqual(self.removed(), ["other", "gem5", "ci"])
+
     def test_free_space_floor_evicts_images(self):
         self.usage.return_value.free = 1024**3
         self.module.cleanup()
@@ -288,7 +377,67 @@ class CleanupTest(unittest.TestCase):
         ]
         with self.assertRaises(subprocess.CalledProcessError):
             self.module.cleanup()
-        self.assertEqual(self.commands, [])
+        self.assertEqual(
+            self.commands, [("ps", "-aq"), ("rm", "-f", "container")]
+        )
+
+    def test_containers_are_removed_before_view_then_checkout(self):
+        from unittest.mock import patch
+
+        order = []
+        original_docker = self.module.docker
+        original_exists = self.module.Path.exists
+
+        def observed_docker(*args):
+            order.append(("docker", *args))
+            return original_docker(*args)
+
+        def observed_run(args, **kwargs):
+            order.append(tuple(args))
+            return type("Result", (), {"returncode": 1})()
+
+        with (
+            patch.object(self.module, "docker", observed_docker),
+            patch.object(
+                self.module.Path,
+                "exists",
+                lambda path: str(path) == "/usr/local/sbin/gem5-resource-view"
+                or original_exists(path),
+            ),
+        ):
+            self.run.side_effect = observed_run
+            self.module.cleanup()
+        remove = order.index(("docker", "rm", "-f", "container"))
+        release = order.index(
+            ("sudo", "-n", "/usr/local/sbin/gem5-resource-view", "cleanup-all")
+        )
+        checkout = order.index(("sudo", "-n", "rm", "-rf", "--", "_work"))
+        self.assertLess(remove, release)
+        self.assertLess(release, checkout)
+
+    def test_view_cleanup_failure_preserves_checkout_and_stops_pruning(self):
+        from unittest.mock import patch
+
+        original_exists = self.module.Path.exists
+        self.run.side_effect = [
+            type("Result", (), {"returncode": 1})(),
+            subprocess.CalledProcessError(1, "resource-view"),
+        ]
+        with (
+            patch.object(
+                self.module.Path,
+                "exists",
+                lambda path: str(path) == "/usr/local/sbin/gem5-resource-view"
+                or original_exists(path),
+            ),
+            self.assertRaises(subprocess.CalledProcessError),
+        ):
+            self.module.cleanup()
+        self.assertEqual(
+            self.commands, [("ps", "-aq"), ("rm", "-f", "container")]
+        )
+        self.assertEqual(self.run.call_count, 2)
+        self.assertEqual(self.run.call_args.args[0][-1], "cleanup-all")
 
 
 class MigrationTest(unittest.TestCase):

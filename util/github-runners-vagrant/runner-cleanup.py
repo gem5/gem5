@@ -33,6 +33,13 @@ import shutil
 import subprocess
 from pathlib import Path
 
+CI_IMAGE = "ghcr.io/gem5/ubuntu-26.04_all-dependencies:latest"
+
+
+def eviction_order(image):
+    # CI uses this tag across jobs even when its build date is old.
+    return (CI_IMAGE in (image.get("RepoTags") or []), image["Created"])
+
 
 def docker(*args):
     return subprocess.check_output(["docker", *args], text=True).strip()
@@ -47,10 +54,15 @@ def cleanup():
         raise RuntimeError(
             "Refusing cleanup: a worker exists or its state is unavailable"
         )
-    subprocess.run(["sudo", "-n", "rm", "-rf", "--", "_work"], check=True)
     containers = docker("ps", "-aq").split()
     if containers:
         docker("rm", "-f", *containers)
+    resource_view = Path("/usr/local/sbin/gem5-resource-view")
+    if resource_view.exists():
+        subprocess.run(
+            ["sudo", "-n", str(resource_view), "cleanup-all"], check=True
+        )
+    subprocess.run(["sudo", "-n", "rm", "-rf", "--", "_work"], check=True)
     docker("volume", "prune", "--all", "--force")
     docker("network", "prune", "--force")
     docker("builder", "prune", "--all", "--force", "--keep-storage", "4GB")
@@ -77,7 +89,7 @@ def cleanup():
     cap = int(os.environ.get("RUNNER_IMAGE_CACHE_GIB", "32")) * 1024**3
     floor = int(os.environ.get("RUNNER_MIN_FREE_GIB", "20")) * 1024**3
     size = sum(image["Size"] for image in retained)
-    for image in sorted(retained, key=lambda item: item["Created"]):
+    for image in sorted(retained, key=eviction_order):
         if size <= cap and shutil.disk_usage(".").free >= floor:
             break
         if image["Id"] == health:
