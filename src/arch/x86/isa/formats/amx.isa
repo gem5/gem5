@@ -30,7 +30,7 @@ def template AmxDeclare {{
     class %(class_name)s : public %(base_class)s
     {
       private:
-        RegId srcRegIdxArr[4];
+        RegId srcRegIdxArr[10];
         RegId destRegIdxArr[8];
 
       public:
@@ -45,16 +45,11 @@ def template AmxConstructor {{
     %(class_name)s::%(class_name)s(ExtMachInst machInst) :
         %(base_class)s("%(mnemonic)s", machInst, %(op_class)s)
     {
-        %(set_reg_idx_arr)s;
-        %(constructor)s;
-    }
-}};
-
-def template AmxMemConstructor {{
-    %(class_name)s::%(class_name)s(ExtMachInst machInst) :
-        %(base_class)s("%(mnemonic)s", machInst, %(op_class)s)
-    {
-        %(set_reg_idx_arr)s;
+        setRegIdxArrays(
+            reinterpret_cast<RegIdArrayPtr>(
+                &std::remove_pointer_t<decltype(this)>::srcRegIdxArr),
+            reinterpret_cast<RegIdArrayPtr>(
+                &std::remove_pointer_t<decltype(this)>::destRegIdxArr));
         EmulEnv env(0, 0, machInst.opSize, machInst.addrSize,
                     machInst.stackSize);
         env.doModRM(machInst);
@@ -62,6 +57,96 @@ def template AmxMemConstructor {{
             setSrcRegIdx(_numSrcRegs++, env.base);
         if (env.index != int_reg::T0)
             setSrcRegIdx(_numSrcRegs++, env.index);
+        // STTILECFG consumes the current TILECFG.  Configuration producers
+        // define all TMMs; consuming all eight here also orders it after any
+        // older tile-memory instruction which may update start_row.
+        for (unsigned tile = 0; tile < AmxNumTiles; ++tile)
+            setSrcRegIdx(_numSrcRegs++, matRegClass[tile]);
+        %(constructor)s;
+    }
+}};
+
+def template AmxTdpbConstructor {{
+    %(class_name)s::%(class_name)s(ExtMachInst machInst) :
+        %(base_class)s("%(mnemonic)s", machInst, %(op_class)s)
+    {
+        setRegIdxArrays(
+            reinterpret_cast<RegIdArrayPtr>(
+                &std::remove_pointer_t<decltype(this)>::srcRegIdxArr),
+            reinterpret_cast<RegIdArrayPtr>(
+                &std::remove_pointer_t<decltype(this)>::destRegIdxArr));
+        setDestRegIdx(_numDestRegs++, matRegClass[machInst.modRM.reg]);
+        _numTypedDestRegs[MatRegClass]++;
+        setSrcRegIdx(_numSrcRegs++, matRegClass[machInst.modRM.reg]);
+        setSrcRegIdx(_numSrcRegs++, matRegClass[machInst.modRM.rm]);
+        setSrcRegIdx(_numSrcRegs++, matRegClass[machInst.vex.v & 7]);
+        flags[IsMatrix] = true;
+        %(constructor)s;
+    }
+}};
+
+def template AmxTileZeroConstructor {{
+    %(class_name)s::%(class_name)s(ExtMachInst machInst) :
+        %(base_class)s("%(mnemonic)s", machInst, %(op_class)s)
+    {
+        setRegIdxArrays(
+            reinterpret_cast<RegIdArrayPtr>(
+                &std::remove_pointer_t<decltype(this)>::srcRegIdxArr),
+            reinterpret_cast<RegIdArrayPtr>(
+                &std::remove_pointer_t<decltype(this)>::destRegIdxArr));
+        setDestRegIdx(_numDestRegs++, matRegClass[machInst.modRM.reg]);
+        _numTypedDestRegs[MatRegClass]++;
+        // TILEZERO does not read its old value architecturally, but this
+        // source carries the TILECFG producer dependency in O3.
+        setSrcRegIdx(_numSrcRegs++, matRegClass[machInst.modRM.reg]);
+        flags[IsMatrix] = true;
+        %(constructor)s;
+    }
+}};
+
+def template AmxAllTilesConstructor {{
+    %(class_name)s::%(class_name)s(ExtMachInst machInst) :
+        %(base_class)s("%(mnemonic)s", machInst, %(op_class)s)
+    {
+        setRegIdxArrays(
+            reinterpret_cast<RegIdArrayPtr>(
+                &std::remove_pointer_t<decltype(this)>::srcRegIdxArr),
+            reinterpret_cast<RegIdArrayPtr>(
+                &std::remove_pointer_t<decltype(this)>::destRegIdxArr));
+        for (unsigned tile = 0; tile < AmxNumTiles; ++tile) {
+            setDestRegIdx(_numDestRegs++, matRegClass[tile]);
+            _numTypedDestRegs[MatRegClass]++;
+        }
+        flags[IsMatrix] = true;
+        flags[IsSerializeBefore] = true;
+        flags[IsSerializeAfter] = true;
+        %(constructor)s;
+    }
+}};
+
+def template AmxAllTilesMemConstructor {{
+    %(class_name)s::%(class_name)s(ExtMachInst machInst) :
+        %(base_class)s("%(mnemonic)s", machInst, %(op_class)s)
+    {
+        setRegIdxArrays(
+            reinterpret_cast<RegIdArrayPtr>(
+                &std::remove_pointer_t<decltype(this)>::srcRegIdxArr),
+            reinterpret_cast<RegIdArrayPtr>(
+                &std::remove_pointer_t<decltype(this)>::destRegIdxArr));
+        EmulEnv env(0, 0, machInst.opSize, machInst.addrSize,
+                    machInst.stackSize);
+        env.doModRM(machInst);
+        if (env.base != int_reg::T0)
+            setSrcRegIdx(_numSrcRegs++, env.base);
+        if (env.index != int_reg::T0)
+            setSrcRegIdx(_numSrcRegs++, env.index);
+        for (unsigned tile = 0; tile < AmxNumTiles; ++tile) {
+            setDestRegIdx(_numDestRegs++, matRegClass[tile]);
+            _numTypedDestRegs[MatRegClass]++;
+        }
+        flags[IsMatrix] = true;
+        flags[IsSerializeBefore] = true;
+        flags[IsSerializeAfter] = true;
         %(constructor)s;
     }
 }};
@@ -91,7 +176,14 @@ def template AmxDisassembly {{
 def format AmxInst(code, *opt_flags) {{
     iop = InstObjParams(name, Name, 'X86ISA::X86StaticInst', code, opt_flags)
     header_output = AmxDeclare.subst(iop)
-    decoder_output = AmxConstructor.subst(iop)
+    if name.startswith('tdpb'):
+        decoder_output = AmxTdpbConstructor.subst(iop)
+    elif name == 'tilezero':
+        decoder_output = AmxTileZeroConstructor.subst(iop)
+    elif name == 'tilerelease':
+        decoder_output = AmxAllTilesConstructor.subst(iop)
+    else:
+        decoder_output = AmxConstructor.subst(iop)
     decoder_output += AmxDisassembly.subst(iop)
     decode_block = BasicDecode.subst(iop)
     exec_output = AmxExecute.subst(iop)
@@ -101,7 +193,7 @@ def template AmxMemDeclare {{
     class %(class_name)s : public %(base_class)s
     {
       private:
-        RegId srcRegIdxArr[4];
+        RegId srcRegIdxArr[10];
         RegId destRegIdxArr[8];
 
       public:
@@ -116,6 +208,74 @@ def template AmxMemDeclare {{
     };
 }};
 
+def template AmxTileMemDeclare {{
+    class %(class_name)s : public %(base_class)s
+    {
+      private:
+        RegId srcRegIdxArr[4];
+        RegId destRegIdxArr[8];
+
+      public:
+        %(class_name)s(ExtMachInst machInst);
+        Fault execute(ExecContext *, trace::InstRecord *) const override;
+        Fault initiateAcc(ExecContext *,
+                          trace::InstRecord *) const override;
+        Fault completeAcc(PacketPtr, ExecContext *,
+                          trace::InstRecord *) const override;
+        Fault completeAccFault(PacketPtr, unsigned, const Fault &,
+                               ExecContext *,
+                               trace::InstRecord *) const override;
+        std::string generateDisassembly(Addr pc,
+                const loader::SymbolTable *symtab) const override;
+    };
+}};
+
+def template AmxTileLoadConstructor {{
+    %(class_name)s::%(class_name)s(ExtMachInst machInst) :
+        %(base_class)s("%(mnemonic)s", machInst, %(op_class)s)
+    {
+        setRegIdxArrays(
+            reinterpret_cast<RegIdArrayPtr>(
+                &std::remove_pointer_t<decltype(this)>::srcRegIdxArr),
+            reinterpret_cast<RegIdArrayPtr>(
+                &std::remove_pointer_t<decltype(this)>::destRegIdxArr));
+        setDestRegIdx(_numDestRegs++, matRegClass[machInst.modRM.reg]);
+        _numTypedDestRegs[MatRegClass]++;
+        setSrcRegIdx(_numSrcRegs++, matRegClass[machInst.modRM.reg]);
+        EmulEnv env(0, 0, machInst.opSize, machInst.addrSize,
+                    machInst.stackSize);
+        env.doModRM(machInst);
+        if (env.base != int_reg::T0)
+            setSrcRegIdx(_numSrcRegs++, env.base);
+        if (env.index != int_reg::T0)
+            setSrcRegIdx(_numSrcRegs++, env.index);
+        flags[IsMatrix] = true;
+        %(constructor)s;
+    }
+}};
+
+def template AmxTileStoreConstructor {{
+    %(class_name)s::%(class_name)s(ExtMachInst machInst) :
+        %(base_class)s("%(mnemonic)s", machInst, %(op_class)s)
+    {
+        setRegIdxArrays(
+            reinterpret_cast<RegIdArrayPtr>(
+                &std::remove_pointer_t<decltype(this)>::srcRegIdxArr),
+            reinterpret_cast<RegIdArrayPtr>(
+                &std::remove_pointer_t<decltype(this)>::destRegIdxArr));
+        setSrcRegIdx(_numSrcRegs++, matRegClass[machInst.modRM.reg]);
+        EmulEnv env(0, 0, machInst.opSize, machInst.addrSize,
+                    machInst.stackSize);
+        env.doModRM(machInst);
+        if (env.base != int_reg::T0)
+            setSrcRegIdx(_numSrcRegs++, env.base);
+        if (env.index != int_reg::T0)
+            setSrcRegIdx(_numSrcRegs++, env.index);
+        flags[IsMatrix] = true;
+        %(constructor)s;
+    }
+}};
+
 def template AmxLdExecute {{
     Fault
     %(class_name)s::execute(ExecContext *xc,
@@ -124,12 +284,12 @@ def template AmxLdExecute {{
         Fault fault = amxRequireEnabled(xc->tcBase());
         if (fault != NoFault)
             return fault;
-        fault = amxCheckEncoding(machInst, false);
+        fault = amxCheckEncoding(machInst, false, false, false);
         if (fault != NoFault)
             return fault;
 
         Addr ea;
-        fault = amxComputeEA(xc, this, machInst, ea);
+        fault = amxComputeEA(xc, this, machInst, 0, ea);
         if (fault != NoFault)
             return fault;
         uint8_t buf[AmxTileConfigBytes];
@@ -137,7 +297,10 @@ def template AmxLdExecute {{
         fault = xc->readMem(ea, buf, AmxTileConfigBytes, 0, byte_enable);
         if (fault != NoFault)
             return fault;
-        return amxApplyTileConfig(xc->tcBase(), buf);
+        fault = amxApplyTileConfig(xc->tcBase(), buf);
+        if (fault == NoFault)
+            amxZeroAllTiles(xc, this);
+        return fault;
     }
 }};
 
@@ -149,12 +312,12 @@ def template AmxLdInitiateAcc {{
         Fault fault = amxRequireEnabled(xc->tcBase());
         if (fault != NoFault)
             return fault;
-        fault = amxCheckEncoding(machInst, false);
+        fault = amxCheckEncoding(machInst, false, false, false);
         if (fault != NoFault)
             return fault;
 
         Addr ea;
-        fault = amxComputeEA(xc, this, machInst, ea);
+        fault = amxComputeEA(xc, this, machInst, 0, ea);
         if (fault != NoFault)
             return fault;
         return initiateMemRead(xc, traceData, ea, AmxTileConfigBytes, 0);
@@ -166,14 +329,18 @@ def template AmxLdCompleteAcc {{
     %(class_name)s::completeAcc(PacketPtr pkt, ExecContext *xc,
             trace::InstRecord *traceData) const
     {
-        return amxApplyTileConfig(xc->tcBase(), pkt->getConstPtr<uint8_t>());
+        Fault fault = amxApplyTileConfig(
+            xc->tcBase(), pkt->getConstPtr<uint8_t>());
+        if (fault == NoFault)
+            amxZeroAllTiles(xc, this);
+        return fault;
     }
 }};
 
 def format AmxLdTileCfgInst(*opt_flags) {{
     iop = InstObjParams(name, Name, 'X86ISA::X86StaticInst', '', opt_flags)
     header_output = AmxMemDeclare.subst(iop)
-    decoder_output = AmxMemConstructor.subst(iop)
+    decoder_output = AmxAllTilesMemConstructor.subst(iop)
     decoder_output += AmxDisassembly.subst(iop)
     decode_block = BasicDecode.subst(iop)
     exec_output = AmxLdExecute.subst(iop)
@@ -189,12 +356,12 @@ def template AmxStExecute {{
         Fault fault = amxRequireEnabled(xc->tcBase());
         if (fault != NoFault)
             return fault;
-        fault = amxCheckEncoding(machInst, false);
+        fault = amxCheckEncoding(machInst, false, false, false);
         if (fault != NoFault)
             return fault;
 
         Addr ea;
-        fault = amxComputeEA(xc, this, machInst, ea);
+        fault = amxComputeEA(xc, this, machInst, 0, ea);
         if (fault != NoFault)
             return fault;
         uint8_t buf[AmxTileConfigBytes] = {};
@@ -213,12 +380,12 @@ def template AmxStInitiateAcc {{
         Fault fault = amxRequireEnabled(xc->tcBase());
         if (fault != NoFault)
             return fault;
-        fault = amxCheckEncoding(machInst, false);
+        fault = amxCheckEncoding(machInst, false, false, false);
         if (fault != NoFault)
             return fault;
 
         Addr ea;
-        fault = amxComputeEA(xc, this, machInst, ea);
+        fault = amxComputeEA(xc, this, machInst, 0, ea);
         if (fault != NoFault)
             return fault;
         uint8_t buf[AmxTileConfigBytes] = {};
@@ -241,10 +408,139 @@ def template AmxStCompleteAcc {{
 def format AmxStTileCfgInst(*opt_flags) {{
     iop = InstObjParams(name, Name, 'X86ISA::X86StaticInst', '', opt_flags)
     header_output = AmxMemDeclare.subst(iop)
-    decoder_output = AmxMemConstructor.subst(iop)
+    decoder_output = AmxConstructor.subst(iop)
     decoder_output += AmxDisassembly.subst(iop)
     decode_block = BasicDecode.subst(iop)
     exec_output = AmxStExecute.subst(iop)
     exec_output += AmxStInitiateAcc.subst(iop)
     exec_output += AmxStCompleteAcc.subst(iop)
+}};
+
+def template AmxTileLoadExecute {{
+    Fault
+    %(class_name)s::execute(ExecContext *xc,
+            trace::InstRecord *traceData) const
+    {
+        Fault fault = amxRequireEnabled(xc->tcBase());
+        if (fault != NoFault)
+            return fault;
+        return amxTileLoad(xc, this, machInst);
+    }
+}};
+
+def template AmxTileLoadT1Execute {{
+    Fault
+    %(class_name)s::execute(ExecContext *xc,
+            trace::InstRecord *traceData) const
+    {
+        Fault fault = amxRequireEnabled(xc->tcBase());
+        if (fault != NoFault)
+            return fault;
+        return amxTileLoadT1(xc, this, machInst);
+    }
+}};
+
+def template AmxTileStoreExecute {{
+    Fault
+    %(class_name)s::execute(ExecContext *xc,
+            trace::InstRecord *traceData) const
+    {
+        Fault fault = amxRequireEnabled(xc->tcBase());
+        if (fault != NoFault)
+            return fault;
+        return amxTileStore(xc, this, machInst);
+    }
+}};
+
+def template AmxTileLoadInitiateAcc {{
+    Fault
+    %(class_name)s::initiateAcc(ExecContext *xc,
+            trace::InstRecord *traceData) const
+    {
+        return amxInitiateTileLoad(xc, this, machInst);
+    }
+}};
+
+def template AmxTileLoadCompleteAcc {{
+    Fault
+    %(class_name)s::completeAcc(PacketPtr pkt, ExecContext *xc,
+            trace::InstRecord *traceData) const
+    {
+        return amxCompleteTileLoad(pkt, xc, this);
+    }
+}};
+
+def template AmxTileLoadCompleteAccFault {{
+    Fault
+    %(class_name)s::completeAccFault(PacketPtr pkt, unsigned fault_fragment,
+            const Fault &fault, ExecContext *xc,
+            trace::InstRecord *traceData) const
+    {
+        return amxFaultTileLoad(
+            pkt, fault_fragment, fault, xc, this, machInst);
+    }
+}};
+
+def template AmxTileStoreInitiateAcc {{
+    Fault
+    %(class_name)s::initiateAcc(ExecContext *xc,
+            trace::InstRecord *traceData) const
+    {
+        return amxInitiateTileStore(xc, this, machInst);
+    }
+}};
+
+def template AmxTileStoreCompleteAcc {{
+    Fault
+    %(class_name)s::completeAcc(PacketPtr pkt, ExecContext *xc,
+            trace::InstRecord *traceData) const
+    {
+        return amxCompleteTileStore(xc);
+    }
+}};
+
+def template AmxTileStoreCompleteAccFault {{
+    Fault
+    %(class_name)s::completeAccFault(PacketPtr pkt, unsigned fault_fragment,
+            const Fault &fault, ExecContext *xc,
+            trace::InstRecord *traceData) const
+    {
+        return amxFaultTileStore(fault_fragment, fault, xc, machInst);
+    }
+}};
+
+def format AmxTileLoadInst(*opt_flags) {{
+    iop = InstObjParams(name, Name, 'X86ISA::X86StaticInst', '', opt_flags)
+    header_output = AmxTileMemDeclare.subst(iop)
+    decoder_output = AmxTileLoadConstructor.subst(iop)
+    decoder_output += AmxDisassembly.subst(iop)
+    decode_block = BasicDecode.subst(iop)
+    exec_output = AmxTileLoadExecute.subst(iop)
+    exec_output += AmxTileLoadInitiateAcc.subst(iop)
+    exec_output += AmxTileLoadCompleteAcc.subst(iop)
+    exec_output += AmxTileLoadCompleteAccFault.subst(iop)
+}};
+
+def format AmxTileLoadT1Inst(*opt_flags) {{
+    iop = InstObjParams(name, Name, 'X86ISA::X86StaticInst', '', opt_flags)
+    header_output = AmxTileMemDeclare.subst(iop)
+    decoder_output = AmxTileLoadConstructor.subst(iop)
+    decoder_output += AmxDisassembly.subst(iop)
+    decode_block = BasicDecode.subst(iop)
+    exec_output = AmxTileLoadT1Execute.subst(iop)
+    exec_output += AmxTileLoadInitiateAcc.subst(iop)
+    exec_output += AmxTileLoadCompleteAcc.subst(iop)
+    exec_output += AmxTileLoadCompleteAccFault.subst(iop)
+}};
+
+def format AmxTileStoreInst(*opt_flags) {{
+    iop = InstObjParams(name, Name, 'X86ISA::X86StaticInst', '', opt_flags)
+    header_output = AmxTileMemDeclare.subst(iop)
+    decoder_output = AmxTileStoreConstructor.subst(iop)
+    decoder_output += AmxDisassembly.subst(iop)
+    decode_block = BasicDecode.subst(iop)
+    exec_output = AmxTileStoreExecute.subst(iop)
+    exec_output += AmxTileStoreInitiateAcc.subst(iop)
+    exec_output += AmxTileStoreCompleteAcc.subst(iop)
+    exec_output += AmxTileStoreCompleteAccFault.subst(iop)
 }};

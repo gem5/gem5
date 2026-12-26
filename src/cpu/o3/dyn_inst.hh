@@ -46,6 +46,7 @@
 #include <list>
 #include <queue>
 #include <string>
+#include <vector>
 
 #include "base/refcnt.hh"
 #include "base/trace.hh"
@@ -129,6 +130,15 @@ class DynInst : public ExecContext, public RefCounted
     /** Completes the access.  Only valid for memory operations. */
     Fault completeAcc(PacketPtr pkt);
 
+    void setMultiFragmentFault(const uint8_t *data, size_t size,
+                               unsigned fragment, const Fault &fault);
+    bool
+    hasMultiFragmentFault() const
+    {
+        return multiFragmentFaultPending;
+    }
+    void publishMultiFragmentFault();
+
     /** The sequence number of the instruction. */
     InstSeqNum seqNum = 0;
 
@@ -145,6 +155,11 @@ class DynInst : public ExecContext, public RefCounted
 
     /** The kind of fault this instruction has generated. */
     Fault fault = NoFault;
+
+    std::vector<uint8_t> multiFragmentFaultData;
+    unsigned multiFragmentFaultIndex = 0;
+    Fault multiFragmentFault = NoFault;
+    bool multiFragmentFaultPending = false;
 
     /** InstRecord that tracks this instructions. */
     trace::InstRecord *traceData = nullptr;
@@ -405,11 +420,18 @@ class DynInst : public ExecContext, public RefCounted
     Fault initiateMemRead(Addr addr, unsigned size, Request::Flags flags,
             const std::vector<bool> &byte_enable) override;
 
+    Fault
+    initiateMemReadFragments(const MultiFragmentRequest &request,
+                             const uint8_t *initial_data = nullptr) override;
+
     Fault initiateMemMgmtCmd(Request::Flags flags) override;
 
     Fault writeMem(uint8_t *data, unsigned size, Addr addr,
                    Request::Flags flags, uint64_t *res,
                    const std::vector<bool> &byte_enable) override;
+
+    Fault writeMemFragments(const uint8_t *data,
+                            const MultiFragmentRequest &request) override;
 
     Fault initiateMemAMO(Addr addr, unsigned size, Request::Flags flags,
                          AtomicOpFunctorPtr amo_op) override;
