@@ -159,7 +159,7 @@ def template VConfExecute {{
         trace::InstRecord *traceData) const
     {
         auto tc = xc->tcBase();
-        bool set_dirty = false;
+        bool set_dirty = true;
         bool check_vill = false;
         Fault update_fault = updateVPUStatus(
             xc, machInst, set_dirty, check_vill);
