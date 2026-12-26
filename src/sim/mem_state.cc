@@ -28,6 +28,7 @@
 
 #include "sim/mem_state.hh"
 
+#include <algorithm>
 #include <cassert>
 
 #include "arch/generic/mmu.hh"
@@ -170,7 +171,9 @@ MemState::updateBrkRegion(Addr old_brk, Addr new_brk)
 
 void
 MemState::mapRegion(Addr start_addr, Addr length,
-                    const std::string& region_name, int sim_fd, Addr offset)
+                    const std::string &region_name,
+                    std::shared_ptr<MappedFileBacking> backing, Addr offset,
+                    int bus_signal)
 {
     DPRINTF(Vma, "memstate: creating vma (%s) [0x%x - 0x%x]\n",
             region_name.c_str(), start_addr, start_addr + length);
@@ -185,7 +188,8 @@ MemState::mapRegion(Addr start_addr, Addr length,
      * Record the region in our list structure.
      */
     _vmaList.emplace_back(AddrRange(start_addr, start_addr + length),
-                          _pageBytes, region_name, sim_fd, offset);
+                          _pageBytes, region_name, backing, offset,
+                          bus_signal);
 }
 
 void
@@ -383,6 +387,36 @@ MemState::remapRegion(Addr start_addr, Addr new_start_addr, Addr length)
     } while (length > 0);
 }
 
+uint64_t
+MemState::writablePrefix(Addr addr, uint64_t size) const
+{
+    uint64_t bytes = 0;
+    auto *pt = _ownerProcess->pTable;
+    while (bytes < size && addr + bytes >= addr) {
+        const Addr va = addr + bytes;
+        if (const auto *entry = pt->lookup(va)) {
+            if (entry->flags & EmulationPageTable::ReadOnly) {
+                break;
+            }
+        } else {
+            // Mirror fixupFault's VMA and stack growth checks. Only
+            // the eventual copy should allocate a physical page.
+            const auto vma = std::find_if(
+                _vmaList.begin(), _vmaList.end(),
+                [va](const auto &region) { return region.contains(va); });
+            if (vma != _vmaList.end()) {
+                if (vma->faultSignal(va)) {
+                    break;
+                }
+            } else if (va >= _stackBase || va < _stackBase - _maxStackSize) {
+                break;
+            }
+        }
+        bytes += std::min(size - bytes, _pageBytes - pt->pageOffset(va));
+    }
+    return bytes;
+}
+
 bool
 MemState::fixupFault(Addr vaddr)
 {
@@ -392,6 +426,10 @@ MemState::fixupFault(Addr vaddr)
      */
     for (const auto &vma : _vmaList) {
         if (vma.contains(vaddr)) {
+            if (vma.faultSignal(vaddr)) {
+                return false;
+            }
+
             Addr vpage_start = roundDown(vaddr, _pageBytes);
             _ownerProcess->allocateMem(vpage_start, _pageBytes);
 
@@ -446,6 +484,18 @@ MemState::fixupFault(Addr vaddr)
     }
 
     return false;
+}
+
+int
+MemState::faultSignal(Addr vaddr) const
+{
+    for (const auto &vma : _vmaList) {
+        const int signal = vma.faultSignal(vaddr);
+        if (signal) {
+            return signal;
+        }
+    }
+    return 0;
 }
 
 Addr
