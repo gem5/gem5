@@ -48,6 +48,13 @@ class VirtIO9PBase(VirtIODeviceBase):
 
     queueSize = Param.Unsigned(32, "Output queue size (pages)")
     tag = Param.String("gem5", "Mount tag")
+    drainTimeout = Param.Unsigned(
+        60,
+        "Wall-clock seconds a drain waits for the 9P server to answer the "
+        "requests it flushes. gem5 exits if the server has not answered by "
+        "then, since it cannot checkpoint a request whose effect it does not "
+        "know. Only backends that flush on drain, such as VirtIO9PUfs, wait.",
+    )
 
 
 class VirtIO9PProxy(VirtIO9PBase):
@@ -74,3 +81,17 @@ class VirtIO9PSocket(VirtIO9PProxy):
 
     server = Param.String("127.0.0.1", "9P server address or host name")
     port = Param.String("564", "9P server port")
+
+
+class VirtIO9PUfs(VirtIO9PProxy):
+    type = "VirtIO9PUfs"
+    cxx_header = "dev/virtio/fs9pufs.hh"
+    cxx_class = "gem5::VirtIO9PUfs"
+
+    root = Param.String("Host directory to export through npfs/ufs")
+    confine = Param.Bool(
+        False,
+        "Make root the root directory of the server's worker threads, so "
+        "no path the guest sends can reach a host file outside it. This "
+        "needs the privilege to chroot; gem5 exits at startup without it.",
+    )

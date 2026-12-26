@@ -38,8 +38,10 @@
 #ifndef __DEV_VIRTIO_FS9P_HH__
 #define __DEV_VIRTIO_FS9P_HH__
 
+#include <chrono>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 
 #include "base/compiler.hh"
@@ -116,7 +118,27 @@ class VirtIO9PBase : public VirtIODeviceBase
     VirtIO9PBase(const Params &params);
     virtual ~VirtIO9PBase();
 
-    void readConfig(PacketPtr pkt, Addr cfgOffset);
+    void readConfig(PacketPtr pkt, Addr cfgOffset) override;
+
+    /** @{
+     * @name Draining and checkpointing
+     *
+     * A drain stops taking requests from the ring. If the backend can
+     * flush (flushOnDrain()), it also sends the server a Tflush for
+     * every request still there and waits, inside drain(), until each
+     * flush is answered. A request the server finished is answered to
+     * the guest as usual. A request that never ran, or that
+     * the flush interrupted before it had any effect, is held instead:
+     * drainResume() sends it again, after a restore if need be, so the
+     * guest never sees the drain. Without a flushing backend a drain
+     * completes at once, and requests at the server do not survive a
+     * checkpoint.
+     */
+    DrainState drain() override;
+    void drainResume() override;
+    void serialize(CheckpointOut &cp) const override;
+    void unserialize(CheckpointIn &cp) override;
+    /** @} */
 
   protected:
     /**
@@ -157,7 +179,9 @@ class VirtIO9PBase : public VirtIODeviceBase
             : VirtQueue(proxy, bo, size), parent(_parent) {}
         virtual ~FSQueue() {}
 
-        void onNotifyDescriptor(VirtDescriptor *desc);
+        /** Take new requests, unless a drain holds them in the ring */
+        void onNotify() override;
+        void onNotifyDescriptor(VirtDescriptor *desc) override;
 
         std::string name() const { return parent.name() + ".queue"; }
 
@@ -177,13 +201,58 @@ class VirtIO9PBase : public VirtIODeviceBase
      */
     virtual void recvTMsg(const P9MsgHeader &header, const uint8_t *data, size_t size) = 0;
     /**
-     * Send a 9p RPC message reply.
+     * Handle a 9p RPC message reply from the backend.
+     *
+     * A reply to a guest request goes to the guest, unless a drain
+     * flush interrupted the request before it had any effect; then the
+     * request is held for drainResume(). A reply to the device's own
+     * Tflush is consumed here.
      *
      * @param header 9p message header.
      * @param data Pointer to data in message.
      * @param size Size of data (excluding header)
      */
     void sendRMsg(const P9MsgHeader &header, const uint8_t *data, size_t size);
+
+    /**
+     * Whether drain() may flush the requests the server has not yet
+     * answered.
+     *
+     * A backend may only say yes if its server answers a flushed
+     * request before the Rflush that ends it, answers a queued request
+     * it drops with the Rflush alone, and interrupts a blocked request
+     * so that it fails with EINTR and no effect. The device relies on
+     * all three to tell which flushed requests it may send again, and
+     * on the third also to keep the wait in drain() short.
+     */
+    virtual bool
+    flushOnDrain() const
+    {
+        return false;
+    }
+
+    /** A host-time limit on waiting for the server */
+    using Deadline = std::chrono::steady_clock::time_point;
+
+    /**
+     * Pass the server's next reply to sendRMsg(), waiting for it no
+     * later than deadline. drain() calls it, when flushOnDrain() is
+     * true, until nothing is left at the server. If the deadline passes
+     * first, or the connection fails, it exits through serverFailed().
+     */
+    virtual void awaitReply(Deadline deadline) = 0;
+
+    /**
+     * Exit because the connection to the server failed; why says how.
+     * The message names the requests and flushes still at the server,
+     * and says whether a drain was under way. The device cannot learn
+     * whether those requests took effect, so it can neither answer the
+     * guest nor send them again after a checkpoint.
+     */
+    [[noreturn]] void serverFailed(const std::string &why) const;
+
+    /** How long drain() waits for the server to answer, in host time */
+    const std::chrono::seconds drainTimeout;
 
     /**
      * Dump a 9p RPC message on the debug output
@@ -195,6 +264,25 @@ class VirtIO9PBase : public VirtIODeviceBase
     void dumpMsg(const P9MsgHeader &header, const uint8_t *data, size_t size);
 
   private:
+    /** Read the request in desc and pass it to the backend */
+    void forwardRequest(VirtDescriptor *desc);
+    /** Write a reply into the request's chain and return it to the guest */
+    void deliverReply(VirtDescriptor *desc, const P9MsgHeader &header,
+                      const uint8_t *data, size_t size);
+    /** Return a request the guest flushed, which gets no reply */
+    void releaseAbandoned(P9Tag tag);
+
+    /** Send the server a Tflush for each request a drain may abandon */
+    void flushRequests();
+    /** Send the server a Tflush for the request with tag oldtag */
+    void sendFlush(P9Tag oldtag);
+    /** Whether a drain flush is outstanding for the request tag */
+    bool isDrainFlushed(P9Tag tag) const;
+    /** A tag no request, held request or flush is using */
+    P9Tag freeTag() const;
+    /** Move a pending request, if still pending, to the held set */
+    void holdRequest(P9Tag tag);
+
     /**
      * Map between 9p transaction tags and descriptors where they
      * appeared.
@@ -205,6 +293,16 @@ class VirtIO9PBase : public VirtIODeviceBase
      * and replies, which we use here to find the relevant descriptor.
      */
     std::map<P9Tag, VirtDescriptor *> pendingTransactions;
+
+    /** The device's outstanding drain flushes: flush tag to flushed tag */
+    std::map<P9Tag, P9Tag> drainFlushes;
+
+    /**
+     * Requests taken from the ring that a drain left without effect at
+     * the server: tag to the index of the chain's first descriptor.
+     * drainResume() sends them again.
+     */
+    std::map<P9Tag, VirtDescriptor::Index> heldRequests;
 };
 
 struct VirtIO9PProxyParams;
@@ -229,8 +327,22 @@ class VirtIO9PProxy : public VirtIO9PBase
     void recvTMsg(const P9MsgHeader &header, const uint8_t *data,
                   size_t size) override;
 
-    /** Notification of pending data from server */
-    void serverDataReady();
+    /**
+     * Notification of pending data from the server on fd.
+     *
+     * Reads every reply already queued on fd: SIGIO is not queued, so a
+     * single poll event can stand for several replies, and one left
+     * unread would wait for the server's next message.
+     *
+     * @param fd Descriptor the server's replies arrive on.
+     */
+    void serverDataReady(int fd);
+
+    /** Read the server's next reply, waiting until deadline at most */
+    void awaitReply(Deadline deadline) override;
+
+    /** The descriptor the server's replies arrive on */
+    virtual int replyFd() const = 0;
 
     /**
      * Read data from the server behind the proxy.
@@ -258,12 +370,16 @@ class VirtIO9PProxy : public VirtIO9PBase
      *
      * This method calls read until exactly len number of bytes has
      * been read. A read() call is retried if the underlying syscall
-     * was interrupted.
+     * was interrupted. With a deadline, it waits for each part of the
+     * data only until then. It exits through serverFailed() if the
+     * deadline passes, the server closes the connection, or a read
+     * fails.
      *
      * @param data Memory location to store results in.
      * @param len Number of bytes to read.
+     * @param deadline When to stop waiting, if ever.
      */
-    void readAll(uint8_t *data, size_t len);
+    void readAll(uint8_t *data, size_t len, std::optional<Deadline> deadline);
     /**
      * Convenience function that writes exactly len bytes.
      *
@@ -285,7 +401,20 @@ class VirtIO9PProxy : public VirtIO9PBase
      * that we do not, and cannot, track the complete state across
      * host and guest.
      */
-     bool deviceUsed;
+    bool deviceUsed;
+
+  private:
+    /**
+     * Read one reply from the server and hand it to sendRMsg(),
+     * waiting until deadline at most, if one is given.
+     */
+    void readReply(std::optional<Deadline> deadline);
+
+    /**
+     * Wait until the server has data to read, exiting through
+     * serverFailed() if it has none by deadline.
+     */
+    void waitForData(Deadline deadline);
 };
 
 struct VirtIO9PDiodParams;
@@ -301,7 +430,7 @@ class VirtIO9PDiod : public VirtIO9PProxy
     VirtIO9PDiod(const Params &params);
     virtual ~VirtIO9PDiod();
 
-    void startup();
+    void startup() override;
 
   protected:
     /**
@@ -309,8 +438,15 @@ class VirtIO9PDiod : public VirtIO9PProxy
      */
     void startDiod();
 
-    ssize_t read(uint8_t *data, size_t len);
-    ssize_t write(const uint8_t *data, size_t len);
+    ssize_t read(uint8_t *data, size_t len) override;
+    ssize_t write(const uint8_t *data, size_t len) override;
+
+    int
+    replyFd() const override
+    {
+        return fd_from_diod;
+    }
+
     /** Kill the diod child process at the end of the simulation */
     void terminateDiod();
 
@@ -353,7 +489,7 @@ class VirtIO9PSocket : public VirtIO9PProxy
     VirtIO9PSocket(const Params &params);
     virtual ~VirtIO9PSocket();
 
-    void startup();
+    void startup() override;
 
   protected:
     /**
@@ -364,8 +500,14 @@ class VirtIO9PSocket : public VirtIO9PProxy
     /** 9p server disconnect notification */
     void socketDisconnect();
 
-    ssize_t read(uint8_t *data, size_t len);
-    ssize_t write(const uint8_t *data, size_t len);
+    ssize_t read(uint8_t *data, size_t len) override;
+    ssize_t write(const uint8_t *data, size_t len) override;
+
+    int
+    replyFd() const override
+    {
+        return fdSocket;
+    }
 
   private:
     class SocketDataEvent : public PollEvent
