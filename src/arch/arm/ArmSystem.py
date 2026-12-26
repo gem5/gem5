@@ -489,6 +489,11 @@ class ArmSystem(System):
 
     multi_proc = Param.Bool(True, "Multiprocessor system?")
     gic_cpu_addr = Param.Addr(0, "Addres of the GIC CPU interface")
+    numa_memory_node_ids = VectorParam.UInt32(
+        [],
+        "NUMA node id of each range in mem_ranges, in the same order. "
+        "When empty, no NUMA information is added to the device tree",
+    )
     reset_addr = Param.Addr(0x0, "Reset address (ARMv8)")
     auto_reset_addr = Param.Bool(
         True,
@@ -542,7 +547,7 @@ class ArmSystem(System):
         # creating a node called '/' which will then be merged with the
         # root instead of appended.
 
-        def generateMemNode(mem_range):
+        def generateMemNode(mem_range, numa_node_id=None):
             node = FdtNode(f"memory@{int(mem_range.start):x}")
             node.append(FdtPropertyStrings("device_type", ["memory"]))
             node.append(
@@ -552,6 +557,8 @@ class ArmSystem(System):
                     + state.sizeCells(mem_range.size()),
                 )
             )
+            if numa_node_id is not None:
+                node.append(FdtPropertyWords("numa-node-id", [numa_node_id]))
             return node
 
         root = FdtNode("/")
@@ -559,8 +566,16 @@ class ArmSystem(System):
         root.append(state.sizeCellsProperty())
 
         # Add memory nodes
-        for mem_range in self.mem_ranges:
-            root.append(generateMemNode(mem_range))
+        numa_ids = [int(n) for n in self.numa_memory_node_ids]
+        if numa_ids and len(numa_ids) != len(self.mem_ranges):
+            raise ValueError(
+                "numa_memory_node_ids must have one entry per mem_ranges "
+                f"range ({len(numa_ids)} != {len(self.mem_ranges)})"
+            )
+        for i, mem_range in enumerate(self.mem_ranges):
+            root.append(
+                generateMemNode(mem_range, numa_ids[i] if numa_ids else None)
+            )
 
         for node in self.recurseDeviceTree(state):
             # Merge root nodes instead of adding them (for children
