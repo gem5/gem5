@@ -369,6 +369,7 @@ CPU::tick()
 {
     DPRINTF(O3CPU, "\n\nO3CPU: Ticking main, O3CPU.\n");
     assert(!switchedOut());
+    assert(!resetHolding());
     assert(drainState() != DrainState::Drained);
 
     ++baseStats.numCycles;
@@ -755,6 +756,13 @@ CPU::drain()
     // Wake the CPU and record activity so everything can drain out if
     // the CPU was not able to immediately drain.
     if (!isCpuDrained())  {
+        // Draining needs the CPU to tick, which is not allowed while reset
+        // is held.
+        panic_if(resetHolding(),
+                 "%s: Cannot drain while reset is held with instructions in "
+                 "flight.",
+                 name());
+
         // If a thread is suspended, wake it up so it can be drained
         for (auto t : threadContexts) {
             if (t->status() == gem5::ThreadContext::Suspended){
@@ -1365,6 +1373,11 @@ CPU::wakeup(ThreadID tid)
 {
     if (thread[tid]->status() != gem5::ThreadContext::Suspended)
         return;
+
+    if (resetHolding()) {
+        DPRINTF(Quiesce, "[tid:%i] CPU in reset, not waking processor\n", tid);
+        return;
+    }
 
     wakeCPU();
 
