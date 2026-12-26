@@ -1608,6 +1608,8 @@ std::unordered_map<MiscRegNum64, MiscRegIndex> miscRegNumToIdx{
     { MiscRegNum64(1, 3, 7, 5, 1), MISCREG_IC_IVAU_Xt },
     { MiscRegNum64(1, 3, 7, 10, 1), MISCREG_DC_CVAC_Xt },
     { MiscRegNum64(1, 3, 7, 11, 1), MISCREG_DC_CVAU_Xt },
+    { MiscRegNum64(1, 3, 7, 12, 1), MISCREG_DC_CVAP_Xt },
+    { MiscRegNum64(1, 3, 7, 13, 1), MISCREG_DC_CVADP_Xt },
     { MiscRegNum64(1, 3, 7, 14, 1), MISCREG_DC_CIVAC_Xt },
     { MiscRegNum64(1, 4, 7, 8, 0), MISCREG_AT_S1E2R_Xt },
     { MiscRegNum64(1, 4, 7, 8, 1), MISCREG_AT_S1E2W_Xt },
@@ -1903,7 +1905,12 @@ std::unordered_map<MiscRegNum64, MiscRegIndex> miscRegNumToIdx{
     { MiscRegNum64(3, 0, 10, 2, 2), MISCREG_PIRE0_EL1 },
     { MiscRegNum64(3, 0, 10, 2, 3), MISCREG_PIR_EL1 },
     { MiscRegNum64(3, 0, 10, 3, 0), MISCREG_AMAIR_EL1 },
+    { MiscRegNum64(3, 0, 10, 4, 0), MISCREG_LORSA_EL1 },
+    { MiscRegNum64(3, 0, 10, 4, 1), MISCREG_LOREA_EL1 },
+    { MiscRegNum64(3, 0, 10, 4, 2), MISCREG_LORN_EL1 },
+    { MiscRegNum64(3, 0, 10, 4, 3), MISCREG_LORC_EL1 },
     { MiscRegNum64(3, 0, 10, 4, 4), MISCREG_MPAMIDR_EL1 },
+    { MiscRegNum64(3, 0, 10, 4, 7), MISCREG_LORID_EL1 },
     { MiscRegNum64(3, 0, 10, 5, 0), MISCREG_MPAM1_EL1 },
     { MiscRegNum64(3, 0, 10, 5, 1), MISCREG_MPAM0_EL1 },
     { MiscRegNum64(3, 0, 10, 5, 3), MISCREG_MPAMSM_EL1 },
@@ -1968,6 +1975,7 @@ std::unordered_map<MiscRegNum64, MiscRegIndex> miscRegNumToIdx{
     { MiscRegNum64(3, 3, 4, 2, 0), MISCREG_NZCV },
     { MiscRegNum64(3, 3, 4, 2, 1), MISCREG_DAIF },
     { MiscRegNum64(3, 3, 4, 2, 2), MISCREG_SVCR },
+    { MiscRegNum64(3, 3, 4, 2, 6), MISCREG_SSBS },
     { MiscRegNum64(3, 3, 4, 4, 0), MISCREG_FPCR },
     { MiscRegNum64(3, 3, 4, 4, 1), MISCREG_FPSR },
     { MiscRegNum64(3, 3, 4, 5, 0), MISCREG_DSPSR_EL0 },
@@ -2397,6 +2405,65 @@ faultHcrFgtInstEL1(const MiscRegLUTEntry &entry,
     }
 }
 
+// Gate an existing fault callback on at least one extension in Exts.
+template <auto cb, ArmExtension... Exts>
+Fault
+faultIfExt(const MiscRegLUTEntry &entry, ThreadContext *tc,
+           const MiscRegOp64 &inst)
+{
+    if (!(HaveExt(tc, Exts) || ...)) {
+        return inst.undefined();
+    }
+    return cb(entry, tc, inst);
+}
+
+// undef_in_secure is false only for LORID_EL1, which is readable in Secure
+// state at EL1-EL3 per Arm ARM DDI 0487.
+template <bool read, auto r_bitfield, bool undef_in_secure = true>
+Fault
+faultLorEL1(const MiscRegLUTEntry &entry, ThreadContext *tc,
+            const MiscRegOp64 &inst)
+{
+    if (!HaveExt(tc, ArmExtension::FEAT_LOR)) {
+        return inst.undefined();
+    }
+    const SCR scr = tc->readMiscReg(MISCREG_SCR_EL3);
+    if constexpr (undef_in_secure) {
+        if (ArmSystem::haveEL(tc, EL3) && !scr.ns) {
+            return inst.undefined();
+        }
+    }
+    if (auto fault =
+            faultHcrFgtEL1<read, &HCR::tlor, r_bitfield>(entry, tc, inst);
+        fault != NoFault) {
+        return fault;
+    }
+    if (ArmSystem::haveEL(tc, EL3) && scr.tlor) {
+        return inst.generateTrap(EL3);
+    }
+    return NoFault;
+}
+
+template <bool undef_in_secure = true>
+Fault
+faultLorEL2(const MiscRegLUTEntry &entry, ThreadContext *tc,
+            const MiscRegOp64 &inst)
+{
+    if (!HaveExt(tc, ArmExtension::FEAT_LOR)) {
+        return inst.undefined();
+    }
+    const SCR scr = tc->readMiscReg(MISCREG_SCR_EL3);
+    if constexpr (undef_in_secure) {
+        if (ArmSystem::haveEL(tc, EL3) && !scr.ns) {
+            return inst.undefined();
+        }
+    }
+    if (ArmSystem::haveEL(tc, EL3) && scr.tlor) {
+        return inst.generateTrap(EL3);
+    }
+    return NoFault;
+}
+
 /**
  * Template helper for fine grained traps at EL1
  * for TLBI *NXS instructions
@@ -2481,6 +2548,10 @@ Fault
 faultCvacEL0(const MiscRegLUTEntry &entry, ThreadContext *tc,
              const MiscRegOp64 &inst)
 {
+    if (!FullSystem) {
+        return NoFault;
+    }
+
     const SCTLR sctlr = tc->readMiscReg(MISCREG_SCTLR_EL1);
     const SCTLR sctlr2 = tc->readMiscReg(MISCREG_SCTLR_EL2);
     const HCR hcr = tc->readMiscReg(MISCREG_HCR_EL2);
@@ -5716,6 +5787,8 @@ ISA::initializeMiscRegMetadata()
                         release->has(ArmExtension::FEAT_SME) ? 0x1 : 0x0;
           pfr1_el1.mpamFrac = release->has(ArmExtension::FEAT_MPAM) ?
               0x1 : 0x0;
+          pfr1_el1.ssbs = release->has(ArmExtension::FEAT_SSBS2) ? 0x2 :
+                          release->has(ArmExtension::FEAT_SSBS) ? 0x1 : 0x0;
           return pfr1_el1;
       }())
       .unserialize(0)
@@ -5800,6 +5873,9 @@ ISA::initializeMiscRegMetadata()
               release->has(ArmExtension::FEAT_FRINTTS) ? 0x1 : 0x0;
           isar1_el1.bf16 = release->has(ArmExtension::FEAT_EBF16) ? 0x2 :
                            (release->has(ArmExtension::FEAT_BF16) ? 0x1 : 0x0);
+          isar1_el1.sb = release->has(ArmExtension::FEAT_SB) ? 0x1 : 0x0;
+          isar1_el1.dpb = release->has(ArmExtension::FEAT_DPB2) ? 0x2 :
+                          release->has(ArmExtension::FEAT_DPB) ? 0x1 : 0x0;
           return isar1_el1;
       }())
       .serializing(false)
@@ -5833,6 +5909,7 @@ ISA::initializeMiscRegMetadata()
             release->has(ArmExtension::FEAT_VMID16) ? 0x2 : 0x0;
           mmfr1_el1.vh = release->has(ArmExtension::FEAT_VHE) ? 0x1 : 0x0;
           mmfr1_el1.hpds = release->has(ArmExtension::FEAT_HPDS) ? 0x1 : 0x0;
+          mmfr1_el1.lo = release->has(ArmExtension::FEAT_LOR) ? 0x1 : 0x0;
           mmfr1_el1.pan = release->has(ArmExtension::FEAT_PAN) ? 0x1 : 0x0;
           mmfr1_el1.hcx = release->has(ArmExtension::FEAT_HCX) ? 0x1 : 0x0;
           mmfr1_el1.afp = release->has(ArmExtension::FEAT_AFP) ? 0x1 : 0x0;
@@ -6159,6 +6236,9 @@ ISA::initializeMiscRegMetadata()
       .exceptUserMode();
     InitReg(MISCREG_UAO)
       .allPrivileges().exceptUserMode();
+    InitReg(MISCREG_SSBS)
+      .allPrivileges(release->has(ArmExtension::FEAT_SSBS2))
+      .serializing(false);
     InitReg(MISCREG_NZCV)
       .allPrivileges();
     InitReg(MISCREG_DAIF)
@@ -6321,6 +6401,20 @@ ISA::initializeMiscRegMetadata()
       .faultWrite(EL0, faultPouEL0)
       .faultWrite(EL1, faultPouEL1<&HFGITR::dccvau>)
       .writes(1);
+    InitReg(MISCREG_DC_CVAP_Xt)
+        .faultWrite(EL0, faultIfExt<faultCvacEL0, ArmExtension::FEAT_DPB,
+                                    ArmExtension::FEAT_DPB2>)
+        .faultWrite(
+            EL1, faultIfExt<faultHcrFgtInstEL1<&HCR::tpc, &HFGITR::dccvap>,
+                            ArmExtension::FEAT_DPB, ArmExtension::FEAT_DPB2>)
+        .writes(release->has(ArmExtension::FEAT_DPB) ||
+                release->has(ArmExtension::FEAT_DPB2));
+    InitReg(MISCREG_DC_CVADP_Xt)
+        .faultWrite(EL0, faultIfExt<faultCvacEL0, ArmExtension::FEAT_DPB2>)
+        .faultWrite(
+            EL1, faultIfExt<faultHcrFgtInstEL1<&HCR::tpc, &HFGITR::dccvapd>,
+                            ArmExtension::FEAT_DPB2>)
+        .writes(release->has(ArmExtension::FEAT_DPB2));
     InitReg(MISCREG_DC_CIVAC_Xt)
       .faultWrite(EL0, faultCvacEL0)
       .faultWrite(EL1, faultHcrFgtInstEL1<&HCR::tpc, &HFGITR::dccivac>)
@@ -6780,6 +6874,45 @@ ISA::initializeMiscRegMetadata()
       .fault(EL2, defaultFaultE2H_EL2)
       .fault(EL3, defaultFaultE2H_EL3)
       .mapsTo(MISCREG_AMAIR0_NS, MISCREG_AMAIR1_NS);
+    {
+        const bool has_lor = release->has(ArmExtension::FEAT_LOR);
+        auto init_lor = [&](MiscRegIndex idx) {
+            return InitReg(idx)
+                .privNonSecure(has_lor)
+                .hypNonSecureRead(has_lor)
+                .hypNonSecureWrite(has_lor)
+                .monNonSecure(has_lor);
+        };
+        // LORID_EL1 resets to 0 (LR=0, LD=0), so LOR{SA,EA,N,C}_EL1 are
+        // RES0 (RAZ/WI) per Arm ARM.
+        init_lor(MISCREG_LORSA_EL1)
+            .raz()
+            .faultRead(EL1, faultLorEL1<true, &HFGTR::lorsaEL1>)
+            .faultWrite(EL1, faultLorEL1<false, &HFGTR::lorsaEL1>)
+            .fault(EL2, faultLorEL2<true>);
+        init_lor(MISCREG_LOREA_EL1)
+            .raz()
+            .faultRead(EL1, faultLorEL1<true, &HFGTR::loreaEL1>)
+            .faultWrite(EL1, faultLorEL1<false, &HFGTR::loreaEL1>)
+            .fault(EL2, faultLorEL2<true>);
+        init_lor(MISCREG_LORN_EL1)
+            .raz()
+            .faultRead(EL1, faultLorEL1<true, &HFGTR::lornEL1>)
+            .faultWrite(EL1, faultLorEL1<false, &HFGTR::lornEL1>)
+            .fault(EL2, faultLorEL2<true>);
+        init_lor(MISCREG_LORC_EL1)
+            .raz()
+            .faultRead(EL1, faultLorEL1<true, &HFGTR::lorcEL1>)
+            .faultWrite(EL1, faultLorEL1<false, &HFGTR::lorcEL1>)
+            .fault(EL2, faultLorEL2<true>);
+        init_lor(MISCREG_LORID_EL1)
+            .privSecureRead(has_lor)
+            .hypSecureRead(has_lor)
+            .monSecureRead(has_lor)
+            .writes(0)
+            .faultRead(EL1, faultLorEL1<true, &HFGTR::loridEL1, false>)
+            .faultRead(EL2, faultLorEL2<false>);
+    }
     InitReg(MISCREG_MAIR_EL2)
       .hyp().mon()
       .mapsTo(MISCREG_HMAIR0, MISCREG_HMAIR1);

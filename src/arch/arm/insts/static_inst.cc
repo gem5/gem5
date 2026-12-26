@@ -13,6 +13,7 @@
  * modified or unmodified, in source code or in binary form.
  *
  * Copyright (c) 2007-2008 The Florida State University
+ * Copyright 2026 Google LLC
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -1162,6 +1163,10 @@ ArmStaticInst::getPSTATEFromPSR(ThreadContext *tc, CPSR cpsr, CPSR spsr) const
         // aarch64
         new_cpsr.daif = spsr.daif;
         new_cpsr.uao = spsr.uao;
+        if (HaveExt(tc, ArmExtension::FEAT_SSBS) ||
+            HaveExt(tc, ArmExtension::FEAT_SSBS2)) {
+            new_cpsr.ssbs = spsr.ssbs;
+        }
     }
 
     SelfDebug *sd = ArmISA::ISA::getSelfDebug(tc);
