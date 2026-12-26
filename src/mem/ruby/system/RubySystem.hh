@@ -44,6 +44,7 @@
 #include "mem/ruby/slicc_interface/AbstractController.hh"
 #include "mem/ruby/slicc_interface/ProtocolInfo.hh"
 #include "mem/ruby/system/CacheRecorder.hh"
+#include "mem/ruby/system/LineTransitionHistory.hh"
 #include "params/RubySystem.hh"
 #include "sim/clocked_object.hh"
 
@@ -167,6 +168,7 @@ class RubySystem : public ClockedObject
     std::unique_ptr<ProtocolInfo> protocolInfo;
 
   public:
+    LineTransitionHistory lineTransitionHistory;
     Profiler* m_profiler;
     CacheRecorder* m_cache_recorder;
     std::vector<std::map<uint32_t, AbstractController *> > m_abstract_controls;

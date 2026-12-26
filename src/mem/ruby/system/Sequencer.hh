@@ -205,7 +205,7 @@ class Sequencer : public RubyPort
 
     virtual void print(std::ostream& out) const;
 
-    void markRemoved();
+    void markRemoved(Addr line_addr);
     void evictionCallback(Addr address);
     int coreId() const { return m_coreId; }
 
