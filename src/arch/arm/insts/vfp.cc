@@ -461,102 +461,82 @@ vcvtFpFpH(FPSCR &fpscr, bool flush, bool defaultNan,
         // Normalized or denormalized numbers.
 
         bool inexact = (extra != 0);
+        bool topOne = bits(extra, mWidth - 10 - 1);
+        bool restZeros = bits(extra, mWidth - 10 - 2, 0) == 0;
 
         if (exponent == 0) {
-            // Denormalized.
-            // If flush to zero is on, this shouldn't happen.
+            // Any non-zero FP32/FP64 subnormal has magnitude strictly below
+            // 2^-25 (half the minimum FP16 subnormal 2^-24).
             assert(!flush);
-
-            // Check for underflow
-            if (inexact || fpscr.ufe)
-                fpscr.ufc = 1;
-
-            // Handle rounding.
-            unsigned mode = rMode;
-            if ((mode == VfpRoundUpward && !neg && extra) ||
-                (mode == VfpRoundDown && neg && extra) ||
-                (mode == VfpRoundNearest &&
-                 (extra > (1 << 9) ||
-                  (extra == (1 << 9) && bits(mantissa, 0))))) {
-                mantissa++;
-            }
-
-            // See if the number became normalized after rounding.
-            if (mantissa == (1 << 10)) {
-                mantissa = 0;
-                exponent = 1;
-            }
-        } else {
-            // Normalized.
-
-            // We need to track the dropped bits differently since
-            // more can be dropped by denormalizing.
-            bool topOne = bits(extra, mWidth - 10 - 1);
-            bool restZeros = bits(extra, mWidth - 10 - 2, 0) == 0;
-
-            if (exponent <= (eHalfRange - 15)) {
-                // The result is too small. Denormalize.
-                mantissa |= (1 << 10);
-                while (mantissa && exponent <= (eHalfRange - 15)) {
-                    restZeros = restZeros && !topOne;
-                    topOne = bits(mantissa, 0);
-                    mantissa = mantissa >> 1;
-                    exponent++;
-                }
-                if (topOne || !restZeros)
-                    inexact = true;
-                exponent = 0;
-            } else {
-                // Change bias.
-                exponent -= (eHalfRange - 15);
-            }
-
-            if (exponent == 0 && (inexact || fpscr.ufe)) {
-                // Underflow
-                fpscr.ufc = 1;
-            }
-
-            // Handle rounding.
-            unsigned mode = rMode;
-            bool nonZero = topOne || !restZeros;
-            if ((mode == VfpRoundUpward && !neg && nonZero) ||
-                (mode == VfpRoundDown && neg && nonZero) ||
-                (mode == VfpRoundNearest && topOne &&
-                 (!restZeros || bits(mantissa, 0)))) {
-                mantissa++;
-            }
-
-            // See if we rounded up and need to bump the exponent.
-            if (mantissa == (1 << 10)) {
-                mantissa = 0;
+            mantissa = 0;
+            topOne = false;
+            restZeros = false;
+            inexact = true;
+        } else if (exponent <= (eHalfRange - 15)) {
+            // The result is too small. Denormalize.
+            mantissa |= (1 << 10);
+            // Keep shifting until the guard bit is also clear, so tiny
+            // values do not round up using a stale guard bit.
+            while ((mantissa || topOne) && exponent <= (eHalfRange - 15)) {
+                restZeros = restZeros && !topOne;
+                topOne = bits(mantissa, 0);
+                mantissa = mantissa >> 1;
                 exponent++;
             }
+            if (topOne || !restZeros) {
+                inexact = true;
+            }
+            exponent = 0;
+        } else {
+            // Change bias.
+            exponent -= (eHalfRange - 15);
+        }
 
-            // Deal with overflow
-            if (ahp) {
-                if (exponent >= 0x20) {
+        if (exponent == 0 && (inexact || fpscr.ufe)) {
+            // Underflow
+            fpscr.ufc = 1;
+        }
+
+        // Handle rounding.
+        unsigned mode = rMode;
+        bool nonZero = topOne || !restZeros;
+        if ((mode == VfpRoundUpward && !neg && nonZero) ||
+            (mode == VfpRoundDown && neg && nonZero) ||
+            (mode == VfpRoundNearest && topOne &&
+             (!restZeros || bits(mantissa, 0)))) {
+            mantissa++;
+        }
+
+        // See if we rounded up and need to bump the exponent.
+        if (mantissa == (1 << 10)) {
+            mantissa = 0;
+            exponent++;
+        }
+
+        // Deal with overflow
+        if (ahp) {
+            if (exponent >= 0x20) {
+                exponent = 0x1f;
+                mantissa = 0x3ff;
+                fpscr.ioc = 1;
+                // Suppress inexact exception.
+                inexact = false;
+            }
+        } else {
+            if (exponent >= 0x1f) {
+                if ((mode == VfpRoundNearest) ||
+                    (mode == VfpRoundUpward && !neg) ||
+                    (mode == VfpRoundDown && neg)) {
+                    // Overflow to infinity.
                     exponent = 0x1f;
+                    mantissa = 0;
+                } else {
+                    // Overflow to max normal.
+                    exponent = 0x1e;
                     mantissa = 0x3ff;
-                    fpscr.ioc = 1;
-                    // Suppress inexact exception.
-                    inexact = false;
                 }
-            } else {
-                if (exponent >= 0x1f) {
-                    if ((mode == VfpRoundNearest) ||
-                        (mode == VfpRoundUpward && !neg) ||
-                        (mode == VfpRoundDown && neg)) {
-                        // Overflow to infinity.
-                        exponent = 0x1f;
-                        mantissa = 0;
-                    } else {
-                        // Overflow to max normal.
-                        exponent = 0x1e;
-                        mantissa = 0x3ff;
-                    }
-                    fpscr.ofc = 1;
-                    inexact = true;
-                }
+                fpscr.ofc = 1;
+                inexact = true;
             }
         }
 
