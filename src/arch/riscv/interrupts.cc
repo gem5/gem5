@@ -36,11 +36,13 @@ namespace gem5
 namespace RiscvISA
 {
 
-Interrupts::Interrupts(const Params &p) : BaseInterrupts(p),
-                                          ip(0),
-                                          ie(0),
-                                          hvip(0),
-                                          nmi_cause(p.nmi_cause)
+Interrupts::Interrupts(const Params &p)
+    : BaseInterrupts(p),
+      ip(0),
+      ie(0),
+      hvip(0),
+      externalSeip(false),
+      nmi_cause(p.nmi_cause)
 {
     for (uint8_t i = 0;
         i < p.port_local_interrupt_pins_connection_count;
@@ -157,10 +159,14 @@ void
 Interrupts::post(int int_num, int index)
 {
     DPRINTF(Interrupt, "Interrupt %d:%d posted\n", int_num, index);
-    if (int_num != INT_NMI) {
-        ip[int_num] = true;
-    } else {
+    if (int_num == INT_NMI) {
         postNMI();
+    } else if (int_num == INT_EXT_SUPER) {
+        // Only the external interrupt controller drives SEIP through
+        // post(); software writes go to the SEIP bit in ip.
+        externalSeip = true;
+    } else {
+        ip[int_num] = true;
     }
 }
 
@@ -168,10 +174,12 @@ void
 Interrupts::clear(int int_num, int index)
 {
     DPRINTF(Interrupt, "Interrupt %d:%d cleared\n", int_num, index);
-    if (int_num != INT_NMI) {
-        ip[int_num] = false;
-    } else {
+    if (int_num == INT_NMI) {
         clearNMI();
+    } else if (int_num == INT_EXT_SUPER) {
+        externalSeip = false;
+    } else {
+        ip[int_num] = false;
     }
 }
 
@@ -180,6 +188,7 @@ Interrupts::clearAll()
 {
     DPRINTF(Interrupt, "All interrupts cleared\n");
     ip = 0;
+    externalSeip = false;
     clearNMI();
 }
 
@@ -198,6 +207,7 @@ Interrupts::serialize(CheckpointOut &cp) const
     SERIALIZE_SCALAR(ip_ulong);
     SERIALIZE_SCALAR(hvip_ulong);
     SERIALIZE_SCALAR(ie_ulong);
+    paramOut(cp, "external_seip", externalSeip);
 }
 
 void
@@ -212,6 +222,7 @@ Interrupts::unserialize(CheckpointIn &cp)
     hvip = hvip_ulong;
     UNSERIALIZE_SCALAR(ie_ulong);
     ie = ie_ulong;
+    paramIn(cp, "external_seip", externalSeip);
 }
 
 Port &

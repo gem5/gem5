@@ -368,6 +368,8 @@ def template CSRExecute {{
         %(op_rd)s;
 
         RegVal data = 0;
+        // Base for the read-modify-write of CSRRS/CSRRC
+        [[maybe_unused]] RegVal rmw_data = 0;
         auto lowestAllowedMode = (PrivilegeMode)bits(csr, 9, 8);
         auto pm = (PrivilegeMode)xc->readMiscReg(MISCREG_PRV);
 
@@ -430,6 +432,7 @@ def template CSRExecute {{
                     return hpm_fault;
             }
             data = rvZext(isa->readCSR(xc, csr));
+            rmw_data = rvZext(isa->csrRMWBase(csr, data));
         }
 
         %(code)s;
