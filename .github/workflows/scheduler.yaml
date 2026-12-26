@@ -21,13 +21,15 @@ on:
         - cron: 30 16 * * 2
         # Agentics maintenance at 4:30pm UTC on Friday.
         - cron: 30 16 * * 5
-
+        # Test Failure Doctor every two hours.
+        - cron: 0 */2 * * *
 permissions:
     actions: write
     contents: read  # Resolve the current develop commit.
 
 jobs:
     schedule-workflows:
+        if: github.event.schedule != '0 */2 * * *'
         runs-on: ubuntu-26.04
         timeout-minutes: 5
         strategy:
@@ -71,3 +73,45 @@ jobs:
                       gh workflow run "$WORKFLOW" --repo "$GITHUB_REPOSITORY" \
                           --ref develop
                   fi | tee -a "$GITHUB_STEP_SUMMARY"
+
+    test-failure-doctor:
+        if: github.event.schedule == '0 */2 * * *'
+        runs-on: ubuntu-26.04
+        timeout-minutes: 5
+        steps:
+            - name: Test Failure Doctor
+              shell: bash
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  GH_REPO: ${{ github.repository }}
+              run: |
+                  # Runs that completed within the past three hours.
+                  since=$(date -u -d '3 hours ago' +%Y-%m-%dT%H:%M:%SZ)
+                  created_after=$(date -u -d '7 days ago' +%Y-%m-%d)
+                  runs=$(
+                      set -o pipefail
+                      for workflow in ci-tests daily-tests weekly-tests \
+                                      compiler-tests; do
+                          gh api --paginate \
+                              "repos/${{ github.repository }}/actions/workflows/${workflow}.yaml/runs?status=completed&created=>=${created_after}&per_page=100" \
+                              --jq ".workflow_runs[]
+                                    | select(.updated_at > \"${since}\")
+                                    | [.id, .run_attempt] | @tsv" || exit 1
+                      done | sort -t "$(printf '\t')" -k1,1n
+                  ) || exit 1
+                  if [ -z "${runs}" ]; then
+                      echo "No completed test workflows since ${since}."
+                      exit 0
+                  else
+                      echo ${runs}
+                  fi
+                  run_ids=$(printf '%s\n' "${runs}" | cut -f1 | paste -sd, -)
+                  run_attempts=$(printf '%s\n' "${runs}" | cut -f2 | paste -sd, -)
+
+                  # Run the test-failure-doctor workflow
+                  gh workflow run test-failure-doctor.lock.yml --ref develop \
+                      --raw-field failed_workflow_ids="${run_ids}" \
+                      --raw-field failed_workflow_attempts="${run_attempts}" \
+                      >/dev/null
+                  echo "Test Failure Doctor scheduled on develop for" \
+                  "runs: ${run_ids} (attempts: ${run_attempts})"
