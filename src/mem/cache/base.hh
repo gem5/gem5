@@ -49,6 +49,7 @@
 
 #include <cassert>
 #include <cstdint>
+#include <span>
 #include <string>
 
 #include "base/addr_range.hh"
@@ -329,6 +330,18 @@ class BaseCache : public ClockedObject
         BaseCache &cache;
 
         CacheAccessorImpl(BaseCache &_cache) :cache(_cache) {}
+
+        std::span<const uint8_t>
+        getBlockData(Addr addr, bool is_secure) const override
+        {
+            const auto *blk = cache.tags->findBlock({addr, is_secure});
+            if (blk && blk->isSet(CacheBlk::ReadableBit) &&
+                blk->getWhenReady() <= curTick()) {
+                const unsigned offset = cache.tags->extractBlkOffset(addr);
+                return {blk->data + offset, cache.blkSize - offset};
+            }
+            return {};
+        }
 
         bool inCache(Addr addr, bool is_secure) const override
         { return cache.inCache(addr, is_secure); }

@@ -39,6 +39,8 @@
 #ifndef __MEM_CACHE_PROBE_ARG_HH__
 #define __MEM_CACHE_PROBE_ARG_HH__
 
+#include <span>
+
 #include "mem/packet.hh"
 
 namespace gem5
@@ -53,6 +55,13 @@ namespace gem5
 struct CacheAccessor
 {
     virtual ~CacheAccessor() = default;
+
+    /** Return readable bytes from addr to the end of its cache block. */
+    virtual std::span<const uint8_t>
+    getBlockData(Addr addr, bool is_secure) const
+    {
+        return {};
+    }
 
     /** Determine if address is in cache */
     virtual bool inCache(Addr addr, bool is_secure) const = 0;

@@ -48,6 +48,7 @@
 #define __MEM_CACHE_PREFETCH_BASE_HH__
 
 #include <cstdint>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -221,6 +222,13 @@ class Base : public ClockedObject
         bool isCacheMiss() const
         {
             return cacheMiss;
+        }
+
+        /** Return the request data, or an empty span if unavailable. */
+        std::span<const uint8_t>
+        getData() const
+        {
+            return {data, data ? size : 0};
         }
 
         /**
