@@ -178,7 +178,7 @@ _EXTENSION_REGISTRY = {
     "Svade": {"implemented": True, "isa": "svade"},
     "Svadu": {"implemented": True, "isa": "svadu"},
     "Svbare": {"implemented": True},
-    "Svinval": {"implemented": False},
+    "Svinval": {"implemented": True},
     "Svnapot": {
         "implemented": True,
         "isa": "svnapot",
