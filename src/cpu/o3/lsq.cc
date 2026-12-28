@@ -1764,15 +1764,23 @@ std::vector<NonContiguousDataRequest::Fragment>
 NonContiguousDataRequest::fragments(const DynInstPtr &inst,
                                     const LSQRequest *req)
 {
-    if (!req || !req->isNonContiguous()) {
-        return {Fragment{inst->effAddr, inst->effSize, 0}};
+    if (!req || !req->isSplit()) {
+        return {Fragment{inst->physEffAddr, inst->effSize, 0}};
     }
 
-    auto nc_req = static_cast<const NonContiguousDataRequest *>(req);
+    // Use the same translated pieces and data offsets as buildPackets().
+    // Only the prefix before the first translation fault accesses memory.
+    const auto *nc_req =
+        req->isNonContiguous()
+            ? static_cast<const NonContiguousDataRequest *>(req)
+            : nullptr;
     std::vector<Fragment> frags;
-    for (size_t i = 0; i < nc_req->_fragAddrs.size(); i++) {
-        frags.push_back(Fragment{nc_req->_fragAddrs[i], nc_req->_fragSizes[i],
-                                 nc_req->_fragOffsets[i]});
+    frags.reserve(req->_reqs.size());
+    for (size_t i = 0; i < req->_reqs.size() && !req->_fault[i]; ++i) {
+        const auto &part = req->_reqs[i];
+        const Addr offset =
+            nc_req ? nc_req->_reqOffsets[i] : part->getVaddr() - req->_addr;
+        frags.push_back({part->getPaddr(), part->getSize(), offset});
     }
     return frags;
 }
@@ -1789,9 +1797,9 @@ NonContiguousDataRequest::overlaps(const DynInstPtr &a, const DynInstPtr &b,
 
     const LSQRequest *a_req = a->savedRequest;
     const LSQRequest *b_req = b->savedRequest;
-    if (!(a_req && a_req->isNonContiguous()) &&
-        !(b_req && b_req->isNonContiguous())) {
-        return blocks_overlap(a->effAddr, a->effSize, b->effAddr, b->effSize);
+    if (!(a_req && a_req->isSplit()) && !(b_req && b_req->isSplit())) {
+        return blocks_overlap(a->physEffAddr, a->effSize, b->physEffAddr,
+                              b->effSize);
     }
 
     const auto a_frags = fragments(a, a_req);
@@ -1817,10 +1825,7 @@ NonContiguousDataRequest::forwardedBytes(const DynInstPtr &load_inst,
     const auto load_frags = fragments(load_inst, load_req);
     const auto store_frags = fragments(store_inst, store_req);
 
-    Addr load_size = 0;
-    for (const auto &l : load_frags) {
-        load_size = std::max(load_size, l.offset + l.size);
-    }
+    const auto load_size = load_req->_size;
     data.assign(load_size, 0);
     std::vector<bool> provided(load_size, false);
 
