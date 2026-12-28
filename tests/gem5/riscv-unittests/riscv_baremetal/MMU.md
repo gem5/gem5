@@ -10,7 +10,10 @@ and the local resource catalog.
 
 Each test runs on an atomic CPU with V disabled. Both walkers connect
 to the memory bus. The Sv39 A/D and PMP tests also run on a timing CPU.
-The H extension currently requires atomic operation.
+The Sv39 Svadu S-mode test also runs on O3. It stores through one
+virtual address and loads through another mapping of the same physical
+word, so the load must observe the older store even if it translates
+first. The H extension currently requires atomic operation.
 
 - Sv39 covers invalid leaves, reserved R/W/X combinations, non-leaf
   D/A/U bits, misaligned superpages, MXR, SUM and U/S permissions.

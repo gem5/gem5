@@ -69,18 +69,22 @@ atomic_only = (
     ("riscv-mmu-act-svnapot-sv39-svnapot-reserved-enc-umode-run", "1.0.0"),
 )
 
+svadu = ("riscv-mmu-act-svadu-sv39-svadu-smode-run", "1.0.0")
+
 # Exercise both synchronous and asynchronous A/D and PMP handling.
 atomic_and_timing = (
     ("riscv-mmu-act-pmp-sv-sv39-pmp-on-pte-smode-run", "1.0.0"),
     ("riscv-mmu-act-pmp-sv-sv39-pmp-on-pte-umode-run", "1.0.0"),
     ("riscv-mmu-act-svade-sv39-svade-smode-run", "1.0.0"),
-    ("riscv-mmu-act-svadu-sv39-svadu-smode-run", "1.0.0"),
+    svadu,
     ("riscv-mmu-act-svadu-sv39-svadu-fault-smode-run", "1.0.0"),
 )
 
 for cpu, workloads in (
     ("atomic", atomic_only + atomic_and_timing),
     ("timing", atomic_and_timing),
+    # Svadu stores and loads the same physical word through two mappings.
+    ("o3", (svadu,)),
 ):
     for workload_id, version in workloads:
         # ACT prints the mixed-case source name with underscores.
