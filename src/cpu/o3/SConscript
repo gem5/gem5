@@ -66,6 +66,9 @@ if env['CONF']['BUILD_ISA']:
     Source('free_list.cc')
     Source('ftq.cc')
     Source('fu_pool.cc')
+    GTest('fu_pool.test', 'fu_pool.test.cc', 'fu_pool.cc',
+        '../func_unit.cc', '../../base/types.cc',
+        with_tag('gem5 simobject'))
     Source('iew.cc')
     Source('inst_buffer.cc')
     Source('inst_queue.cc')
