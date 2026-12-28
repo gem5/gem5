@@ -80,6 +80,28 @@ atomic_and_timing = (
     ("riscv-mmu-act-svadu-sv39-svadu-fault-smode-run", "1.0.0"),
 )
 
+
+def register_test(cpu, workload_id, version, passed):
+    gem5_verify_config(
+        name=f"{workload_id}-{cpu}-bare-metal",
+        verifiers=(passed,),
+        fixtures=(),
+        config=str(here / "configs" / "riscv_baremetal.py"),
+        config_args=[
+            "--workload",
+            workload_id,
+            version,
+            "--resource-directory",
+            str(resource_dir),
+            f"--cpu={cpu}",
+            "--max-insts=100000",
+        ],
+        valid_isas=(constants.all_compiled_tag,),
+        valid_hosts=constants.supported_hosts,
+        length=constants.quick_tag,
+    )
+
+
 for cpu, workloads in (
     ("atomic", atomic_only + atomic_and_timing),
     ("timing", atomic_and_timing),
@@ -94,21 +116,16 @@ for cpu, workloads in (
             rf'^RVCP-SUMMARY: TEST PASSED - Test File "(?i:{source})-00\.S"$',
             ("system.platform.terminal",),
         )
-        gem5_verify_config(
-            name=f"{workload_id}-{cpu}-bare-metal",
-            verifiers=(passed,),
-            fixtures=(),
-            config=str(here / "configs" / "riscv_baremetal.py"),
-            config_args=[
-                "--workload",
-                workload_id,
-                version,
-                "--resource-directory",
-                str(resource_dir),
-                f"--cpu={cpu}",
-                "--max-insts=100000",
-            ],
-            valid_isas=(constants.all_compiled_tag,),
-            valid_hosts=constants.supported_hosts,
-            length=constants.quick_tag,
-        )
+        register_test(cpu, workload_id, version, passed)
+
+
+# The ELFs check the loaded data. Check the LSQ counters too so a load
+# that simply waits for memory cannot silently bypass the intended path.
+for workload_id, version, stat in (
+    ("riscv-o3-split-replay-run", "1.0.0", r"memOrderViolation\s+[1-9]\d*"),
+    ("riscv-o3-split-forward-run", "1.0.0", r"forwLoads\s+2"),
+):
+    passed = verifier.MatchFileRegex(
+        rf"^system\.cpu\.lsq0\.{stat}\s", ("stats.txt",)
+    )
+    register_test("o3", workload_id, version, passed)

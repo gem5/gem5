@@ -98,7 +98,11 @@ args = parser.parse_args()
 
 
 def set_bare_metal_workload(
-    system, binary, riscv_profile=None, extra_extensions=None
+    system,
+    binary,
+    riscv_profile=None,
+    extra_extensions=None,
+    allow_misaligned=False,
 ):
     """Configure the CPU and boot a bare-metal ELF without an OS."""
     isa = system.cpu.isa[0]
@@ -112,6 +116,8 @@ def set_bare_metal_workload(
                     "Hypervisor page table walks require the atomic CPU."
                 )
             isa.privilege_mode_set = "MHSU"
+    if allow_misaligned:
+        system.cpu.mmu.pma_checker.misaligned = system.mem_ranges
     path = binary.get_local_path()
     system.workload = RiscvBareMetal(
         bootloader=path, semihosting=RiscvSemihosting(cmd_line=path)
@@ -172,6 +178,12 @@ system.cpu.dcache_port = system.membus.cpu_side_ports
 system.cpu.createInterruptController()
 system.cpu.createThreads()
 
+uncacheable_range = [
+    *system.platform._on_chip_ranges(),
+    *system.platform._off_chip_ranges(),
+]
+system.cpu.mmu.pma_checker = PMAChecker(uncacheable=uncacheable_range)
+
 if args.workload:
     workload_id, version = args.workload
     workload = obtain_resource(
@@ -190,12 +202,6 @@ else:
 system.cpu.mmu.connectWalkerPorts(
     system.membus.cpu_side_ports, system.membus.cpu_side_ports
 )
-
-uncacheable_range = [
-    *system.platform._on_chip_ranges(),
-    *system.platform._off_chip_ranges(),
-]
-system.cpu.mmu.pma_checker = PMAChecker(uncacheable=uncacheable_range)
 
 system.mem_ctrl = MemCtrl()
 system.mem_ctrl.dram = DDR3_1600_8x8(range=system.mem_ranges[0])
