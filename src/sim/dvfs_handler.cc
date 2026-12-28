@@ -80,15 +80,13 @@ DVFSHandler::DVFSHandler(const Params &p)
 
         // Create a dedicated event slot per known domain ID
         UpdateEvent *event = &updatePerfLevelEvents[domain_id];
+        event->dvfsHandler = this;
         event->domainIDToSet = d->domainID();
 
         // Add domain ID to the list of domains
         domainIDList.push_back(d->domainID());
     }
-    UpdateEvent::dvfsHandler = this;
 }
-
-DVFSHandler *DVFSHandler::UpdateEvent::dvfsHandler;
 
 DVFSHandler::DomainID
 DVFSHandler::domainID(uint32_t index) const
@@ -240,9 +238,10 @@ DVFSHandler::unserialize(CheckpointIn &cp)
     UNSERIALIZE_CONTAINER(perf_levels);
     UNSERIALIZE_CONTAINER(whens);
 
-    for (size_t i = 0; i < domain_ids.size(); ++i) {;
+    for (size_t i = 0; i < domain_ids.size(); ++i) {
         UpdateEvent *event = &updatePerfLevelEvents[domain_ids[i]];
 
+        event->dvfsHandler = this;
         event->domainIDToSet = domain_ids[i];
         event->perfLevelToSet = perf_levels[i];
 
@@ -250,7 +249,6 @@ DVFSHandler::unserialize(CheckpointIn &cp)
         if (whens[i])
             schedule(event, whens[i]);
     }
-    UpdateEvent::dvfsHandler = this;
 }
 
 } // namespace gem5
