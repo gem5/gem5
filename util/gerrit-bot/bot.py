@@ -30,6 +30,13 @@ import json
 import sys
 import time
 
+if __name__ == "__main__":
+    print(
+        "warning: The gem5 Gerrit bot is deprecated and "
+        "may be removed in a future release.",
+        file=sys.stderr,
+    )
+
 from gerrit import GerritResponseParser as Parser
 from gerrit import GerritRestAPI
 

@@ -25,6 +25,7 @@
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 import argparse
+import sys
 
 
 def parse_gitcookies_line(raw):
@@ -54,6 +55,11 @@ def parse_gitcookies(input_path):
 
 
 if __name__ == "__main__":
+    print(
+        "warning: The Gerrit bot setup script is deprecated and "
+        "may be removed in a future release.",
+        file=sys.stderr,
+    )
     parser = argparse.ArgumentParser(
         description=(
             "Extract username and password from .gitcookies"
