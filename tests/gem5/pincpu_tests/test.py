@@ -44,8 +44,12 @@ def _pin_available():
     not register them.
     """
     pin_dir = os.environ.get("PIN_DIR") or joinpath(
-        os.path.dirname(os.path.abspath(__file__)), "..", "..", "..",
-        "ext", "pin",
+        os.path.dirname(os.path.abspath(__file__)),
+        "..",
+        "..",
+        "..",
+        "ext",
+        "pin",
     )
     return os.path.isfile(joinpath(pin_dir, "pin"))
 
