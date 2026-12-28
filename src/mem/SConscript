@@ -134,6 +134,8 @@ if env['HAVE_DRAMSYS']:
 SimObject('MemChecker.py', sim_objects=['MemChecker', 'MemCheckerMonitor'])
 Source('mem_checker.cc')
 Source('mem_checker_monitor.cc')
+GTest('mem_checker.test', 'mem_checker.test.cc', 'mem_checker.cc',
+      with_tag('gem5 simobject'))
 
 DebugFlag('AddrRanges')
 DebugFlag('BaseXBar')
