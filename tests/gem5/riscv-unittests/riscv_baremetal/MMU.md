@@ -1,7 +1,7 @@
 # Scalar RISC-V page table tests
 
-`test_mmu.py` runs a subset of the RISC-V Architectural Certification
-Tests (ACT4) in full-system mode. The `riscv-mmu-act-suite` resource
+`test_mmu.py` runs a subset of the [RISC-V Architectural Certification
+Tests][act] (ACT4) in full-system mode. The `riscv-mmu-act-suite` resource
 groups 33 workloads at version `1.0.0`. Each workload pins a single ELF
 and supplies its CPU profile and extensions. TestLib lists each workload ID
 and version so discovery works offline and each run fetches only its ELF.
@@ -53,4 +53,5 @@ Look for `[GSTAGE]` and walker `SwapReq` packets in `m5out/walker.trace`.
 The total number of swaps is in `system.membus.transDist::SwapReq` in
 `m5out/stats.txt`.
 
-[src]: https://github.com/gem5/gem5-resources/tree/a2faa7d77c06b39d685c1141f14e24409b87d7ae/src/riscv-mmu
+[act]: https://github.com/riscv/riscv-arch-test
+[src]: https://github.com/gem5/gem5-resources/tree/ad2eb7f0a24b0030d8709b7575274475a1c1dffc/src/riscv-mmu
