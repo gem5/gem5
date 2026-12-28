@@ -44,6 +44,16 @@ SimObject('PciDevice.py', sim_objects=[
     'PciBar', 'PciBarNone', 'PciIoBar', 'PciLegacyIoBar', 'PciMemBar',
     'PciMemUpperBar', 'PciDevice', 'PciEndpoint', 'PciType1Device'])
 Source('device.cc')
+
+# BAR configuration uses the endpoint's PIO port without issuing DMA.
+bar_test_sources = [
+    'device.cc', 'upstream.cc', 'up_down_bridge.cc', 'pci_bar_test_support.cc',
+    '../isa_fake.cc', '../../mem/bridge.cc', *pio_test_sources,
+    # Use the production fatal logger for the invalid aperture death tests.
+    '../../base/cprintf.cc', '../../base/hostinfo.cc', '../../base/logging.cc',
+]
+GTest('pci_mem_bar.test', 'pci_mem_bar.test.cc', *bar_test_sources,
+      skip_lib=True)
 DebugFlag('PciDevice')
 
 SimObject('PciUpstream.py', sim_objects=[

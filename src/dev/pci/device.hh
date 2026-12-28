@@ -12,6 +12,7 @@
  * modified or unmodified, in source code or in binary form.
  *
  * Copyright (c) 2004-2005 The Regents of The University of Michigan
+ * Copyright (c) 2026 The Regents of the University of California
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -175,7 +176,8 @@ class PciMemBar : public PciBar
 {
   private:
     BitUnion32(Bar)
-        Bitfield<31, 3> addr;
+        Bitfield<31, 4> addr;
+        Bitfield<3> prefetchable;
         SubBitUnion(type, 2, 1)
             Bitfield<2> wide;
             Bitfield<1> reserved;
@@ -192,8 +194,8 @@ class PciMemBar : public PciBar
     {
         _size = p.size;
         Bar bar = _size;
-        fatal_if(!_size || !isPowerOf2(_size) || bar.io || bar.type,
-                "Illegal size %d for bar %s.", _size, name());
+        fatal_if(_size < 16 || !isPowerOf2(_size) || bar.io || bar.type,
+                 "Illegal size %d for bar %s.", _size, name());
     }
 
     bool isMem() const override { return true; }
@@ -206,10 +208,11 @@ class PciMemBar : public PciBar
         // Set the fixed bits to their correct values.
         bar.type.wide = wide() ? 1 : 0;
         bar.type.reserved = 0;
+        bar.prefetchable = 0;
         bar.io = 0;
 
         // Keep track of our lower 32 bits.
-        _lower = bar.addr << 3;
+        _lower = bar.addr << 4;
 
         // Update our address.
         _addr = interface.memAddr(upper() + lower());
