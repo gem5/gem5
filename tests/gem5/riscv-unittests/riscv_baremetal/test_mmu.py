@@ -37,65 +37,68 @@ from testlib import (
 here = Path(__file__).parent
 resource_dir = config.bin_path or here.parent / "resources"
 
-# Enumerate the scalar ACT groups independently of the resource cache.
-# Missing binaries must fail their tests even on a clean CI machine.
-cases = (
-    "PMP_Sv_sv39_pmp_on_pte_Smode",
-    "PMP_Sv_sv39_pmp_on_pte_Umode",
-    "Sv_HSm_sv39x4_guest_faults_vs",
-    "Sv_H_sv39x4_g_pte",
-    "Sv_H_sv39x4_gpa_width",
-    "Sv_H_sv39x4_implicit",
-    "Sv_H_sv39x4_two_stage_vs",
-    "Sv_sv39_invalid_pte_Smode",
-    "Sv_sv39_misaligned_page_Smode",
-    "Sv_sv39_mstatus_mxr_Smode",
-    "Sv_sv39_mstatus_mxr_Umode",
-    "Sv_sv39_nleaf_pte_DAU_Smode",
-    "Sv_sv39_pte_reserved_rwx_Smode",
-    "Sv_sv39_spage_access_Umode",
-    "Sv_sv39_spage_mstatus_sum_set_Smode",
-    "Sv_sv39_svnapot_not_supported_Smode",
-    "Sv_sv39_upage_mstatus_sum_set_Smode",
-    "Sv_sv39_upage_mstatus_sum_unset_Smode",
-    "Sv_sv48_invalid_pte_Smode",
-    "Sv_sv48_misaligned_page_Smode",
-    "Sv_sv48_mstatus_mxr_Smode",
-    "Sv_sv57_invalid_pte_Smode",
-    "Sv_sv57_misaligned_page_Smode",
-    "Sv_sv57_mstatus_mxr_Smode",
-    "Svade_sv39_Svade_Smode",
-    "Svadu_H_sv39x4_g_adue",
-    "Svadu_H_sv39x4_implicit_adue",
-    "Svadu_sv39_Svadu_Smode",
-    "Svadu_sv39_Svadu_fault_Smode",
-    "Svnapot_sv39_Svnapot_Smode",
-    "Svnapot_sv39_Svnapot_Umode",
-    "Svnapot_sv39_Svnapot_reserved_enc_Smode",
-    "Svnapot_sv39_Svnapot_reserved_enc_Umode",
+# Pin the workload IDs and versions here so discovery works offline.
+atomic_only = (
+    ("riscv-mmu-act-sv-hsm-sv39x4-guest-faults-vs-run", "1.0.0"),
+    ("riscv-mmu-act-sv-h-sv39x4-g-pte-run", "1.0.0"),
+    ("riscv-mmu-act-sv-h-sv39x4-gpa-width-run", "1.0.0"),
+    ("riscv-mmu-act-sv-h-sv39x4-implicit-run", "1.0.0"),
+    ("riscv-mmu-act-sv-h-sv39x4-two-stage-vs-run", "1.0.0"),
+    ("riscv-mmu-act-sv-sv39-invalid-pte-smode-run", "1.0.0"),
+    ("riscv-mmu-act-sv-sv39-misaligned-page-smode-run", "1.0.0"),
+    ("riscv-mmu-act-sv-sv39-mstatus-mxr-smode-run", "1.0.0"),
+    ("riscv-mmu-act-sv-sv39-mstatus-mxr-umode-run", "1.0.0"),
+    ("riscv-mmu-act-sv-sv39-nleaf-pte-dau-smode-run", "1.0.0"),
+    ("riscv-mmu-act-sv-sv39-pte-reserved-rwx-smode-run", "1.0.0"),
+    ("riscv-mmu-act-sv-sv39-spage-access-umode-run", "1.0.0"),
+    ("riscv-mmu-act-sv-sv39-spage-mstatus-sum-set-smode-run", "1.0.0"),
+    ("riscv-mmu-act-sv-sv39-svnapot-not-supported-smode-run", "1.0.0"),
+    ("riscv-mmu-act-sv-sv39-upage-mstatus-sum-set-smode-run", "1.0.0"),
+    ("riscv-mmu-act-sv-sv39-upage-mstatus-sum-unset-smode-run", "1.0.0"),
+    ("riscv-mmu-act-sv-sv48-invalid-pte-smode-run", "1.0.0"),
+    ("riscv-mmu-act-sv-sv48-misaligned-page-smode-run", "1.0.0"),
+    ("riscv-mmu-act-sv-sv48-mstatus-mxr-smode-run", "1.0.0"),
+    ("riscv-mmu-act-sv-sv57-invalid-pte-smode-run", "1.0.0"),
+    ("riscv-mmu-act-sv-sv57-misaligned-page-smode-run", "1.0.0"),
+    ("riscv-mmu-act-sv-sv57-mstatus-mxr-smode-run", "1.0.0"),
+    ("riscv-mmu-act-svadu-h-sv39x4-g-adue-run", "1.0.0"),
+    ("riscv-mmu-act-svadu-h-sv39x4-implicit-adue-run", "1.0.0"),
+    ("riscv-mmu-act-svnapot-sv39-svnapot-smode-run", "1.0.0"),
+    ("riscv-mmu-act-svnapot-sv39-svnapot-umode-run", "1.0.0"),
+    ("riscv-mmu-act-svnapot-sv39-svnapot-reserved-enc-smode-run", "1.0.0"),
+    ("riscv-mmu-act-svnapot-sv39-svnapot-reserved-enc-umode-run", "1.0.0"),
 )
 
-for group in cases:
-    slug = group.lower().replace("_", "-")
-    stem = f"{group}-00"
-    # Exercise synchronous and asynchronous A/D and PMP handling.
-    # The H extension currently only supports atomic walks.
-    cpus = ("atomic",)
-    if group.startswith(("Svade_sv39_", "Svadu_sv39_", "PMP_Sv_")):
-        cpus = ("atomic", "timing")
-    for cpu in cpus:
+# Exercise both synchronous and asynchronous A/D and PMP handling.
+atomic_and_timing = (
+    ("riscv-mmu-act-pmp-sv-sv39-pmp-on-pte-smode-run", "1.0.0"),
+    ("riscv-mmu-act-pmp-sv-sv39-pmp-on-pte-umode-run", "1.0.0"),
+    ("riscv-mmu-act-svade-sv39-svade-smode-run", "1.0.0"),
+    ("riscv-mmu-act-svadu-sv39-svadu-smode-run", "1.0.0"),
+    ("riscv-mmu-act-svadu-sv39-svadu-fault-smode-run", "1.0.0"),
+)
+
+for cpu, workloads in (
+    ("atomic", atomic_only + atomic_and_timing),
+    ("timing", atomic_and_timing),
+):
+    for workload_id, version in workloads:
+        # ACT prints the mixed-case source name with underscores.
+        name = workload_id.removeprefix("riscv-mmu-act-").removesuffix("-run")
+        source = re.escape(name.replace("-", "_"))
         passed = verifier.MatchFileRegex(
-            rf'^RVCP-SUMMARY: TEST PASSED - Test File "{re.escape(stem)}\.S"$',
+            rf'^RVCP-SUMMARY: TEST PASSED - Test File "(?i:{source})-00\.S"$',
             ("system.platform.terminal",),
         )
         gem5_verify_config(
-            name=f"riscv-mmu-{group}-{cpu}-bare-metal",
+            name=f"{workload_id}-{cpu}-bare-metal",
             verifiers=(passed,),
             fixtures=(),
             config=str(here / "configs" / "riscv_baremetal.py"),
             config_args=[
                 "--workload",
-                f"riscv-mmu-act-{slug}-run",
+                workload_id,
+                version,
                 "--resource-directory",
                 str(resource_dir),
                 f"--cpu={cpu}",

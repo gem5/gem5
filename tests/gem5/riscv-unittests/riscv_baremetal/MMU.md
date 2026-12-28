@@ -3,8 +3,8 @@
 `test_mmu.py` runs a subset of the RISC-V Architectural Certification
 Tests (ACT4) in full-system mode. The `riscv-mmu-act-suite` resource
 groups 33 workloads at version `1.0.0`. Each workload pins a single ELF
-and supplies its CPU profile and extensions. TestLib names the workloads
-explicitly so discovery works offline and each run fetches only its ELF.
+and supplies its CPU profile and extensions. TestLib lists each workload ID
+and version so discovery works offline and each run fetches only its ELF.
 See [gem5-resources][src] for sources, build instructions, input groups
 and the local resource catalog.
 
@@ -25,8 +25,8 @@ The H extension currently requires atomic operation.
   faults and the interaction of `menvcfg.ADUE` with `henvcfg.ADUE`.
 
 ACT compares data and trap signatures against Sail results. A passing
-run requires a semihosting application exit with status 0 and the exact
-ACT pass summary for the requested source in `system.platform.terminal`.
+run requires a semihosting application exit with status 0 and the ACT
+pass summary for the requested source in `system.platform.terminal`.
 On failure check that file for ACT's signature diagnostics.
 
 From `tests/`, with `build/ALL/gem5.opt` built, run
@@ -42,7 +42,7 @@ To trace two-stage walks and PTE updates, run from the gem5 root
 build/ALL/gem5.opt --debug-flags=PageTableWalker,Faults,CoherentXBar \
     --debug-file=walker.trace \
     tests/gem5/riscv-unittests/riscv_baremetal/configs/riscv_baremetal.py \
-    --workload riscv-mmu-act-svadu-h-sv39x4-implicit-adue-run \
+    --workload riscv-mmu-act-svadu-h-sv39x4-implicit-adue-run 1.0.0 \
     --max-insts=100000
 ```
 

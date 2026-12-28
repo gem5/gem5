@@ -72,7 +72,12 @@ parser = argparse.ArgumentParser(
 )
 program = parser.add_mutually_exclusive_group(required=True)
 program.add_argument("binary", nargs="?", help="Local bare-metal binary path.")
-program.add_argument("--workload", help="Bare-metal workload resource ID.")
+program.add_argument(
+    "--workload",
+    nargs=2,
+    metavar=("ID", "VERSION"),
+    help="Bare-metal workload resource ID and version.",
+)
 parser.add_argument("--resource-directory", help="gem5 resource cache.")
 parser.add_argument(
     "--mem-size",
@@ -168,15 +173,16 @@ system.cpu.createInterruptController()
 system.cpu.createThreads()
 
 if args.workload:
+    workload_id, version = args.workload
     workload = obtain_resource(
-        args.workload,
-        resource_version="1.0.0",
+        workload_id,
+        resource_version=version,
         resource_directory=args.resource_directory,
     )
     if not isinstance(workload, WorkloadResource) or (
         workload.get_function_str() != "set_bare_metal_workload"
     ):
-        parser.error(f"Expected a bare-metal workload, got {args.workload}")
+        parser.error(f"Expected a bare-metal workload, got {workload_id}")
     set_bare_metal_workload(system, **workload.get_parameters())
 else:
     set_bare_metal_workload(system, BinaryResource(local_path=args.binary))
