@@ -54,6 +54,8 @@ bar_test_sources = [
 ]
 GTest('pci_mem_bar.test', 'pci_mem_bar.test.cc', *bar_test_sources,
       skip_lib=True)
+GTest('pci_io_bar.test', 'pci_io_bar.test.cc', *bar_test_sources,
+      skip_lib=True)
 DebugFlag('PciDevice')
 
 SimObject('PciUpstream.py', sim_objects=[
