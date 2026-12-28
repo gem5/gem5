@@ -1,5 +1,6 @@
 /*
  * Copyright 2023 Google, Inc
+ * Copyright (c) 2026 The Regents of the University of California
  * All rights reserved
  *
  * The license below extends only to copyright in the software and shall
@@ -71,7 +72,7 @@ MemBackdoorPtr
 BackdoorManager::getRevertedBackdoor(MemBackdoorPtr backdoor,
                                      const AddrRange &pkt_range)
 {
-    MemBackdoorPtr reverted_backdoor = findBackdoor(pkt_range);
+    MemBackdoorPtr reverted_backdoor = findBackdoor(backdoor, pkt_range);
     if (reverted_backdoor == nullptr) {
         reverted_backdoor = createRevertedBackdoor(backdoor, pkt_range);
     }
@@ -155,16 +156,19 @@ BackdoorManager::createRevertedBackdoor(MemBackdoorPtr backdoor,
 }
 
 MemBackdoorPtr
-BackdoorManager::findBackdoor(const AddrRange &pkt_range) const
+BackdoorManager::findBackdoor(MemBackdoorPtr source_backdoor,
+                              const AddrRange &pkt_range) const
 {
     Addr addr = pkt_range.start();
     Addr size = pkt_range.size();
-    for (const auto &pair : backdoorMap) {
-        for (const auto &backdoor : pair.second) {
-            if (backdoor->range().contains(addr) &&
-                backdoor->range().contains(addr + size - 1)) {
-                return backdoor.get();
-            }
+    auto source = backdoorMap.find(source_backdoor);
+    if (source == backdoorMap.end()) {
+        return nullptr;
+    }
+    for (const auto &backdoor : source->second) {
+        if (backdoor->range().contains(addr) &&
+            backdoor->range().contains(addr + size - 1)) {
+            return backdoor.get();
         }
     }
     return nullptr;

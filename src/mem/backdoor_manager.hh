@@ -1,5 +1,6 @@
 /*
  * Copyright 2023 Google, Inc
+ * Copyright (c) 2026 The Regents of the University of California
  * All rights reserved
  *
  * The license below extends only to copyright in the software and shall
@@ -81,7 +82,8 @@ class BackdoorManager
      * This function returns a created backdoor that fulfills the request, or
      * returns nullptr if there's no.
      */
-    MemBackdoorPtr findBackdoor(const AddrRange &pkt_range) const;
+    MemBackdoorPtr findBackdoor(MemBackdoorPtr source_backdoor,
+                                const AddrRange &pkt_range) const;
 
     std::vector<AddrRange> originalRanges;
     std::vector<AddrRange> remappedRanges;
