@@ -35,3 +35,5 @@ Source('skewed_associative.cc')
 
 GTest('set_associative.test', 'set_associative.test.cc',
       'set_associative.cc', with_tag('gem5 simobject'))
+GTest('skewed_associative.test', 'skewed_associative.test.cc',
+      'skewed_associative.cc', with_tag('gem5 simobject'))
