@@ -132,6 +132,10 @@ GTest('voltage_domain.test', 'voltage_domain.test.cc',
     'voltage_domain.cc', 'clock_domain.cc', 'simobject_stats_test.cc',
     '../base/statistics.cc', '../base/stats/info.cc',
     with_tag('gem5 simobject'))
+GTest('src_clock_domain.test', 'src_clock_domain.test.cc',
+    'clock_domain.cc', 'voltage_domain.cc', 'simobject_stats_test.cc',
+    '../base/statistics.cc', '../base/stats/info.cc',
+    with_tag('gem5 simobject'))
 
 SimObject('InstTracer.py', sim_objects=['InstTracer', 'InstDisassembler'])
 SimObject('Process.py', sim_objects=['Process', 'EmulatedDriver'])
