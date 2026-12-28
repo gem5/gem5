@@ -44,6 +44,7 @@ cases = (
     "PMP_Sv_sv39_pmp_on_pte_Umode",
     "Sv_HSm_sv39x4_guest_faults_vs",
     "Sv_H_sv39x4_g_pte",
+    "Sv_H_sv39x4_gpa_width",
     "Sv_H_sv39x4_implicit",
     "Sv_H_sv39x4_two_stage_vs",
     "Sv_sv39_invalid_pte_Smode",

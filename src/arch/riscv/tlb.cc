@@ -45,6 +45,7 @@
 #include "arch/riscv/reg_abi.hh"
 #include "arch/riscv/utility.hh"
 #include "base/inifile.hh"
+#include "base/logging.hh"
 #include "base/str.hh"
 #include "base/trace.hh"
 #include "cpu/thread_context.hh"
@@ -68,6 +69,8 @@ using namespace RiscvISA;
 //  RISC-V TLB
 //
 
+static constexpr unsigned VpnBits = 48;
+
 static Addr
 buildKey(Addr vpn, uint16_t asid)
 {
@@ -76,8 +79,10 @@ buildKey(Addr vpn, uint16_t asid)
     // The VPN in sv48 is up to 48-12=36 bits
     // The VPN in sv57 is up to 57-12=45 bits
     // So, shifting the ASID into the top 16 bits is safe.
-    assert(bits(vpn, 63, 48) == 0);
-    return (static_cast<Addr>(asid) << 48) | vpn;
+    gem5_assert(bits(vpn, 63, VpnBits) == 0,
+                "VPN %#x exceeds the %u-bit TLB key field for ASID %#x", vpn,
+                VpnBits, asid);
+    return (static_cast<Addr>(asid) << VpnBits) | vpn;
 }
 
 TLB::TLB(const Params &p)
@@ -388,7 +393,12 @@ TLB::doTranslate(const RequestPtr &req, ThreadContext *tc,
 
     TlbEntry *e = nullptr;
     if (!memaccess.bypassTLB()) {
-        e = lookup(vpn, satp.asid, mode, false);
+        // With vsatp Bare the GPA can extend into the ASID field of
+        // the TLB key. Leave such addresses to the G-stage walker,
+        // which checks the full address and raises a guest page fault.
+        if (!bits(vpn, 63, VpnBits)) {
+            e = lookup(vpn, satp.asid, mode, false);
+        }
         if (!e) {
             Fault fault = walker->start(tc, translation, req, mode);
             // Atomic translations have translation == nullptr
