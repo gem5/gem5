@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2021 The Regents of the University of California
+ * Copyright (c) 2026 The Regents of the University of California
  * Copyright (c) 2023 Google LLC
  * All rights reserved.
  *
@@ -76,46 +77,40 @@ PMP::pmpCheck(const RequestPtr &req, BaseMMU::Mode mode,
                 req->getPaddr());
     }
 
-    // match_index will be used to identify the pmp entry
-    // which matched for the given address
-    int match_index = -1;
+    // Use a wider type so an access near the end of the address space does
+    // not wrap while testing overlap and full coverage.
+    const __uint128_t access_start = req->getPaddr();
+    const __uint128_t access_end = access_start + req->getSize();
 
-    // all pmp entries need to be looked from the lowest to
-    // the highest number
+    // The lowest numbered entry matching any byte has priority. It must
+    // cover the whole access, even for an unlocked M-mode access.
     for (int i = 0; i < pmpTable.size(); i++) {
-        AddrRange pmp_range = pmpTable[i].pmpAddr;
-        if (pmp_range.contains(req->getPaddr()) &&
-                pmp_range.contains(req->getPaddr() + req->getSize() - 1)) {
-            // according to specs address is only matched,
-            // when (addr) and (addr + request_size - 1) are both
-            // within the pmp range
-            match_index = i;
+        const auto &entry = pmpTable[i];
+        if (pmpGetAField(entry.pmpCfg) == PMP_OFF ||
+            entry.pmpAddr.start() >= entry.pmpAddr.end() ||
+            access_start >= entry.pmpAddr.end() ||
+            access_end <= entry.pmpAddr.start()) {
+            continue;
         }
 
-        if ((match_index > -1)
-            && (PMP_OFF != pmpGetAField(pmpTable[match_index].pmpCfg))) {
-            uint8_t this_cfg = pmpTable[match_index].pmpCfg;
-
-            if ((pmode == PrivilegeMode::PRV_M) &&
-                                    (PMP_LOCK & this_cfg) == 0) {
-                return NoFault;
-            } else if ((mode == BaseMMU::Mode::Read) &&
-                                        (PMP_READ & this_cfg)) {
-                return NoFault;
-            } else if ((mode == BaseMMU::Mode::Write) &&
-                                        (PMP_WRITE & this_cfg)) {
-                return NoFault;
-            } else if ((mode == BaseMMU::Mode::Execute) &&
-                                        (PMP_EXEC & this_cfg)) {
-                return NoFault;
-            } else {
-                if (req->hasVaddr()) {
-                    return createAddrfault(req->getVaddr(), mode);
-                } else {
-                    return createAddrfault(vaddr, mode);
-                }
-            }
+        if (access_start < entry.pmpAddr.start() ||
+            access_end > entry.pmpAddr.end()) {
+            return createAddrfault(req->hasVaddr() ? req->getVaddr() : vaddr,
+                                   mode);
         }
+
+        const uint8_t this_cfg = entry.pmpCfg;
+        if (pmode == PrivilegeMode::PRV_M && !(this_cfg & PMP_LOCK)) {
+            return NoFault;
+        } else if (mode == BaseMMU::Read && (this_cfg & PMP_READ)) {
+            return NoFault;
+        } else if (mode == BaseMMU::Write && (this_cfg & PMP_WRITE)) {
+            return NoFault;
+        } else if (mode == BaseMMU::Execute && (this_cfg & PMP_EXEC)) {
+            return NoFault;
+        }
+        return createAddrfault(req->hasVaddr() ? req->getVaddr() : vaddr,
+                               mode);
     }
     return createDefaultFault(req, mode, pmode, vaddr);
 }

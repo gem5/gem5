@@ -60,6 +60,9 @@ Source('pagetable.cc', tags=['riscv isa'])
 Source('pagetable_walker.cc', tags=['riscv isa'])
 Source('pma_checker.cc', tags=['riscv isa'])
 Source('pmp.cc', tags=['riscv isa'])
+GTest('pmp.test', 'pmp.test.cc', 'pmp.cc', 'faults_test.cc',
+    '../../cpu/reg_class.cc', '../../sim/bufval.cc',
+    with_tag('gem5 simobject'))
 Source('reg_abi.cc', tags=['riscv isa'])
 Source('remote_gdb.cc', tags=['riscv isa'])
 Source('semihosting.cc', tags=['riscv isa'])
