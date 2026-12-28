@@ -95,6 +95,12 @@ Source('physical.cc')
 Source('shared_memory_server.cc')
 Source('simple_mem.cc')
 Source('snoop_filter.cc')
+GTest('snoop_filter.test', 'snoop_filter.test.cc', 'snoop_filter.cc',
+      'port.cc', 'packet.cc', 'packet_queue.cc', 'protocol/atomic.cc',
+      'protocol/timing.cc', 'protocol/functional.cc', '../sim/port.cc',
+      '../sim/bufval.cc', '../base/statistics.cc', '../base/stats/info.cc',
+      '../base/stats/storage.cc',
+      with_tag('gem5 simobject'))
 Source('stack_dist_calc.cc')
 Source('sys_bridge.cc')
 Source('thread_bridge.cc')

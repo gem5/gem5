@@ -102,6 +102,19 @@ SnoopFilter::lookupRequest(const Packet* cpkt, const ResponsePort&
     if (!is_hit && !allocate)
         return snoopDown(lookupLatency);
 
+    // A request from a cache can create a tracked line. A retained empty
+    // entry may be reused, so count only entries with live tracking bits.
+    if (!is_hit && cachedLocations.size() >= maxEntryCount) {
+        const auto live_entries = std::count_if(
+            cachedLocations.begin(), cachedLocations.end(),
+            [](const auto &entry) {
+                return (entry.second.requested | entry.second.holder).any();
+            });
+        panic_if(live_entries >= maxEntryCount,
+                 "snoop filter exceeded capacity of %d cache blocks\n",
+                 maxEntryCount);
+    }
+
     // A retained empty entry can be reused; only allocate if none exists.
     if (!has_entry) {
         sf_it = cachedLocations.emplace(line_addr, SnoopItem()).first;
@@ -219,19 +232,6 @@ SnoopFilter::lookupSnoop(const Packet* cpkt)
     auto sf_it = cachedLocations.find(line_addr);
     bool is_hit = sf_it != cachedLocations.end() &&
                   (sf_it->second.requested | sf_it->second.holder).any();
-
-    // A zero-mask entry is retained only for a pending request. It is not
-    // a live entry and must not count toward the capacity limit.
-    if (!is_hit && cachedLocations.size() >= maxEntryCount) {
-        const auto live_entries = std::count_if(
-            cachedLocations.begin(), cachedLocations.end(),
-            [](const auto &entry) {
-                return (entry.second.requested | entry.second.holder).any();
-            });
-        panic_if(live_entries >= maxEntryCount,
-                 "snoop filter exceeded capacity of %d cache blocks\n",
-                 maxEntryCount);
-    }
 
     // If the snoop filter has no entry, simply return a NULL
     // portlist, there is no point creating an entry only to remove it
