@@ -42,6 +42,13 @@ import argparse
 import os
 import sys
 
+if __name__ == "__main__":
+    print(
+        "warning: Minorview is deprecated and "
+        "may be removed in a future release.",
+        file=sys.stderr,
+    )
+
 import gtk
 
 # Find MinorView modules even if not called from minorview directory
