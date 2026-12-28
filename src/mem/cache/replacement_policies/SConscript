@@ -60,3 +60,7 @@ GTest('brrip_rp.test', 'brrip_rp.cc', 'brrip_rp.test.cc',
     '../../../base/random.cc', with_tag('gem5 simobject'))
 GTest('bip_rp.test', 'bip_rp.cc', 'lru_rp.cc', 'bip_rp.test.cc',
     '../../../base/random.cc', with_tag('gem5 simobject'))
+GTest('dueling_rp.test', 'dueling_rp.cc', '../tags/dueling.cc',
+    '../../../base/statistics.cc', '../../../base/stats/info.cc',
+    'dueling_rp.test.cc',
+    with_tag('gem5 simobject'))
