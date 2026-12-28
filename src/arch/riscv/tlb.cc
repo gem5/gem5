@@ -393,9 +393,10 @@ TLB::doTranslate(const RequestPtr &req, ThreadContext *tc,
 
     TlbEntry *e = nullptr;
     if (!memaccess.bypassTLB()) {
-        // With vsatp Bare the GPA can extend into the ASID field of
-        // the TLB key. Leave such addresses to the G-stage walker,
-        // which checks the full address and raises a guest page fault.
+        // A VPN wider than 48 bits here requires vsatp to be Bare.
+        // If hgatp is also Bare, translate() treats the request as
+        // physical. Otherwise even Sv57x4 admits only 59 GPA bits,
+        // so walkGStage() faults before insertion or the second lookup.
         if (!bits(vpn, 63, VpnBits)) {
             e = lookup(vpn, satp.asid, mode, false);
         }
