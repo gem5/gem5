@@ -4,6 +4,9 @@ This directory contains gem5 testlib tests for small RISC-V bare-metal
 programs. Each test program should exit through RISC-V semihosting with status
 0 on success and a non-zero status on failure.
 
+The [scalar MMU suites](MMU.md) use individual workload resources
+and check the ACT4 pass message. Reaching the instruction limit fails.
+
 The shared `configs/riscv_baremetal.py` config accepts the binary path as its
 first argument, so new tests can reuse the same system setup. Use `--cpu` to
 select the `atomic` (default), `timing`, `minor`, or `o3` CPU. Add new prebuilt

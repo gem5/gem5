@@ -1,0 +1,53 @@
+# Scalar RISC-V page table tests
+
+`test_mmu.py` runs a subset of the RISC-V Architectural Certification
+Tests (ACT4) in full-system mode. The `riscv-mmu-act-suite` resource
+groups 33 workloads at version `1.0.0`. Each workload pins a single ELF
+and supplies its CPU profile and extensions. TestLib names the workloads
+explicitly so discovery works offline and each run fetches only its ELF.
+See [gem5-resources][src] for sources, build instructions, input groups
+and the local resource catalog.
+
+Each test runs on an atomic CPU with V disabled. Both walkers connect
+to the memory bus. The Sv39 A/D and PMP tests also run on a timing CPU.
+The H extension currently requires atomic operation.
+
+- Sv39 covers invalid leaves, reserved R/W/X combinations, non-leaf
+  D/A/U bits, misaligned superpages, MXR, SUM and U/S permissions.
+  Sv48 and Sv57 repeat invalid PTE, misalignment and MXR checks.
+- PMP tests deny access to page tables in S and U mode. Svnapot tests
+  cover valid mappings, reserved encodings and a CPU without Svnapot.
+- Svade and Svadu test faulting versus hardware updates of A/D bits,
+  including faults that must leave the PTE unchanged. The Svadu tests
+  set `menvcfg.ADUE` themselves.
+- Sv39x4 tests cover G-stage permissions and PTEs, guest address width,
+  combined VS/G translation, implicit VS page table accesses, guest
+  faults and the interaction of `menvcfg.ADUE` with `henvcfg.ADUE`.
+
+ACT compares data and trap signatures against Sail results. A passing
+run requires a semihosting application exit with status 0 and the exact
+ACT pass summary for the requested source in `system.platform.terminal`.
+On failure check that file for ACT's signature diagnostics.
+
+From `tests/`, with `build/ALL/gem5.opt` built, run
+
+```sh
+./main.py list gem5/riscv-unittests/riscv_baremetal -q --suites
+./main.py run gem5/riscv-unittests/riscv_baremetal --skip-build
+```
+
+To trace two-stage walks and PTE updates, run from the gem5 root
+
+```sh
+build/ALL/gem5.opt --debug-flags=PageTableWalker,Faults,CoherentXBar \
+    --debug-file=walker.trace \
+    tests/gem5/riscv-unittests/riscv_baremetal/configs/riscv_baremetal.py \
+    --workload riscv-mmu-act-svadu-h-sv39x4-implicit-adue-run \
+    --max-insts=100000
+```
+
+Look for `[GSTAGE]` and walker `SwapReq` packets in `m5out/walker.trace`.
+The total number of swaps is in `system.membus.transDist::SwapReq` in
+`m5out/stats.txt`.
+
+[src]: https://github.com/gem5/gem5-resources/tree/a2faa7d77c06b39d685c1141f14e24409b87d7ae/src/riscv-mmu

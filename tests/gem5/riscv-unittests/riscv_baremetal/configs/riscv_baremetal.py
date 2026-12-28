@@ -54,6 +54,12 @@ from m5.objects.RiscvCPU import (
 )
 from m5.util.convert import toMemorySize
 
+from gem5.resources.resource import (
+    BinaryResource,
+    WorkloadResource,
+    obtain_resource,
+)
+
 cpu_types = {
     "atomic": RiscvAtomicSimpleCPU,
     "timing": RiscvTimingSimpleCPU,
@@ -64,7 +70,10 @@ cpu_types = {
 parser = argparse.ArgumentParser(
     description="Run a RISC-V bare-metal unit-test binary."
 )
-parser.add_argument("binary", help="The bare-metal RISC-V binary to run.")
+program = parser.add_mutually_exclusive_group(required=True)
+program.add_argument("binary", nargs="?", help="Local bare-metal binary path.")
+program.add_argument("--workload", help="Bare-metal workload resource ID.")
+parser.add_argument("--resource-directory", help="gem5 resource cache.")
 parser.add_argument(
     "--mem-size",
     default="128MiB",
@@ -76,8 +85,33 @@ parser.add_argument(
     default="atomic",
     help="The CPU model to run the binary on.",
 )
+parser.add_argument(
+    "--max-insts", type=int, default=0, help="Instruction limit (0 disables)."
+)
 
 args = parser.parse_args()
+
+
+def set_bare_metal_workload(
+    system, binary, riscv_profile=None, extra_extensions=None
+):
+    """Configure the CPU and boot a bare-metal ELF without an OS."""
+    isa = system.cpu.isa[0]
+    if riscv_profile is not None:
+        isa.riscv_profile = riscv_profile
+    if extra_extensions is not None:
+        isa.extra_extensions = extra_extensions
+        if "H" in extra_extensions:
+            if args.cpu != "atomic":
+                parser.error(
+                    "Hypervisor page table walks require the atomic CPU."
+                )
+            isa.privilege_mode_set = "MHSU"
+    path = binary.get_local_path()
+    system.workload = RiscvBareMetal(
+        bootloader=path, semihosting=RiscvSemihosting(cmd_line=path)
+    )
+
 
 memory_start = 0x7FFFF000
 reset_vector_size = 0x1000
@@ -90,11 +124,6 @@ system.mem_ranges = [
         size=toMemorySize(args.mem_size) + reset_vector_size,
     )
 ]
-
-system.workload = RiscvBareMetal(
-    bootloader=args.binary,
-    semihosting=RiscvSemihosting(cmd_line=args.binary),
-)
 
 system.iobus = IOXBar()
 system.membus = SystemXBar()
@@ -132,10 +161,29 @@ system.cpu_clk_domain = SrcClockDomain(
 )
 
 system.cpu = cpu_types[args.cpu](clk_domain=system.cpu_clk_domain, cpu_id=0)
+system.cpu.max_insts_any_thread = args.max_insts
 system.cpu.icache_port = system.membus.cpu_side_ports
 system.cpu.dcache_port = system.membus.cpu_side_ports
 system.cpu.createInterruptController()
 system.cpu.createThreads()
+
+if args.workload:
+    workload = obtain_resource(
+        args.workload,
+        resource_version="1.0.0",
+        resource_directory=args.resource_directory,
+    )
+    if not isinstance(workload, WorkloadResource) or (
+        workload.get_function_str() != "set_bare_metal_workload"
+    ):
+        parser.error(f"Expected a bare-metal workload, got {args.workload}")
+    set_bare_metal_workload(system, **workload.get_parameters())
+else:
+    set_bare_metal_workload(system, BinaryResource(local_path=args.binary))
+
+system.cpu.mmu.connectWalkerPorts(
+    system.membus.cpu_side_ports, system.membus.cpu_side_ports
+)
 
 uncacheable_range = [
     *system.platform._on_chip_ranges(),
@@ -153,4 +201,6 @@ m5.instantiate()
 
 exit_event = m5.simulate()
 print(f"Exiting @ tick {m5.curTick()} because {exit_event.getCause()}.")
+if exit_event.getCause() != "semi:ADP_Stopped_ApplicationExit":
+    sys.exit(1)
 sys.exit(exit_event.getCode())
