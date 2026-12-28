@@ -58,3 +58,5 @@ GTest('second_chance_rp.test', 'fifo_rp.cc', 'second_chance_rp.cc',
     'second_chance_rp.test.cc', with_tag('gem5 simobject'))
 GTest('brrip_rp.test', 'brrip_rp.cc', 'brrip_rp.test.cc',
     '../../../base/random.cc', with_tag('gem5 simobject'))
+GTest('bip_rp.test', 'bip_rp.cc', 'lru_rp.cc', 'bip_rp.test.cc',
+    '../../../base/random.cc', with_tag('gem5 simobject'))
