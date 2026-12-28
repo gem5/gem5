@@ -128,6 +128,10 @@ GTest('port.test', 'port.test.cc', 'port.cc')
 GTest('proxy_ptr.test', 'proxy_ptr.test.cc')
 GTest('serialize.test', 'serialize.test.cc', with_tag('gem5 serialize'))
 GTest('serialize_handlers.test', 'serialize_handlers.test.cc')
+GTest('voltage_domain.test', 'voltage_domain.test.cc',
+    'voltage_domain.cc', 'clock_domain.cc', 'simobject_stats_test.cc',
+    '../base/statistics.cc', '../base/stats/info.cc',
+    with_tag('gem5 simobject'))
 
 SimObject('InstTracer.py', sim_objects=['InstTracer', 'InstDisassembler'])
 SimObject('Process.py', sim_objects=['Process', 'EmulatedDriver'])
