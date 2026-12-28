@@ -198,6 +198,9 @@ class SparseResourceTestSuite(unittest.TestCase):
             self.compressed_path.read_bytes(), destination.read_bytes()
         )
 
+    @unittest.skipUnless(
+        hasattr(tarfile, "data_filter"), "Requires tarfile.data_filter"
+    )
     def test_tar_disk_image_retains_dense_extraction(self) -> None:
         """Sparse-by-default does not reject legacy tar disk images."""
 
@@ -236,6 +239,60 @@ class SparseResourceTestSuite(unittest.TestCase):
             b"disk image contents",
             (destination / archive_member.name).read_bytes(),
         )
+
+    @unittest.skipUnless(
+        hasattr(tarfile, "data_filter"), "Requires tarfile.data_filter"
+    )
+    def test_tar_extraction_rejects_sibling_path(self) -> None:
+        """A shared name prefix does not make a sibling part of the cache."""
+
+        archive = self.directory_path / "image.tar"
+        destination = self.directory_path / "extracted"
+        sibling = self.directory_path / "extracted-other"
+        with tarfile.open(archive, "w") as output:
+            output.addfile(tarfile.TarInfo(f"../{sibling.name}"))
+
+        self.resource_json.update(
+            {
+                "url": archive.as_uri(),
+                "is_zipped": False,
+                "is_tar_archive": True,
+            }
+        )
+        with patch(
+            "gem5.resources.downloader.get_resource_json_obj",
+            return_value=self.resource_json,
+        ):
+            with self.assertRaises(tarfile.OutsideDestinationError):
+                get_resource(
+                    resource_name=self.resource_json["id"],
+                    to_path=str(destination),
+                    resource_version=self.resource_json["resource_version"],
+                )
+
+        self.assertFalse(sibling.exists())
+
+    def test_tar_extraction_requires_data_filter(self) -> None:
+        """A missing extraction filter should be reported before download."""
+
+        destination = self.directory_path / "extracted"
+        self.resource_json["is_tar_archive"] = True
+        with (
+            patch(
+                "gem5.resources.downloader.get_resource_json_obj",
+                return_value=self.resource_json,
+            ),
+            patch("gem5.resources.downloader.tarfile", spec=[]),
+            patch("gem5.resources.downloader.shutil.copy") as copy,
+            self.assertRaisesRegex(RuntimeError, "Python security updates"),
+        ):
+            get_resource(
+                resource_name=self.resource_json["id"],
+                to_path=str(destination),
+                resource_version=self.resource_json["resource_version"],
+            )
+
+        copy.assert_not_called()
 
     def test_disabled_tar_extraction_preserves_archive(self) -> None:
         """A packaged image remains an archive when untar is disabled."""
