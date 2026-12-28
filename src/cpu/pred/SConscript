@@ -94,6 +94,14 @@ Source('tage_sc_l_64KB.cc')
 Source('gshare.cc')
 Source('btb.cc')
 Source('simple_btb.cc')
+GTest('simple_btb.test', 'simple_btb.test.cc', 'simple_btb.cc', 'btb.cc',
+    'branch_type_test.cc',
+    '../../mem/cache/replacement_policies/lru_rp.cc',
+    '../../sim/clocked_object.cc', '../../sim/clock_domain.cc',
+    '../../base/types.cc',
+    '../../sim/voltage_domain.cc', '../../sim/simobject_stats_test.cc',
+    '../../base/statistics.cc', '../../base/stats/info.cc',
+    with_tag('gem5 simobject'))
 Source('multi_level_btb.cc')
 DebugFlag('Indirect')
 DebugFlag('BTB')
