@@ -1,4 +1,7 @@
 /*
+ * Copyright (c) 2026 The Regents of the University of California
+ * All rights reserved
+ *
  * Copyright (c) 2022-2023 The University of Edinburgh
  * All rights reserved
  *
@@ -72,7 +75,7 @@ ReturnAddrStack::AddrStack::reset()
 const PCStateBase *
 ReturnAddrStack::AddrStack::top()
 {
-    return addrStack[tos].get();
+    return empty() ? nullptr : addrStack[tos].get();
 }
 
 
@@ -92,10 +95,11 @@ ReturnAddrStack::AddrStack::push(const PCStateBase &return_addr)
 void
 ReturnAddrStack::AddrStack::pop()
 {
-    if (usedEntries > 0) {
-        --usedEntries;
+    if (empty()) {
+        return;
     }
 
+    --usedEntries;
     decrTos();
 }
 
@@ -189,6 +193,10 @@ ReturnAddrStack::pop(ThreadID tid, void * &ras_history)
 {
     // Note: The RAS may be both popped and pushed to
     //       support coroutines.
+    if (addrStacks[tid].empty()) {
+        return nullptr;
+    }
+
     if (ras_history == nullptr) {
         makeRASHistory(ras_history);
     }

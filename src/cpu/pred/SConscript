@@ -71,6 +71,10 @@ Source('conditional.cc')
 Source('it_tage.cc')
 Source('indirect.cc')
 Source('ras.cc')
+GTest('ras.test', 'ras.test.cc', 'ras.cc',
+    'branch_type_test.cc',
+    '../../base/statistics.cc', '../../base/stats/info.cc',
+    '../../sim/simobject_stats_test.cc', with_tag('gem5 simobject'))
 Source('tournament.cc')
 Source('bi_mode.cc')
 Source('tage_base.cc')
