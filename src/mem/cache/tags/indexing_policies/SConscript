@@ -32,3 +32,6 @@ SimObject('IndexingPolicies.py', sim_objects=[
 
 Source('set_associative.cc')
 Source('skewed_associative.cc')
+
+GTest('set_associative.test', 'set_associative.test.cc',
+      'set_associative.cc', with_tag('gem5 simobject'))
