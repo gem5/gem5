@@ -40,11 +40,6 @@
 
 #include <algorithm>
 
-#include "config/use_kvm.hh"
-#include "cpu/base.hh"
-#if USE_KVM
-#include "cpu/kvm/base.hh"
-#endif
 #include "debug/Plic.hh"
 #include "mem/packet.hh"
 #include "mem/packet_access.hh"
@@ -82,6 +77,16 @@ Plic::post(int src_id)
     // Sanity check
     assert(src_id < nSrc && src_id >= 0);
 
+    // Interrupt ID 0 means no interrupt and has no pending bit.
+    if (src_id == 0) {
+        return;
+    }
+
+    sourceAsserted[src_id] = 1;
+    if (inService[src_id]) {
+        return;
+    }
+
     // Update pending bit
     int src_index = src_id >> 5;
     int src_offset = src_id & 0x1F;
@@ -112,6 +117,18 @@ Plic::clear(int src_id)
     assert(src_id < nSrc);
     assert(src_id >= 0);
 
+    if (src_id == 0) {
+        return;
+    }
+
+    sourceAsserted[src_id] = 0;
+    // The gateway has already forwarded a pending request. Deasserting the
+    // device line does not retract that request; it remains claimable.
+}
+
+void
+Plic::clearPending(int src_id)
+{
     // Update pending bit
     int src_index = src_id >> 5;
     int src_offset = src_id & 0x1F;
@@ -187,6 +204,8 @@ Plic::init()
 
     // Setup internal states
     pendingPriority.resize(nSrc, 0x0);
+    sourceAsserted.resize(nSrc, 0);
+    inService.resize(nSrc, 0);
     for (int i = 0; i < contextConfigs.size(); i++) {
         std::vector<uint32_t> context_priority(nSrc, 0x0);
         effPriority.push_back(context_priority);
@@ -263,8 +282,13 @@ Plic::PlicRegisters::init()
     // Add registers to bank
     // Priority
     for (int i = 0; i < plic->nSrc; i++) {
-        auto write_cb = std::bind(&Plic::writePriority, plic, _1, _2, i);
-        priority[i].writer(write_cb);
+        if (i == 0) {
+            // Interrupt ID 0 is reserved and reads as zero.
+            priority[i].readonly();
+        } else {
+            auto write_cb = std::bind(&Plic::writePriority, plic, _1, _2, i);
+            priority[i].writer(write_cb);
+        }
         addRegister(priority[i]);
     }
     addRegister(reserved[0]);
@@ -281,6 +305,10 @@ Plic::PlicRegisters::init()
         for (int j = 0; j < plic->nSrc32; j++) {
             auto write_cb = std::bind(&Plic::writeEnable, plic, _1, _2, j, i);
             enable[i][j].writer(write_cb);
+            if (j == 0) {
+                // Bit 0 represents the non-existent interrupt ID 0.
+                enable[i][j].writeable(~uint32_t(1));
+            }
             addRegister(enable[i][j]);
         }
         addRegister(enable_holes[i]);
@@ -357,70 +385,50 @@ Plic::writeThreshold(Register32& reg, const uint32_t& data,
 uint32_t
 Plic::readClaim(Register32& reg, const int context_id)
 {
-    if (lastID[context_id] == 0) {
-        // Calculate indices
-        uint32_t max_int_id = output.maxID[context_id];
-        int src_index = max_int_id >> 5;
-        int src_offset = max_int_id & 0x1F;
-
-#if USE_KVM
-        auto clear_kvm_line = [&]() {
-            // KVM can re-enter the guest before the normal delayed
-            // PLIC output update fires, so clear the injected line
-            // synchronously for KVM CPUs only.
-            auto [thread_id, int_id] = contextConfigs[context_id];
-            auto tc = system->threads[thread_id];
-            auto *cpu = tc->getCpuPtr();
-            if (dynamic_cast<BaseKvmCPU *>(cpu)) {
-                cpu->clearInterrupt(tc->threadId(), int_id, 0);
-            }
-        };
-#endif
-
-        // Check pending bits
-        if (bits(registers.pending[src_index].get(), src_offset)) {
-            lastID[context_id] = max_int_id;
-            DPRINTF(Plic, "Claim success - context: %d, interrupt ID: %d\n",
-                    context_id, max_int_id);
-            clear(max_int_id);
-
-#if USE_KVM
-            clear_kvm_line();
-#endif
-
-            reg.update(max_int_id);
-            return reg.get();
-        } else {
-            DPRINTF(Plic,
-                "Claim already cleared - context: %d, interrupt ID: %d\n",
-                context_id, max_int_id);
-#if USE_KVM
-            clear_kvm_line();
-#endif
-            return 0;
-        }
-    } else {
-        warn("PLIC claim repeated (not completed) - context: %d, last: %d",
-            context_id, lastID[context_id]);
-        return lastID[context_id];
+    // Claims observe current pending and enabled sources, independently of
+    // the delayed output notification and the context's priority threshold.
+    const auto &priorities = effPriority[context_id];
+    uint32_t max_int_id =
+        std::max_element(priorities.begin(), priorities.end()) -
+        priorities.begin();
+    if (max_int_id == 0 || priorities[max_int_id] == 0) {
+        clearKvmInterrupt(context_id);
+        return 0;
     }
+
+    lastID[context_id] = max_int_id;
+    inService[max_int_id] = 1;
+    DPRINTF(Plic, "Claim success - context: %d, interrupt ID: %d\n",
+            context_id, max_int_id);
+    clearPending(max_int_id);
+    clearKvmInterrupt(context_id);
+    reg.update(max_int_id);
+    return reg.get();
 }
 
 void
 Plic::writeClaim(Register32& reg, const uint32_t& data, const int context_id)
 {
-    reg.update(data);
+    // A completion for a source disabled in this context is ignored.
+    if (data == 0 || data >= nSrc ||
+        !bits(registers.enable[context_id][data >> 5].get(), data & 0x1f)) {
+        return;
+    }
 
-    /**
-     * Plic spec states that this error should be silently ignored.
-     * However, this is not supposed to happen.
-     */
-    assert(lastID[context_id] == reg.get());
-    lastID[context_id] = 0;
+    reg.update(data);
+    if (lastID[context_id] == data) {
+        lastID[context_id] = 0;
+    }
+    const bool was_in_service = inService[data];
+    inService[data] = 0;
     DPRINTF(Plic,
         "Complete - context: %d, interrupt ID: %d\n",
         context_id, reg.get());
-    updateInt();
+    if (was_in_service && sourceAsserted[data]) {
+        post(data);
+    } else {
+        updateInt();
+    }
 }
 
 void
@@ -459,9 +467,12 @@ void
 Plic::initContextFromNContexts(int n_contexts)
 {
     contextConfigs.reserve(n_contexts);
-    for (uint32_t i = 0; i < (uint32_t)n_contexts; i += 2) {
-      contextConfigs.emplace_back((i >> 1), ExceptionCode::INT_EXT_MACHINE);
-      contextConfigs.emplace_back((i >> 1), ExceptionCode::INT_EXT_SUPER);
+    for (int i = 0; i < n_contexts; i += 2) {
+        contextConfigs.emplace_back((i >> 1), ExceptionCode::INT_EXT_MACHINE);
+        if (i + 1 < n_contexts) {
+            contextConfigs.emplace_back((i >> 1),
+                                        ExceptionCode::INT_EXT_SUPER);
+        }
     }
 }
 
@@ -513,22 +524,24 @@ Plic::updateInt()
     for (int i = 0; i < contextConfigs.size(); i++) {
         auto [thread_id, int_id] = contextConfigs[i];
 
-        auto tc = system->threads[thread_id];
         uint32_t max_id = output.maxID[i];
         uint32_t priority = output.maxPriority[i];
         uint32_t threshold = registers.threshold[i].get();
-        if (priority > threshold && max_id > 0 && lastID[i] == 0) {
+        const bool pending =
+            max_id > 0 &&
+            bits(registers.pending[max_id >> 5].get(), max_id & 0x1f);
+        if (priority > threshold && pending) {
             DPRINTF(Plic, "Int posted - thread: %d, int id: %d, ",
                     thread_id, int_id);
             DPRINTFR(Plic, "pri: %d, thres: %d\n", priority, threshold);
-            tc->getCpuPtr()->postInterrupt(tc->threadId(), int_id, 0);
+            setInterrupt(i, true);
         } else {
             if (priority > 0) {
                 DPRINTF(Plic, "Int filtered - thread: %d, int id: %d, ",
                         thread_id, int_id);
                 DPRINTFR(Plic, "pri: %d, thres: %d\n", priority, threshold);
             }
-            tc->getCpuPtr()->clearInterrupt(tc->threadId(), int_id, 0);
+            setInterrupt(i, false);
         }
     }
 }
@@ -573,6 +586,8 @@ Plic::serialize(CheckpointOut &cp) const
             std::to_string(i), effPriority[i]);
     }
     SERIALIZE_CONTAINER(lastID);
+    SERIALIZE_CONTAINER(sourceAsserted);
+    SERIALIZE_CONTAINER(inService);
 }
 
 void
@@ -621,6 +636,12 @@ Plic::unserialize(CheckpointIn &cp)
             std::to_string(i), effPriority[i]);
     }
     UNSERIALIZE_CONTAINER(lastID);
+    // Older checkpoints do not have gateway state. Restore their existing
+    // pending bits and treat any later device post as a new request.
+    if (cp.entryExists(Serializable::currentSection(), "sourceAsserted")) {
+        UNSERIALIZE_CONTAINER(sourceAsserted);
+        UNSERIALIZE_CONTAINER(inService);
+    }
     updateInt();
 }
 
