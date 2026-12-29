@@ -87,12 +87,13 @@ git switch -c new-feature
 
 ### C/CPP
 
-See the [C/C++ coding style guide][style-guide] for the full guidelines.
-The [Emacs and Vim examples](docs/examples/README.md#editor-settings)
-show how to apply the indentation and whitespace settings in your editor.
+The [C/C++ coding style guide][style-guide] includes
+[Emacs and Vim settings][editor-settings] for gem5 contributors.
 
 [style-guide]:
   https://www.gem5.org/documentation/general_docs/development/coding_style/
+[editor-settings]:
+  https://www.gem5.org/documentation/general_docs/development/coding_style/#editor-settings
 
 As a high-level overview:
 

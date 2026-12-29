@@ -144,8 +144,11 @@ build products. This includes:
 
 ## Build options
 
-For a guest with a different architecture from the host, see the
-[cross-compilation examples](../../docs/examples/README.md#cross-compilation).
+See [Cross-compiling for a guest][cross-compile] for an AArch64 build
+and links to the historical crosstool-NG presets.
+
+[cross-compile]:
+  https://www.gem5.org/documentation/general_docs/m5ops/#cross-compiling-for-a-guest
 
 ### SCons variables
 
