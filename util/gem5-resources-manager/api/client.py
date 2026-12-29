@@ -28,10 +28,28 @@ from abc import (
     ABC,
     abstractmethod,
 )
-from typing import (
-    Dict,
-    List,
-)
+from copy import deepcopy
+
+
+def resource_key(resource: dict) -> tuple[str, str]:
+    """Return the identity used for writes to both types of catalog."""
+    if not isinstance(resource, dict):
+        raise ValueError("Expected a resource object")
+    for field in ("id", "resource_version"):
+        value = resource.get(field)
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"Expected a non-empty string for {field}")
+    if resource["resource_version"] == "Latest":
+        raise ValueError("Latest is a selector, not a resource version")
+    return resource["id"], resource["resource_version"]
+
+
+def version_key(resource: dict) -> tuple:
+    """Compare dotted versions numerically, including multi-digit parts."""
+    return tuple(
+        (1, int(part)) if part.isdecimal() else (0, part.lower())
+        for part in resource["resource_version"].split(".")
+    )
 
 
 class Client(ABC):
@@ -48,8 +66,16 @@ class Client(ABC):
     def get_versions(self, query: dict) -> list[dict]:
         raise NotImplementedError
 
-    @abstractmethod
     def update_resource(self, query: dict) -> dict:
+        """Changing an ID or adding a new version requires an insert."""
+        original = resource_key(query["original_resource"])
+        resource = query["resource"]
+        if original != resource_key(resource):
+            return {"status": "Cannot change resource id or version"}
+        return self._replace_resource(resource)
+
+    @abstractmethod
+    def _replace_resource(self, resource: dict) -> dict:
         raise NotImplementedError
 
     @abstractmethod
@@ -69,57 +95,58 @@ class Client(ABC):
         raise NotImplementedError
 
     def undo_operation(self) -> dict:
-        """
-        This function undoes the last operation performed on the database.
-        """
-        if len(self.__undo_stack) == 0:
+        if not self.__undo_stack:
             return {"status": "Nothing to undo"}
-        operation = self.__undo_stack.pop()
-        print(operation)
-        if operation["operation"] == "insert":
-            self.delete_resource(operation["resource"])
-        elif operation["operation"] == "delete":
-            self.insert_resource(operation["resource"])
-        elif operation["operation"] == "update":
-            self.update_resource(operation["resource"])
-            temp = operation["resource"]["resource"]
-            operation["resource"]["resource"] = operation["resource"][
-                "original_resource"
-            ]
-            operation["resource"]["original_resource"] = temp
-        else:
-            raise Exception("Invalid Operation")
-        self.__redo_stack.append(operation)
-        return {"status": "Undone"}
+        return self._replay(self.__undo_stack, self.__redo_stack, undo=True)
 
     def redo_operation(self) -> dict:
-        """
-        This function redoes the last operation performed on the database.
-        """
-        if len(self.__redo_stack) == 0:
+        if not self.__redo_stack:
             return {"status": "No operations to redo"}
-        operation = self.__redo_stack.pop()
-        print(operation)
-        if operation["operation"] == "insert":
-            self.insert_resource(operation["resource"])
-        elif operation["operation"] == "delete":
-            self.delete_resource(operation["resource"])
-        elif operation["operation"] == "update":
-            self.update_resource(operation["resource"])
-            temp = operation["resource"]["resource"]
-            operation["resource"]["resource"] = operation["resource"][
-                "original_resource"
-            ]
-            operation["resource"]["original_resource"] = temp
+        return self._replay(self.__redo_stack, self.__undo_stack, undo=False)
+
+    def _replay(self, source: list, target: list, undo: bool) -> dict:
+        """Move a revision only after the corresponding write succeeds."""
+        revision = source[-1]
+        operation = revision["operation"]
+        resource = revision["resource"]
+        if undo:
+            inverse = {"insert": "delete", "delete": "insert"}
+            operation = inverse.get(operation, operation)
+        if operation == "update":
+            # The stored update restores the previous resource.
+            if not undo:
+                resource = {
+                    "original_resource": resource["resource"],
+                    "resource": resource["original_resource"],
+                }
+            original = resource["original_resource"]
+            stored = self.find_resource(original)
+            if stored != original:
+                return {"status": "Resource changed or missing"}
+            result = self.update_resource(resource)
+            expected = "Updated"
+        elif operation == "delete":
+            stored = self.find_resource(resource)
+            if stored == {"exists": False}:
+                return {"status": "Resource does not exist"}
+            if stored != resource:
+                return {"status": "Resource changed"}
+            result = self.delete_resource(resource)
+            expected = "Deleted"
+        elif operation == "insert":
+            result = self.insert_resource(resource)
+            expected = "Inserted"
         else:
-            raise Exception("Invalid Operation")
-        self.__undo_stack.append(operation)
-        return {"status": "Redone"}
+            raise ValueError("Invalid operation")
+        if result["status"] != expected:
+            return result
+        target.append(source.pop())
+        return {"status": "Undone" if undo else "Redone"}
 
     def _add_to_stack(self, operation: dict) -> dict:
         if len(self.__undo_stack) == self.__undo_limit:
             self.__undo_stack.pop(0)
-        self.__undo_stack.append(operation)
+        self.__undo_stack.append(deepcopy(operation))
         self.__redo_stack.clear()
         return {"status": "Added to stack"}
 
