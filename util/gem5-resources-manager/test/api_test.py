@@ -27,11 +27,11 @@
 import contextlib
 import json
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 import flask
 import mongomock
-import requests
 import server
 from api.mongo_client import MongoDBClient
 from bson import json_util
@@ -64,6 +64,11 @@ class TestAPI(unittest.TestCase):
     )
     def setUp(self, mock_get_database):
         """This method sets up the test environment."""
+        self.schema = json.loads(
+            (Path(__file__).parent / "refs/schema.json").read_text()
+        )
+        self.enterContext(patch("server.get_schema", return_value=self.schema))
+        self.enterContext(patch.dict(server.databases, clear=True))
         self.ctx = app.app_context()
         self.ctx.push()
         self.app = app
@@ -171,22 +176,7 @@ class TestAPI(unittest.TestCase):
 
         response = self.test_client.get("/categories")
         post_response = self.test_client.post("/categories")
-        categories = [
-            "workload",
-            "disk-image",
-            "binary",
-            "kernel",
-            "checkpoint",
-            "git",
-            "bootloader",
-            "file",
-            "directory",
-            "simpoint",
-            "simpoint-directory",
-            "resource",
-            "looppoint-pinpoint-csv",
-            "looppoint-json",
-        ]
+        categories = self.schema["properties"]["category"]["enum"]
         self.assertEqual(post_response.status_code, 405)
         self.assertEqual(response.status_code, 200)
         returnedData = json.loads(response.data)
@@ -203,16 +193,12 @@ class TestAPI(unittest.TestCase):
         self.assertEqual(post_response.status_code, 405)
         self.assertEqual(response.status_code, 200)
         returnedData = json.loads(response.data)
-        schema = {}
-        schema = requests.get(
-            "https://resources.gem5.org/gem5-resources-schema.json"
-        ).json()
-        self.assertTrue(returnedData == schema)
+        self.assertEqual(returnedData, self.schema)
 
     def test_insert(self):
         """This method tests the insert method of the API."""
         test_resource = {
-            "category": "diskimage",
+            "category": "disk-image",
             "id": "test-resource",
             "author": ["test-author"],
             "description": "test-description",
@@ -243,7 +229,7 @@ class TestAPI(unittest.TestCase):
         test_id = "test-resource"
         test_resource_version = "1.0.0"
         test_resource = {
-            "category": "diskimage",
+            "category": "disk-image",
             "id": "test-resource",
             "author": ["test-author"],
             "description": "test-description",
@@ -281,7 +267,7 @@ class TestAPI(unittest.TestCase):
         """This method tests the find method of the API."""
         test_id = "test-resource"
         test_resource = {
-            "category": "diskimage",
+            "category": "disk-image",
             "id": "test-resource",
             "author": ["test-author"],
             "description": "test-description",
@@ -320,7 +306,7 @@ class TestAPI(unittest.TestCase):
         test_id = "test-resource"
         test_version = "1.0.0"
         test_resource = {
-            "category": "diskimage",
+            "category": "disk-image",
             "id": "test-resource",
             "author": ["test-author"],
             "description": "test-description",
@@ -351,7 +337,7 @@ class TestAPI(unittest.TestCase):
         test_id = "test-resource"
         test_version = "1.0.0"
         test_resource = {
-            "category": "diskimage",
+            "category": "disk-image",
             "id": "test-resource",
             "author": ["test-author"],
             "description": "test-description",
@@ -398,7 +384,7 @@ class TestAPI(unittest.TestCase):
         """This method tests the getResourceVersions method of the API."""
         test_id = "test-resource"
         test_resource = {
-            "category": "diskimage",
+            "category": "disk-image",
             "id": "test-resource",
             "author": ["test-author"],
             "description": "test-description",
@@ -432,7 +418,7 @@ class TestAPI(unittest.TestCase):
         """This method tests the updateResource method of the API."""
         test_id = "test-resource"
         test_resource = {
-            "category": "diskimage",
+            "category": "disk-image",
             "id": "test-resource",
             "author": ["test-author"],
             "description": "test-description",
@@ -615,7 +601,7 @@ class TestAPI(unittest.TestCase):
     def test_invalid_alias(self):
         test_id = "test-resource"
         test_resource = {
-            "category": "diskimage",
+            "category": "disk-image",
             "id": "test-resource",
             "author": ["test-author"],
             "description": "test-description",

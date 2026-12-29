@@ -27,14 +27,21 @@
 import base64
 import json
 import secrets
+from functools import cache
 from pathlib import Path
+from threading import RLock
+from uuid import uuid4
 
 import jsonschema
 import markdown
 import requests
-from api.json_client import JSONClient
+from api.client import resource_key
+from api.json_client import (
+    JSONClient,
+    write_catalog,
+)
 from api.mongo_client import MongoDBClient
-from bson import json_util
+from api.schema import load_schema
 from cryptography.exceptions import InvalidSignature
 from cryptography.fernet import (
     Fernet,
@@ -49,21 +56,17 @@ from flask import (
     request,
     url_for,
 )
+from pymongo.errors import PyMongoError
 from werkzeug.utils import secure_filename
 
 databases = {}
 
-response = requests.get(
-    "https://resources.gem5.org/gem5-resources-schema.json"
-)
-schema = json.loads(response.content)
-
-
-UPLOAD_FOLDER = Path("database/")
-TEMP_UPLOAD_FOLDER = Path("database/.tmp/")
-CONFIG_FILE = Path("instance/config.py")
-SESSIONS_COOKIE_KEY = "sessions"
-ALLOWED_EXTENSIONS = {"json"}
+# A single editor process serves the local catalogs and revision stacks.
+catalog_lock = RLock()
+ROOT = Path(__file__).resolve().parent
+UPLOAD_FOLDER = ROOT / "database"
+TEMP_UPLOAD_FOLDER = UPLOAD_FOLDER / ".tmp"
+CONFIG_FILE = ROOT / "instance/config.py"
 CLIENT_TYPES = ["mongodb", "json"]
 
 
@@ -71,7 +74,7 @@ app = Flask(__name__, instance_relative_config=True)
 
 
 if not CONFIG_FILE.exists():
-    CONFIG_FILE.parent.mkdir()
+    CONFIG_FILE.parent.mkdir(exist_ok=True)
     with CONFIG_FILE.open("w+") as f:
         f.write(f"SECRET_KEY = {secrets.token_bytes(32)}")
 
@@ -104,9 +107,7 @@ def startup_dir_file_validation():
 
     Creates the required directories if they do not exist.
     """
-    for dir in [UPLOAD_FOLDER, TEMP_UPLOAD_FOLDER]:
-        if not dir.is_dir():
-            dir.mkdir()
+    TEMP_UPLOAD_FOLDER.mkdir(parents=True, exist_ok=True)
 
 
 with app.app_context():
@@ -162,7 +163,15 @@ def validate_mongodb():
 
     :return: A redirect response to the 'editor' route or a JSON response with an error message and status code 400.
     """
-    global databases
+    data = request.json
+    required = ("uri", "database", "collection", "alias")
+    if not isinstance(data, dict) or not all(
+        isinstance(data.get(key), str) and data[key].strip()
+        for key in required
+    ):
+        return {"error": "Missing MongoDB connection details"}, 400
+    if data["alias"] in databases:
+        return {"error": "Alias already in use"}, 409
     try:
         databases[request.json["alias"]] = MongoDBClient(
             mongo_uri=request.json["uri"],
@@ -177,190 +186,108 @@ def validate_mongodb():
     )
 
 
-@app.route("/validateJSON", methods=["GET"])
-def validate_json_get():
-    """
-    Validates the provided JSON URL and redirects to the editor route if successful.
+def json_filename(name):
+    filename = secure_filename(name or "")
+    if not filename.lower().endswith(".json"):
+        raise ValueError("Expected a .json filename")
+    return filename
 
-    This route expects the following query parameters:
-    - q: The URL of the JSON file.
-    - filename: An optional filename for the uploaded JSON file.
 
-    If the 'q' parameter is empty, a JSON response with an error message and status code 400 (Bad Request) is returned.
-    If the JSON URL is valid, the function retrieves the JSON content, saves it to a file, and redirects to the 'editor'
-    route with the appropriate query parameters.
-
-    :return: A redirect response to the 'editor' route or a JSON response with an error message and status code 400.
-    """
-    filename = request.args.get("filename")
-    url = request.args.get("q")
-    if not url:
-        return {"error": "empty"}, 400
-    response = requests.get(url)
-    if response.status_code != 200:
-        return {"error": "invalid status"}, response.status_code
-    filename = secure_filename(request.args.get("filename"))
-    path = UPLOAD_FOLDER / filename
-    if (UPLOAD_FOLDER / filename).is_file():
-        temp_path = TEMP_UPLOAD_FOLDER / filename
-        with temp_path.open("wb") as f:
-            f.write(response.content)
-        return {"conflict": "existing file in server"}, 409
-    with path.open("wb") as f:
-        f.write(response.content)
-    global databases
+def open_catalog(filename):
+    """Reuse the active editor to preserve its revision history."""
     if filename in databases:
-        return {"error": "alias already exists"}, 409
-    try:
-        databases[filename] = JSONClient(filename)
-    except Exception as e:
-        return {"error": str(e)}, 400
-    return redirect(
-        url_for("editor", alias=filename),
-        302,
-    )
+        if not isinstance(databases[filename], JSONClient):
+            return {"error": "Alias already in use"}, 409
+    else:
+        path = UPLOAD_FOLDER / filename
+        if not path.is_file():
+            return {"error": "Catalog not found"}, 404
+        databases[filename] = JSONClient(path)
+    return redirect(url_for("editor", alias=filename))
 
 
-@app.route("/validateJSON", methods=["POST"])
-def validate_json_post():
-    """
-    Validates and processes the uploaded JSON file.
-
-    This route expects a file with the key 'file' in the request files.
-    If the file is not present, a JSON response with an error message
-    and status code 400 (Bad Request) is returned.
-    If the file already exists in the server, a JSON response with a
-    conflict error message and status code 409 (Conflict) is returned.
-    If the file's filename conflicts with an existing alias, a JSON
-    response with an error message and status code 409 (Conflict) is returned.
-    If there is an error while processing the JSON file, a JSON response
-    with the error message and status code 400 (Bad Request) is returned.
-    If the file is successfully processed, a redirect response to the
-    'editor' route with the appropriate query parameters is returned.
-
-    :return: A JSON response with an error message and
-    status code 400 or 409, or a redirect response to the 'editor' route.
-    """
-    temp_path = None
-    if "file" not in request.files:
-        return {"error": "empty"}, 400
-    file = request.files["file"]
-    filename = secure_filename(file.filename)
-    path = UPLOAD_FOLDER / filename
-    if path.is_file():
-        temp_path = TEMP_UPLOAD_FOLDER / filename
-        file.save(temp_path)
-        return {"conflict": "existing file in server"}, 409
-    file.save(path)
-    global databases
-    if filename in databases:
-        return {"error": "alias already exists"}, 409
-    try:
-        databases[filename] = JSONClient(filename)
-    except Exception as e:
-        return {"error": str(e)}, 400
-    return redirect(
-        url_for("editor", alias=filename),
-        302,
-    )
-
-
-@app.route("/existingJSON", methods=["GET"])
-def existing_json():
-    """
-    Handles the request for an existing JSON file.
-
-    This route expects a query parameter 'filename'
-    specifying the name of the JSON file.
-    If the file is not present in the 'databases',
-    it tries to create a 'JSONClient' instance for the file.
-    If there is an error while creating the 'JSONClient'
-    instance, a JSON response with the error message
-    and status code 400 (Bad Request) is returned.
-    If the file is present in the 'databases', a redirect
-    response to the 'editor' route with the appropriate
-    query parameters is returned.
-
-    :return: A JSON response with an error message
-    and status code 400, or a redirect response to the 'editor' route.
-    """
-    filename = request.args.get("filename")
-    global databases
-    if filename not in databases:
+@app.route("/validateJSON", methods=["GET", "POST"])
+def validate_json():
+    """Validate a remote or uploaded catalog before saving any data."""
+    if request.method == "GET":
+        filename = json_filename(request.args.get("filename"))
+        url = request.args.get("q")
+        if not url:
+            return {"error": "Missing URL"}, 400
         try:
-            databases[filename] = JSONClient(filename)
-        except Exception as e:
-            return {"error": str(e)}, 400
-    return redirect(
-        url_for("editor", alias=filename),
-        302,
-    )
+            response = requests.get(url, timeout=30)
+            response.raise_for_status()
+        except requests.RequestException:
+            return {"error": "Could not download catalog"}, 400
+        content = response.content
+    else:
+        upload = request.files.get("file")
+        if upload is None:
+            return {"error": "Missing file"}, 400
+        filename = json_filename(upload.filename)
+        content = upload.read()
+
+    resources = json.loads(content)
+    with catalog_lock:
+        path = UPLOAD_FOLDER / filename
+        if path.exists():
+            # Two tabs may upload different catalogs with the same name.
+            pending = uuid4().hex + "-" + filename
+            write_catalog(TEMP_UPLOAD_FOLDER / pending, resources)
+            return {"conflict": pending, "filename": filename}, 409
+        if filename in databases:
+            return {"error": "Alias already in use"}, 409
+        write_catalog(path, resources)
+        return open_catalog(filename)
 
 
-@app.route("/existingFiles", methods=["GET"])
+@app.route("/existingJSON")
+def existing_json():
+    with catalog_lock:
+        return open_catalog(json_filename(request.args.get("filename")))
+
+
+@app.route("/existingFiles")
 def get_existing_files():
-    """
-    Retrieves the list of existing files in the upload folder.
-
-    This route returns a JSON response containing the names of the existing files in the upload folder configured in the
-    Flask application.
-
-    :return: A JSON response with the list of existing files.
-    """
-    files = [f.name for f in UPLOAD_FOLDER.iterdir() if f.is_file()]
-    return json.dumps(files)
-
-
-@app.route("/resolveConflict", methods=["GET"])
-def resolve_conflict():
-    """
-    Resolves file conflict with JSON files.
-
-    This route expects the following query parameters:
-    - filename: The name of the file that is conflicting or an updated name for it to resolve the name conflict
-    - resolution: A resolution option, defined as follows:
-        - clearInput: Deletes the conflicting file and does not proceed with login
-        - openExisting: Opens the existing file in `UPLOAD_FOLDER`
-        - overwrite: Overwrites the existing file with the conflicting file
-        - newFilename: Renames conflicting file, moving it to `UPLOAD_FOLDER`
-
-    If the resolution parameter is not from the list given, an error is returned.
-
-    The conflicting file in `TEMP_UPLOAD_FOLDER` is deleted.
-
-    :return: A JSON response containing an error, or a success response, or a redirect to the editor.
-    """
-    filename = secure_filename(request.args.get("filename"))
-    resolution = request.args.get("resolution")
-    resolution_options = [
-        "clearInput",
-        "openExisting",
-        "overwrite",
-        "newFilename",
-    ]
-    temp_path = TEMP_UPLOAD_FOLDER / filename
-    if not resolution:
-        return {"error": "empty"}, 400
-    if resolution not in resolution_options:
-        return {"error": "invalid resolution"}, 400
-    if resolution == resolution_options[0]:
-        temp_path.unlink()
-        return {"success": "input cleared"}, 204
-    if resolution in resolution_options[-2:]:
-        next(TEMP_UPLOAD_FOLDER.glob("*")).replace(UPLOAD_FOLDER / filename)
-    if temp_path.is_file():
-        temp_path.unlink()
-    global databases
-    if filename in databases:
-        return {"error": "alias already exists"}, 409
-    try:
-        databases[filename] = JSONClient(filename)
-    except Exception as e:
-        return {"error": str(e)}, 400
-    return redirect(
-        url_for("editor", alias=filename),
-        302,
+    return sorted(
+        path.name
+        for path in UPLOAD_FOLDER.iterdir()
+        if path.is_file() and path.suffix.lower() == ".json"
     )
+
+
+@app.route("/resolveConflict", methods=["POST"])
+def resolve_conflict():
+    """Resolve only the upload identified by this conflict dialog."""
+    pending = secure_filename(request.form.get("conflict", ""))
+    resolution = request.form.get("resolution")
+    source = TEMP_UPLOAD_FOLDER / pending
+    with catalog_lock:
+        if not source.is_file():
+            return {"error": "Pending upload not found"}, 404
+        original = json_filename(pending.partition("-")[2])
+        if resolution == "clearInput":
+            source.unlink()
+            return "", 204
+        if resolution == "openExisting":
+            result = make_response(open_catalog(original))
+            if result.status_code == 302:
+                source.unlink()
+            return result
+        if resolution == "newFilename":
+            name = json_filename(request.form.get("filename"))
+            if (UPLOAD_FOLDER / name).exists():
+                return {"error": "Filename already in use"}, 409
+        elif resolution == "overwrite":
+            name = original
+        else:
+            return {"error": "Invalid resolution"}, 400
+        if name in databases:
+            return {
+                "error": "Log out of this catalog before replacing it"
+            }, 409
+        source.replace(UPLOAD_FOLDER / name)
+        return open_catalog(name)
 
 
 @app.route("/editor")
@@ -414,7 +341,7 @@ def help():
 
     :return: The rendered help page HTML.
     """
-    with Path("static/help.md").open("r") as f:
+    with (ROOT / "static/help.md").open(encoding="utf-8") as f:
         return render_template(
             "help.html", rendered_html=markdown.markdown(f.read())
         )
@@ -444,48 +371,51 @@ def find():
     return database.find_resource(request.json)
 
 
-@app.route("/update", methods=["POST"])
-def update():
-    """
-    Updates a resource with provided changes.
+@app.post("/update", defaults={"operation": "update"})
+@app.post("/insert", defaults={"operation": "insert"})
+@app.post("/delete", defaults={"operation": "delete"})
+def edit_resource(operation):
+    """Record only successful writes, using the actual previous document."""
+    data = request.json
+    if not isinstance(data, dict):
+        return {"error": "Expected a JSON object"}, 400
+    with catalog_lock:
+        database = databases.get(data.get("alias"))
+        if database is None:
+            return {"error": "database not found"}, 400
+        resource = data.get("resource")
+        resource_key(resource)
+        if operation != "delete":
+            try:
+                jsonschema.Draft7Validator(get_schema()).validate(resource)
+            except jsonschema.ValidationError as error:
+                return {"error": error.message}, 400
 
-    This route expects a POST request with a JSON payload containing the alias of the session which contains the resource
-    that is to be updated and the data for updating the resource.
-
-    The alias is used in retrieving the session from `databases`. If the session is not found, an error is returned.
-
-    The Client API is used to update the resource by calling `update_resource()` on the session where the operation is
-    accomplished by the concrete client class.
-
-    The `_add_to_stack` function of the session is called to insert the operation, update, and necessary data onto the revision
-    operations stack.
-
-    The result of the `update_resource` operation is returned as a JSON response. It contains the original and the modified resources.
-
-    :return: A JSON response containing the result of the `update_resource` operation.
-    """
-    alias = request.json["alias"]
-    if alias not in databases:
-        return {"error": "database not found"}, 400
-    database = databases[alias]
-    original_resource = request.json["original_resource"]
-    modified_resource = request.json["resource"]
-    status = database.update_resource(
-        {
-            "original_resource": original_resource,
-            "resource": modified_resource,
-        }
-    )
-    database._add_to_stack(
-        {
-            "operation": "update",
-            "resource": {
-                "original_resource": modified_resource,
-                "resource": original_resource,
-            },
-        }
-    )
-    return status
+        if operation == "insert":
+            result = database.insert_resource(resource)
+            revision = resource
+        else:
+            original = (
+                data.get("original_resource")
+                if operation == "update"
+                else resource
+            )
+            resource_key(original)
+            stored = database.find_resource(original)
+            if stored != original:
+                return {
+                    "error": "Resource changed or missing. Reload it."
+                }, 409
+            if operation == "update":
+                result = database.update_resource(data)
+                revision = {"original_resource": resource, "resource": stored}
+            else:
+                result = database.delete_resource(stored)
+                revision = stored
+        if result["status"] not in ("Inserted", "Updated", "Deleted"):
+            return {"error": result["status"]}, 409
+        database._add_to_stack({"operation": operation, "resource": revision})
+        return result
 
 
 @app.route("/versions", methods=["POST"])
@@ -512,190 +442,82 @@ def getVersions():
     return database.get_versions(request.json)
 
 
-@app.route("/categories", methods=["GET"])
-def getCategories():
-    """
-    Retrieves the categories of the resources.
-
-    This route returns a JSON response containing the categories of the resources. The categories are obtained from the
-    "enum" property of the "category" field in the schema.
-
-    :return: A JSON response with the categories of the resources.
-    """
-    return json.dumps(schema["properties"]["category"]["enum"])
+@cache
+def get_schema():
+    # Cache only successful downloads. An unavailable schema can be retried.
+    try:
+        return load_schema()
+    except ValueError as error:
+        raise SchemaUnavailable(str(error)) from error
 
 
-@app.route("/schema", methods=["GET"])
-def getSchema():
-    """
-    Retrieves the schema definition of the resources.
+class SchemaUnavailable(Exception):
+    pass
 
-    This route returns a JSON response containing the schema definition of the resources. The schema is obtained from the
-    `schema` variable.
 
-    :return: A JSON response with the schema definition of the resources.
-    """
-    return json_util.dumps(schema)
+@app.errorhandler(SchemaUnavailable)
+def schema_unavailable(error):
+    return {"error": str(error)}, 503
+
+
+@app.errorhandler(ValueError)
+def invalid_input(error):
+    return {"error": str(error)}, 400
+
+
+@app.errorhandler(OSError)
+@app.errorhandler(PyMongoError)
+def storage_failure(error):
+    app.logger.error("Catalog operation failed (%s)", type(error).__name__)
+    return {"error": "Catalog operation failed. Check the server log."}, 500
+
+
+@app.route("/categories")
+def get_categories():
+    return get_schema()["properties"]["category"]["enum"]
+
+
+@app.route("/schema")
+def schema():
+    return get_schema()
 
 
 @app.route("/keys", methods=["POST"])
-def getFields():
-    """
-    Retrieves the required fields for a specific category based on the provided data.
-
-    This route expects a POST request with a JSON payload containing the data for retrieving the required fields.
-    The function constructs an empty object `empty_object` with the "category" and "id" values from the request payload.
-
-    The function then uses the JSONSchema validator to validate the `empty_object` against the `schema`. It iterates
-    through the validation errors and handles two types of errors:
-
-    1. "is a required property" error: If a required property is missing in the `empty_object`, the function retrieves
-       the default value for that property from the schema and sets it in the `empty_object`.
-
-    2. "is not valid under any of the given schemas" error: If a property is not valid under the current schema, the
-       function evolves the validator to use the schema corresponding to the requested category. It then iterates
-       through the validation errors again and handles any missing required properties as described in the previous
-       step.
-
-    Finally, the `empty_object` with the required fields populated (including default values if applicable) is returned
-    as a JSON response.
-
-    :return: A JSON response containing the `empty_object` with the required fields for the specified category.
-    """
-    empty_object = {
-        "category": request.json["category"],
-        "id": request.json["id"],
-    }
+def get_fields():
+    """Populate required defaults, including inherited category fields."""
+    schema = get_schema()
+    category = request.json.get("category")
+    if category not in schema["properties"]["category"]["enum"]:
+        return {"error": "Unknown resource category"}, 400
+    resource = {"category": category, "id": request.json.get("id", "")}
+    # Iterate the category directly to avoid unrelated oneOf alternatives.
     validator = jsonschema.Draft7Validator(schema)
-    errors = list(validator.iter_errors(empty_object))
-    for error in errors:
-        if "is a required property" in error.message:
-            required = error.message.split("'")[1]
-            empty_object[required] = error.schema["properties"][required][
-                "default"
-            ]
-        if "is not valid under any of the given schemas" in error.message:
-            validator = validator.evolve(
-                schema=error.schema["definitions"][request.json["category"]]
-            )
-            for e in validator.iter_errors(empty_object):
-                if "is a required property" in e.message:
-                    required = e.message.split("'")[1]
-                    if "default" in e.schema["properties"][required]:
-                        empty_object[required] = e.schema["properties"][
-                            required
-                        ]["default"]
-                    else:
-                        empty_object[required] = ""
-    return json.dumps(empty_object)
+    definition = schema.get("definitions", {}).get(category, {})
+    for section in (schema, definition):
+        for error in validator.evolve(schema=section).iter_errors(resource):
+            if error.validator == "required" and not error.path:
+                properties = error.schema.get("properties", {})
+                for key in error.validator_value:
+                    field = properties.get(key, {})
+                    default = [] if field.get("type") == "array" else ""
+                    resource.setdefault(key, field.get("default", default))
+    return resource
 
 
-@app.route("/delete", methods=["POST"])
-def delete():
-    """
-    Deletes a resource.
-
-    This route expects a POST request with a JSON payload containing the alias of the session from which a resource is to be
-    deleted and the data for deleting the resource.
-
-    The alias is used in retrieving the session from `databases`. If the session is not found, an error is returned.
-
-    The Client API is used to delete the resource by calling `delete_resource()` on the session where the operation is
-    accomplished by the concrete client class.
-
-    The `_add_to_stack` function of the session is called to insert the operation, delete, and necessary data onto the revision
-    operations stack.
-
-    The result of the `delete` operation is returned as a JSON response.
-
-    :return: A JSON response containing the result of the `delete` operation.
-    """
-    alias = request.json["alias"]
-    if alias not in databases:
-        return {"error": "database not found"}, 400
-    database = databases[alias]
-    resource = request.json["resource"]
-    status = database.delete_resource(resource)
-    database._add_to_stack({"operation": "delete", "resource": resource})
-    return status
-
-
-@app.route("/insert", methods=["POST"])
-def insert():
-    """
-    Inserts a new resource.
-
-    This route expects a POST request with a JSON payload containing the alias of the session to which the data
-    is to be inserted and the data for inserting the resource.
-
-    The alias is used in retrieving the session from `databases`. If the session is not found, an error is returned.
-
-    The Client API is used to insert the new resource by calling `insert_resource()` on the session where the operation is
-    accomplished by the concrete client class.
-
-    The `_add_to_stack` function of the session is called to insert the operation, insert, and necessary data onto the revision
-    operations stack.
-
-    The result of the `insert` operation is returned as a JSON response.
-
-    :return: A JSON response containing the result of the `insert` operation.
-    """
-    alias = request.json["alias"]
-    if alias not in databases:
-        return {"error": "database not found"}, 400
-    database = databases[alias]
-    resource = request.json["resource"]
-    status = database.insert_resource(resource)
-    database._add_to_stack({"operation": "insert", "resource": resource})
-    return status
-
-
-@app.route("/undo", methods=["POST"])
-def undo():
-    """
-    Undoes last operation performed on the session.
-
-    This route expects a POST request with a JSON payload containing the alias of the session whose last operation
-    is to be undone.
-
-    The alias is used in retrieving the session from `databases`. If the session is not found, an error is returned.
-
-    The Client API is used to undo the last operation performed on the session by calling `undo_operation()` on the
-    session where the operation is accomplished by the concrete client class.
-
-    The result of the `undo_operation` operation is returned as a JSON response.
-
-    :return: A JSON response containing the result of the `undo_operation` operation.
-    """
-    alias = request.json["alias"]
-    if alias not in databases:
-        return {"error": "database not found"}, 400
-    database = databases[alias]
-    return database.undo_operation()
-
-
-@app.route("/redo", methods=["POST"])
-def redo():
-    """
-    Redoes last operation performed on the session.
-
-    This route expects a POST request with a JSON payload containing the alias of the session whose last operation
-    is to be redone.
-
-    The alias is used in retrieving the session from `databases`. If the session is not found, an error is returned.
-
-    The Client API is used to redo the last operation performed on the session by calling `redo_operation()` on the
-    session where the operation is accomplished by the concrete client class.
-
-    The result of the `redo_operation` operation is returned as a JSON response.
-
-    :return: A JSON response containing the result of the `redo_operation` operation.
-    """
-    alias = request.json["alias"]
-    if alias not in databases:
-        return {"error": "database not found"}, 400
-    database = databases[alias]
-    return database.redo_operation()
+@app.post("/undo", defaults={"operation": "undo"})
+@app.post("/redo", defaults={"operation": "redo"})
+def replay_revision(operation):
+    with catalog_lock:
+        database = databases.get(request.json.get("alias"))
+        if database is None:
+            return {"error": "database not found"}, 400
+        if operation == "undo":
+            result = database.undo_operation()
+        else:
+            result = database.redo_operation()
+        if result["status"] not in ("Undone", "Redone"):
+            return {"error": result["status"]}, 409
+        return result
 
 
 @app.route("/getRevisionStatus", methods=["POST"])
@@ -880,9 +702,11 @@ def logout():
     alias = request.json["alias"]
     if alias not in databases:
         return {"error": "database not found"}, 400
-    databases.pop(alias)
+    database = databases.pop(alias)
+    if isinstance(database, MongoDBClient):
+        database.collection.database.client.close()
     return (redirect(url_for("index")), 302)
 
 
 if __name__ == "__main__":
-    app.run(debug=True)
+    app.run()

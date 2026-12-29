@@ -1,216 +1,136 @@
 # gem5 Resources Manager
 
-This directory contains the code to convert the JSON file to a MongoDB database. This also contains tools to manage the database as well as the JSON file.
-
-# Table of Contents
-- [gem5 Resources Manager](#gem5-resources-manager)
-- [Table of Contents](#table-of-contents)
-- [Resources Manager](#resources-manager)
-  - [Setup](#setup)
-  - [Selecting a Database](#selecting-a-database)
-    - [MongoDB](#mongodb)
-    - [JSON File](#json-file)
-  - [Adding a Resource](#adding-a-resource)
-  - [Updating a Resource](#updating-a-resource)
-  - [Deleting a Resource](#deleting-a-resource)
-  - [Adding a New Version](#adding-a-new-version)
-  - [Validation](#validation)
-- [CLI tool](#cli-tool)
-  - [create\_resources\_json](#create_resources_json)
-  - [restore\_backup](#restore_backup)
-  - [backup\_mongodb](#backup_mongodb)
-  - [get\_resource](#get_resource)
-- [Changes to Structure of JSON](#changes-to-structure-of-json)
-- [Testing](#testing)
-
-# Resources Manager
-
-This is a tool to manage the resources JSON file and the MongoDB database. This tool is used to add, delete, update, view, and search for resources.
+Use the editor for individual versions in a JSON catalog or MongoDB.
+The [CLI](#cli-tool) handles lookups, backups, restores and conversion of
+legacy catalogs. The [MongoDB helpers](../helper_scripts_for_mongodb/README.md)
+copy a collection or export a catalog with updated gem5 compatibility.
 
 ## Setup
 
-Use Python 3.11 or newer and install the requirements in a virtual environment:
+From this directory, use Python 3.11 or newer in a virtual environment.
 
-```bash
-pip3 install -r requirements.txt
-```
-
-Then run the flask server:
-
-```bash
+```sh
+python3 -m venv .venv
+source .venv/bin/activate
+python3 -m pip install -r requirements.txt
 python3 server.py
 ```
 
-Then, you can access the server at `http://localhost:5000`.
+Open <http://127.0.0.1:5000>. The editor is a local, single-user tool.
+Use one server process. Open catalogs and revision history are shared
+between tabs and held in memory. Log out before replacing a catalog.
 
-## Selecting a Database
+The editor and converter use the [published resource schema][schema].
+To use a local copy, set `GEM5_RESOURCE_SCHEMA` to its path before
+starting the command. The editor caches a successful load until restart.
+The web interface still loads Monaco and Bootstrap from CDNs.
 
-The Resource Manager currently supports 2 database options: MongoDB and JSON file.
+[schema]: https://resources.gem5.org/gem5-resources-schema.json
 
-Select the database you want to use by clicking on the button on home page.
+## Selecting a database
+
+### JSON file
+
+Upload a JSON array, load a remote URL or reopen a file under `database/`.
+An empty array (`[]`) starts a new catalog. Each entry must have a unique
+combination of `id` and `resource_version`. Loading a catalog checks these
+keys, so you can open older entries and correct their metadata.
+
+Edits change the server's copy under `database/`. The original upload or
+remote file stays unchanged. When names collide, choose the existing file,
+rename the upload, explicitly overwrite the closed catalog or clear the
+input. The editor saves each successful change to disk.
 
 ### MongoDB
 
-The MongoDB database is hosted on MongoDB Atlas. To use this database, you need to have the MongoDB URI, collection name, and database name.  Once you have the information, enter it into the form and click "login" or "save and login" to login to the database.
+Enter the URI, database, existing collection and a unique alias. Writes
+must be acknowledged. Changes go directly to the collection. Back up
+the collection first and avoid concurrent edits. A unique compound index
+on `id` and `resource_version` is needed to enforce uniqueness across
+independent writers.
 
-Another way to use the MongoDB database is to switch to the Generate URI tab and enter the information there. This would generate a URI that you can use to login to the database.
+## Editing resources
 
-### JSON File
-
-There are currently 3 ways to use the JSON file:
-
-1. Adding a URL to the JSON file
-2. Uploading a JSON file
-3. Using an existing JSON file
-
-## Adding a Resource
-
-Once you are logged in, you can use the search bar to search for resources. If the ID doesn't exist, it would be prefilled with the required fields. You can then edit the fields and click "add" to add the resource to the database.
-
-## Updating a Resource
-
-If the ID exists, the form would be prefilled with the existing data. You can then edit the fields and click "update" to update the resource in the database.
-
-## Deleting a Resource
-
-If the ID exists, the form would be prefilled with the existing data. You can then click "delete" to delete the resource from the database.
-
-## Adding a New Version
-
-If the ID exists, the form would be prefilled with the existing data. Change the `resource_version` field to the new version and click "add" to add the new version to the database. You will only be able to add a new version if the `resource_version` field is different from any of the existing versions.
-
-## Validation
-
-The Resource Manager validates the data before adding it to the database. If the data is invalid, it would show an error message and not add the data to the database. The validation is done using the [schema](schema/schema.json) file. The Monaco editor automatically validates the data as you type and displays the errors in the editor.
-
-To view the schema, click on the "Show Schema" button on the left side of the page.
+1. Enter the resource ID, choose a category for a new entry and click
+   **Find**. The latest version is selected by default. To load another
+   version, select it and click **Find** again.
+2. Edit the modified pane. **Update** preserves the ID and version.
+   **Add New Version** inserts a separate entry after you change the
+   version. **Delete** removes the selected version.
+3. **Show Schema** displays the validation rules. The server validates new
+   and updated records. Rejected writes leave edits visible for correction.
+   **Undo** and **Redo** operate on successful edits in this session.
 
 # CLI tool
 
-```bash
-usage: gem5_resource_cli.py [-h] [-u URI] [-d DATABASE] [-c COLLECTION] {get_resource,backup_mongodb,restore_backup,create_resources_json} ...
-
-CLI for gem5-resources.
-
-positional arguments:
-  {get_resource,backup_mongodb,restore_backup,create_resources_json}
-                        The command to run.
-    get_resource        Retrieves a resource from the collection based on the given ID. if a resource version is provided, it will retrieve the resource
-                        with the given ID and version.
-    backup_mongodb      Backs up the MongoDB collection to a JSON file.
-    restore_backup      Restores a backup of the MongoDB collection from a JSON file.
-    create_resources_json
-                        Creates a JSON file of all the resources in the collection.
-
-optional arguments:
-  -h, --help            show this help message and exit
-  -u URI, --uri URI     The URI of the MongoDB database. (default: None)
-  -d DATABASE, --database DATABASE
-                        The MongoDB database to use. (default: gem5-vision)
-  -c COLLECTION, --collection COLLECTION
-                        The MongoDB collection to use. (default: versions_test)
-```
-
-By default, the cli uses environment variables to get the URI. You can create a .env file with the `MONGO_URI` variable set to your URI. If you want to use a different URI, you can use the `-u` flag to specify the URI.
+Run `python3 gem5_resource_cli.py --help` to list commands. Pass database
+options before the command. For example, `-d gem5-vision -c versions_test`
+selects the default database and collection. Set `MONGO_URI` in the
+environment or a local `.env` file for MongoDB commands. An explicit
+`--uri` takes precedence.
 
 ## create_resources_json
 
-This command is used to create a new JSON file from the old JSON file. This is used to make the JSON file "parseable" by removing the nested JSON and adding the new fields.
+Convert a legacy gem5-resources catalog from GitHub into a flat JSON
+array. This command needs network access but does not connect to MongoDB.
 
 ```bash
-usage: gem5_resource_cli.py create_resources_json [-h] [-v VERSION] [-o OUTPUT] [-s SOURCE]
-
-optional arguments:
-  -h, --help            show this help message and exit
-  -v VERSION, --version VERSION
-                        The version of the resources to create the JSON file for. (default: dev)
-  -o OUTPUT, --output OUTPUT
-                        The JSON file to create. (default: resources.json)
-  -s SOURCE, --source SOURCE
-                        The path to the gem5 source code. (default: )
+python3 gem5_resource_cli.py create_resources_json -v 22.1 -o converted.json
 ```
 
-A sample command to run this is:
-
-```bash
-python3 gem5_resource_cli.py create_resources_json -o resources_new.json -s ./gem5
-```
+`--version` selects the input catalog (`dev` by default, `22.1`, `22.0` or
+`21.2`). The converter preserves the original migration defaults of
+`23.0` for gem5 compatibility and `1.0.0` for each resource version.
+Check those values before publishing. The converter scans the current
+gem5 checkout for code examples. Use `--source` to scan a different tree.
+It validates each entry against the same schema as the editor before
+replacing the output file (default `resources.json`).
 
 ## restore_backup
 
-This command is used to update the MongoDB database with the new JSON file. This is used to update the database with the new JSON file.
+**This replaces the target collection.** Back it up and pause writes
+first. Try restoring to a separate collection before replacing the original.
 
 ```bash
-usage: gem5_resource_cli.py restore_backup [-h] [-f FILE]
-
-optional arguments:
-  -h, --help            show this help message and exit
-
-required arguments:
-  -f FILE, --file FILE  The JSON file to restore the MongoDB collection from.
+python3 gem5_resource_cli.py -c restored_copy restore_backup -f resources.json
 ```
 
-A sample command to run this is:
-
-```bash
-python3 gem5_resource_cli.py restore_backup -f resources.json
-```
+The input must be a nonempty JSON array with unique `id` and
+`resource_version` pairs. The restore stages the records in a temporary
+collection with the target's collection options and regular indexes.
+Only after insertion succeeds does it
+[rename the collection](https://www.mongodb.com/docs/manual/reference/command/renamecollection/)
+over the target. This requires acknowledged writes and permission to
+read metadata, create indexes and collections, and rename and drop
+collections. Use this command for ordinary unsharded resource collections.
+Replacing the collection interrupts active cursors and change streams.
 
 ## backup_mongodb
 
-This command is used to backup the MongoDB database to a JSON file. This is used to create a backup of the database.
+Export resource metadata to a JSON file. This omits MongoDB's top-level
+`_id` values, collection configuration, indexes and resource payloads.
+An empty collection or duplicate resource versions cause an error and
+leave any previous backup intact.
 
 ```bash
-usage: gem5_resource_cli.py backup_mongodb [-h] -f FILE
-
-optional arguments:
-  -h, --help            show this help message and exit
-
-required arguments:
-  -f FILE, --file FILE  The JSON file to back up the MongoDB collection to.
-```
-
-A sample command to run this is:
-
-```bash
-python3 gem5_resource_cli.py backup_mongodb -f resources.json
+python3 gem5_resource_cli.py -c versions_test backup_mongodb -f resources.json
 ```
 
 ## get_resource
 
-This command is used to get a resource from the MongoDB database. This is used to get a resource from the database.
-
-```bash
-usage: gem5_resource_cli.py get_resource [-h] -i ID [-v VERSION]
-
-optional arguments:
-  -h, --help            show this help message and exit
-  -v VERSION, --version VERSION
-                        The version of the resource to retrieve.
-
-required arguments:
-  -i ID, --id ID        The ID of the resource to retrieve.
-```
-
-A sample command to run this is:
+Fetch one version as a JSON object. Omit `-v` to get all matching versions
+as a JSON array, newest first. A missing resource produces a nonzero exit
+status and a message on standard error.
 
 ```bash
 python3 gem5_resource_cli.py get_resource -i x86-ubuntu-18.04-img -v 1.0.0
 ```
-# Changes to Structure of JSON
-
-To view the new schema, see [schema.json](https://resources.gem5.org/gem5-resources-schema.json).
 
 # Testing
 
-To run the tests, run the following command:
+Run the editor, client and CLI tests from this directory. They use local
+schema fixtures, temporary files and in-memory MongoDB collections.
 
-```bash
-coverage run -m unittest discover -s test -p '*_test.py'
-```
-
-To view the coverage report, run the following command:
-
-```bash
-coverage report
+```sh
+python3 -m unittest discover -s test -p '*_test.py'
 ```

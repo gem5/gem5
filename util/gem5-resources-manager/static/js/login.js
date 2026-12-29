@@ -98,214 +98,97 @@ function handleMongoURLFetch(uri, collection, database, alias) {
     })
 }
 
-function handleJSONLogin(event) {
-  event.preventDefault();
-  const activeTab = document.getElementById("json-login-tabs").querySelector(".nav-link.active").getAttribute("id");
-  if (activeTab === "remote-tab") {
-    handleRemoteJSON();
-  } else if (activeTab === "existing-tab") {
-    const filename = document.getElementById("existing-dropdown").value;
-    if (filename !== "No Existing Files") {
-      toggleInteractables(true);
+const conflictDialog = document.getElementById("conflictResolutionModal");
 
-      fetch(`/existingJSON?filename=${filename}`,
-        {
-          method: 'GET',
-          headers: {
-            'Content-Type': 'application/json'
-          }
-        })
-        .then((res) => {
-          toggleInteractables(false);
-
-          if (res.status !== 200) {
-            appendAlert('Error!', 'invalidURL', 'Invalid JSON File URL!', 'danger');
-          }
-          if (res.redirected) {
-            window.location = res.url;
-          }
-        })
-    }
-  } else {
-    handleUploadJSON();
-  }
-  return;
+function jsonFilename(id)
+{
+    const name = document.getElementById(id).value.trim();
+    if (!name)
+        throw new Error("Enter a filename.");
+    return /\.json$/i.test(name) ? name : name + ".json";
 }
 
-function handleRemoteJSON() {
-  const url = document.getElementById("jsonRemoteURL").value;
-  const filename = document.getElementById("remoteFilename").value;
-  const emptyInputs = [{ type: "URL", value: url }, { type: "Filename", value: filename }];
-  let error = false;
+async function handleJSONLogin(event)
+{
+    event.preventDefault();
+    const tab = document.querySelector("#json-login-tabs .nav-link.active");
+    toggleInteractables(true);
+    try {
+        let response;
+        if (tab.id === "existing-tab") {
+            const filename =
+                document.getElementById("existing-dropdown").value;
+            const params = new URLSearchParams({filename});
+            response = await fetch("/existingJSON?" + params);
+        } else if (tab.id === "remote-tab") {
+            const q = document.getElementById("jsonRemoteURL").value.trim();
+            if (!q)
+                throw new Error("Enter a URL.");
+            const filename = jsonFilename("remoteFilename");
+            response = await fetch("/validateJSON?" +
+                                   new URLSearchParams({q, filename}));
+        } else {
+            const file = document.getElementById("jsonFile").files[0];
+            if (!file)
+                throw new Error("Choose a JSON file.");
+            const body = new FormData();
+            body.append("file", file);
+            response = await fetch("/validateJSON", {method : "POST", body});
+        }
 
-  for (let i = 0; i < emptyInputs.length; i++) {
-    if (emptyInputs[i].value === "") {
-      appendAlert("Error", `${emptyInputs[i].type}`, `Cannot Proceed Without ${emptyInputs[i].type} Value!`, 'danger');
-      error = true;
+        if (response.ok && response.redirected) {
+            window.location = response.url;
+            return;
+        }
+        const result = await response.json();
+        if (!result.conflict)
+            throw new Error(result.error);
+        conflictDialog.dataset.conflict = result.conflict;
+        document.getElementById("header-filename").textContent =
+            result.filename;
+        document.getElementById("conflict-error").textContent = "";
+        bootstrap.Modal.getOrCreateInstance(conflictDialog).show();
+    } catch (error) {
+        appendAlert("Cannot open catalog", "catalogError", error.message,
+                    "danger");
+    } finally {
+        toggleInteractables(false);
     }
-  }
-
-  if (error) {
-    return;
-  }
-
-  const params = new URLSearchParams();
-  params.append('filename', filename + ".json");
-  params.append('q', url);
-
-  const flask_url = `/validateJSON?${params.toString()}`;
-
-  toggleInteractables(true);
-
-  fetch(flask_url, {
-    method: 'GET',
-  })
-    .then((res) => {
-      toggleInteractables(false);
-
-      if (res.status === 400) {
-        appendAlert('Error!', 'invalidURL', 'Invalid JSON File URL!', 'danger');
-      }
-
-      if (res.status === 409) {
-        const myModal = new bootstrap.Modal(document.getElementById('conflictResolutionModal'), { focus: true, keyboard: false });
-        document.getElementById("header-filename").textContent = `"${filename}"`;
-        myModal.show();
-      }
-
-      if (res.redirected) {
-        window.location = res.url;
-      }
-    })
 }
 
-var filename;
-
-function handleUploadJSON() {
-  const jsonFile = document.getElementById("jsonFile");
-  const file = jsonFile.files[0];
-
-  if (jsonFile.value === "") {
-    appendAlert('Error!', 'emptyUpload', 'Cannot Proceed Without Uploading a File!', 'danger');
-    return;
-  }
-
-  filename = file.name;
-
-  const form = new FormData();
-  form.append("file", file);
-
-  toggleInteractables(true);
-
-  fetch("/validateJSON", {
-    method: 'POST',
-    body: form
-  })
-    .then((res) => {
-      toggleInteractables(false);
-
-      if (res.status === 400) {
-        appendAlert('Error!', 'invalidUpload', 'Invalid JSON File Upload!', 'danger');
-      }
-
-      if (res.status === 409) {
-        const myModal = new bootstrap.Modal(document.getElementById('conflictResolutionModal'), { focus: true, keyboard: false });
-        document.getElementById("header-filename").textContent = `"${filename}"`;
-        myModal.show();
-      }
-
-      if (res.redirected) {
-        window.location = res.url;
-      }
-    })
-}
-
-function saveConflictResolution() {
-  const conflictResolutionModal = bootstrap.Modal.getInstance(document.getElementById("conflictResolutionModal"));
-  const selectedValue = document.querySelector('input[name="conflictRadio"]:checked').id;
-  const activeTab = document.getElementById("json-login-tabs").querySelector(".nav-link.active").getAttribute("id");
-
-  if (selectedValue === null) {
-    appendAlert('Error!', 'nullRadio', 'Fatal! Null Radio!', 'danger');
-    return;
-  }
-
-  if (selectedValue === "clearInput") {
-    if (activeTab === "upload-tab") {
-      document.getElementById("jsonFile").value = '';
-    }
-
-    if (activeTab === "remote-tab") {
-      document.getElementById('remoteFilename').value = '';
-      document.getElementById('jsonRemoteURL').value = '';
-    }
-
-    conflictResolutionModal.hide();
-    handleConflictResolution("clearInput", filename.split(".")[0]);
-    return;
-  }
-
-  if (selectedValue === "openExisting") {
-    conflictResolutionModal.hide();
-    handleConflictResolution("openExisting", filename.split(".")[0]);
-    return;
-  }
-
-  if (selectedValue === "overwrite") {
-    conflictResolutionModal.hide();
-    handleConflictResolution("overwrite", filename.split(".")[0]);
-    return;
-  }
-
-  if (selectedValue === "newFilename") {
-    const updatedFilename = document.getElementById("updatedFilename").value;
-    if (updatedFilename === "") {
-      appendAlert('Error!', 'emptyFilename', 'Must Enter A New Name!', 'danger');
-      return;
-    }
-
-    if (`${updatedFilename}.json` === filename) {
-      appendAlert('Error!', 'sameFilenames', 'Cannot Have Same Name as Current!', 'danger');
-      return;
-    }
-
-    conflictResolutionModal.hide();
-    handleConflictResolution("newFilename", updatedFilename);
-    return;
-  }
-}
-
-function handleConflictResolution(resolution, filename) {
-  const params = new URLSearchParams();
-  params.append('resolution', resolution);
-  params.append('filename', filename !== "" ? filename + ".json" : "");
-
-  const flask_url = `/resolveConflict?${params.toString()}`;
-  toggleInteractables(true);
-
-  fetch(flask_url, {
-    method: 'GET',
-    headers: {
-      'Content-Type': 'application/json'
-    }
-  })
-    .then((res) => {
-      toggleInteractables(false);
-
-      if (res.status === 204) {
-        console.log("Input Cleared, Cached File Deleted, Resources Unset");
+async function saveConflictResolution()
+{
+    const selected = conflictDialog.querySelector("input:checked");
+    if (!selected)
         return;
-      }
-
-      if (res.status !== 200) {
-        appendAlert('Error!', 'didNotRedirect', 'Server Did Not Redirect!', 'danger');
-        return;
-      }
-
-      if (res.redirected) {
-        window.location = res.url;
-      }
-    })
+    const resolution = selected.id;
+    const body = new URLSearchParams({
+        resolution,
+        conflict : conflictDialog.dataset.conflict,
+    });
+    const confirm = document.getElementById("confirm");
+    confirm.disabled = true;
+    try {
+        if (resolution === "newFilename") {
+            body.set("filename", jsonFilename("updatedFilename"));
+        }
+        const response =
+            await fetch("/resolveConflict", {method : "POST", body});
+        if (!response.ok)
+            throw new Error((await response.json()).error);
+        if (response.redirected) {
+            window.location = response.url;
+        } else if (response.status === 204) {
+            for (const id of ["jsonFile", "remoteFilename", "jsonRemoteURL"]) {
+                document.getElementById(id).value = "";
+            }
+            bootstrap.Modal.getInstance(conflictDialog).hide();
+        }
+    } catch (error) {
+        document.getElementById("conflict-error").textContent = error.message;
+    } finally {
+        confirm.disabled = false;
+    }
 }
 
 window.onload = () => {
@@ -322,7 +205,7 @@ window.onload = () => {
         data.forEach((files) => {
           let option = document.createElement("option");
           option.value = files;
-          option.innerHTML = files;
+          option.textContent = files;
           select.appendChild(option);
         });
       });
