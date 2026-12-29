@@ -85,10 +85,12 @@
 #include <sys/uio.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cerrno>
 #include <limits>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "arch/generic/tlb.hh"
 #include "base/intmath.hh"
@@ -2069,51 +2071,84 @@ readvFunc(SyscallDesc *desc, ThreadContext *tc,
 {
     auto p = tc->getProcessPtr();
 
-    auto ffdp = std::dynamic_pointer_cast<FileFDEntry>((*p->fds)[tgt_fd]);
-    if (!ffdp)
+    auto hbfdp = std::dynamic_pointer_cast<HBFDEntry>((*p->fds)[tgt_fd]);
+    if (!hbfdp) {
         return -EBADF;
-    int sim_fd = ffdp->getSimFD();
+    }
+    int sim_fd = hbfdp->getSimFD();
     if (count > OS::TGT_UIO_MAXIOV) {
         return -EINVAL;
     }
-    if (count == 0) {
-        int flags = fcntl(sim_fd, F_GETFL);
-        if (flags == -1) {
-            return -errno;
-        }
+
+    // Duplicated descriptors share the host file status flags.
+    const int flags = fcntl(sim_fd, F_GETFL);
+    if (flags == -1) {
+        return -errno;
+    }
 #ifdef O_PATH
-        if (flags & O_PATH) {
-            return -EBADF;
-        }
+    if (flags & O_PATH) {
+        return -EBADF;
+    }
 #endif
-        if ((flags & O_ACCMODE) == O_WRONLY) {
-            return -EBADF;
-        }
+    if ((flags & O_ACCMODE) == O_WRONLY) {
+        return -EBADF;
+    }
+    if (count == 0) {
         return 0;
     }
 
     SETranslatingPortProxy prox(tc);
     auto tiov = std::make_unique<typename OS::tgt_iovec[]>(count);
     auto hiov = std::make_unique<struct iovec[]>(count);
+    bool empty = true;
     for (typename OS::size_t i = 0; i < count; ++i) {
         prox.readBlob(tiov_base + (i * sizeof(typename OS::tgt_iovec)),
                       &tiov[i], sizeof(typename OS::tgt_iovec));
         hiov[i].iov_len = gtoh(tiov[i].iov_len, OS::byteOrder);
-        hiov[i].iov_base = new char [hiov[i].iov_len];
+        empty = empty && hiov[i].iov_len == 0;
+    }
+    if (empty) {
+        return 0;
     }
 
-    int result = readv(sim_fd, hiov.get(), count);
-    int local_errno = errno;
-
-    for (typename OS::size_t i = 0; i < count; ++i) {
-        if (result != -1) {
-            prox.writeBlob(htog(tiov[i].iov_base, OS::byteOrder),
-                           hiov[i].iov_base, hiov[i].iov_len);
+    // Let other guest threads run while a blocking read waits for data.
+    if (!(flags & O_NONBLOCK)) {
+        struct pollfd pfd = {sim_fd, POLLIN, 0};
+        const int ready = poll(&pfd, 1, 0);
+        if (ready < 0) {
+            return -errno;
         }
-        delete [] (char *)hiov[i].iov_base;
+        if (ready == 0) {
+            return SyscallReturn::retry();
+        }
     }
 
-    return (result == -1) ? -local_errno : result;
+    std::vector<std::unique_ptr<char[]>> buffers(count);
+    for (size_t i = 0; i < count; ++i) {
+        buffers[i].reset(new char[hiov[i].iov_len]);
+        hiov[i].iov_base = buffers[i].get();
+    }
+
+    const ssize_t result = readv(sim_fd, hiov.get(), count);
+    if (result < 0) {
+        if (errno == EAGAIN || errno == EWOULDBLOCK) {
+            return -static_cast<int>(OS::TGT_EAGAIN);
+        }
+        return -errno;
+    }
+
+    // A short read may end partway through any entry.
+    size_t remaining = result;
+    for (size_t i = 0; i < count && remaining; ++i) {
+        const size_t bytes = std::min(remaining, hiov[i].iov_len);
+        if (bytes) {
+            prox.writeBlob(gtoh(tiov[i].iov_base, OS::byteOrder),
+                           hiov[i].iov_base, bytes);
+            remaining -= bytes;
+        }
+    }
+
+    return result;
 }
 
 /// Target writev() handler.
