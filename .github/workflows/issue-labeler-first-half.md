@@ -28,9 +28,9 @@ tools:
 safe-outputs:
   add-labels:
     issue-intent: false
+    target: ${{ github.event.inputs.issue_number }}
     allowed: [arch, arch-arm, arch-mips, arch-power, arch-riscv, arch-sparc, arch-vega, arch-x86, base, base-stats, bug, build error, classic caches, configs, cpu, cpu-kvm, cpu-minor, cpu-o3, cpu-simple, dependencies, dev, dev-amdgpu, dev-arm, dev-hsa, dev-virtio, doc, duplicate, enhancement, ext]
     # agentic-workflows excluded from this list
-  add-comment: {}
   noop:
     report-as-issue: false
 
