@@ -24,309 +24,184 @@
 # (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-import base64
-import json
-import os
+import re
+from collections import defaultdict
+from pathlib import Path
 
 import requests
-from jsonschema import validate
+import yaml
+from api.json_client import write_catalog
+from api.schema import load_schema
+from jsonschema import ValidationError
+from jsonschema.validators import validator_for
 
 
 class ResourceJsonCreator:
-    """
-    This class generates the JSON which is pushed onto MongoDB.
-    On a high-level, it does the following:
-        - Adds certain fields to the JSON.
-        - Populates those fields.
-        - Makes sure the JSON follows the schema.
-    """
+    """Convert the legacy grouped catalog into gem5 resource documents."""
 
-    # Global Variables
-    base_url = "https://github.com/gem5/gem5/tree/develop"  # gem5 GitHub URL
-    resource_url_map = {
-        "dev": (
-            "https://gem5.googlesource.com/public/gem5-resources/+/refs/heads/"
-            "develop/resources.json?format=TEXT"
-        ),
-        "22.1": (
-            "https://gem5.googlesource.com/public/gem5-resources/+/refs/heads/"
-            "stable/resources.json?format=TEXT"
-        ),
-        "22.0": (
-            "http://resources.gem5.org/prev-resources-json/"
-            "resources-21-2.json"
-        ),
-        "21.2": (
-            "http://resources.gem5.org/prev-resources-json/"
-            "resources-22-0.json"
-        ),
+    refs = {
+        "dev": "develop",
+        "22.1": "v22.1.0.0",
+        "22.0": "v22.0.0.2",
+        "21.2": "v21.2.1.1",
     }
+    raw_url = "https://raw.githubusercontent.com/gem5/gem5-resources"
 
     def __init__(self):
-        self.schema = {}
-        with open("schema/schema.json") as f:
-            self.schema = json.load(f)
-
-    def _get_file_data(self, url):
-        json_data = None
-        try:
-            json_data = requests.get(url).text
-            json_data = base64.b64decode(json_data).decode("utf-8")
-            return json.loads(json_data)
-        except:
-            json_data = requests.get(url).json()
-            return json_data
+        schema = load_schema()
+        self.validator = validator_for(schema)(schema)
 
     def _get_size(self, url):
-        """
-        Helper function to return the size of a download through its URL.
-        Returns 0 if URL has an error.
-
-        :param url: Download URL
-        """
+        """Size is optional. Some download servers do not support HEAD."""
         try:
-            response = requests.head(url)
-            size = int(response.headers.get("content-length", 0))
-            return size
-        except Exception as e:
+            response = requests.head(url, timeout=10, allow_redirects=True)
+            response.raise_for_status()
+            return int(response.headers.get("content-length", 0))
+        except (requests.RequestException, ValueError):
             return 0
 
-    def _search_folder(self, folder_path, id):
-        """
-        Helper function to find the instance of a string in a folder.
-        This is recursive, i.e., subfolders will also be searched.
+    def _code_examples(self, source):
+        """Scan each source file once rather than once per resource."""
+        source = Path(source)
+        configs = source / "configs"
+        tests = source / "tests/gem5"
+        if not configs.is_dir() or not tests.is_dir():
+            raise ValueError(f"Expected configs and tests/gem5 in {source}")
 
-        :param folder_path: Path to the folder to begin searching
-        :param id: Phrase to search in the folder
+        tested = set()
+        for path in tests.rglob("*.py"):
+            text = path.read_text(encoding="utf-8")
+            tested.update(re.findall(r"[\w.-]+\.py\b", text))
 
-        :returns matching_files: List of file paths to the files containing id
-        """
-        matching_files = []
-        for filename in os.listdir(folder_path):
-            file_path = os.path.join(folder_path, filename)
-            if os.path.isfile(file_path):
-                with open(file_path, encoding="utf-8", errors="ignore") as f:
-                    contents = f.read()
-                    if id in contents:
-                        file_path = file_path.replace("\\", "/")
-                        matching_files.append(file_path)
-            elif os.path.isdir(file_path):
-                matching_files.extend(self._search_folder(file_path, id))
-        return matching_files
+        examples = defaultdict(list)
+        for path in sorted(configs.rglob("*.py")):
+            text = path.read_text(encoding="utf-8")
+            ids = set(re.findall(r"""["']([\w.-]+)["']""", text))
+            relative = path.relative_to(source).as_posix()
+            for resource_id in ids:
+                examples[resource_id].append(
+                    {
+                        "example": (
+                            "https://github.com/gem5/gem5/blob/develop/"
+                            + relative
+                        ),
+                        "tested": path.name in tested,
+                    }
+                )
+        return examples
 
     def _change_type(self, resource):
         if resource["type"] == "workload":
-            # get the architecture from the name and remove 64 from it
             resource["architecture"] = (
                 resource["name"].split("-")[0].replace("64", "").upper()
             )
-            return resource
+            return
+        # Only infer a category for generic legacy resources.
+        if resource["type"] != "resource":
+            return
         if "kernel" in resource["name"]:
             resource["type"] = "kernel"
         elif "bootloader" in resource["name"]:
             resource["type"] = "bootloader"
         elif "benchmark" in resource["documentation"]:
             resource["type"] = "disk-image"
-            # if tags not in resource:
-            if "tags" not in resource:
-                resource["tags"] = []
-            resource["tags"].append("benchmark")
-            if (
-                "additional_metadata" in resource
-                and "root_partition" in resource["additional_metadata"]
-                and resource["additional_metadata"]["root_partition"]
-                is not None
-            ):
-                resource["root_partition"] = resource["additional_metadata"][
-                    "root_partition"
-                ]
-            else:
-                resource["root_partition"] = ""
-        elif resource["url"] is not None and ".img.gz" in resource["url"]:
+            resource.setdefault("tags", []).append("benchmark")
+        elif ".img.gz" in (resource.get("url") or ""):
             resource["type"] = "disk-image"
-            if (
-                "additional_metadata" in resource
-                and "root_partition" in resource["additional_metadata"]
-                and resource["additional_metadata"]["root_partition"]
-                is not None
-            ):
-                resource["root_partition"] = resource["additional_metadata"][
-                    "root_partition"
-                ]
-            else:
-                resource["root_partition"] = ""
         elif "binary" in resource["documentation"]:
             resource["type"] = "binary"
         elif "checkpoint" in resource["documentation"]:
             resource["type"] = "checkpoint"
         elif "simpoint" in resource["documentation"]:
             resource["type"] = "simpoint"
-        return resource
-
-    def _extract_code_examples(self, resource, source):
-        """
-        This function goes by IDs present in the resources DataFrame.
-        It finds which files use those IDs in gem5/configs.
-        It adds the GitHub URL of those files under "example".
-        It finds whether those files are used in gem5/tests/gem5.
-        If yes, it marks "tested" as True. If not, it marks "tested" as False.
-        "example" and "tested" are made into a JSON for every code example.
-        This list of JSONs is assigned to the 'code_examples' field of the
-        DataFrame.
-
-        :param resources: A DataFrame containing the current state of
-        resources.
-        :param source: Path to gem5
-
-        :returns resources: DataFrame with ['code-examples'] populated.
-        """
-        id = resource["id"]
-        # search for files in the folder tree that contain the 'id' value
-        matching_files = self._search_folder(
-            source + "/configs", '"' + id + '"'
-        )
-        filenames = [os.path.basename(path) for path in matching_files]
-        tested_files = []
-        for file in filenames:
-            tested_files.append(
-                True
-                if len(self._search_folder(source + "/tests/gem5", file)) > 0
-                else False
-            )
-
-        matching_files = [
-            file.replace(source, self.base_url) for file in matching_files
-        ]
-
-        code_examples = []
-
-        for i in range(len(matching_files)):
-            json_obj = {
-                "example": matching_files[i],
-                "tested": tested_files[i],
-            }
-            code_examples.append(json_obj)
-        return code_examples
-
-    def unwrap_resources(self, ver):
-        data = self._get_file_data(self.resource_url_map[ver])
-        resources = data["resources"]
-        new_resources = []
-        for resource in resources:
-            if resource["type"] == "group":
-                for group in resource["contents"]:
-                    new_resources.append(group)
-            else:
-                new_resources.append(resource)
-        return new_resources
-
-    def _get_example_usage(self, resource):
-        if resource["category"] == "workload":
-            return f"Workload(\"{resource['id']}\")"
-        else:
-            return f"obtain_resource(resource_id=\"{resource['id']}\")"
 
     def _parse_readme(self, url):
-        metadata = {
-            "tags": [],
-            "author": [],
-            "license": "",
-        }
+        """Get optional metadata from a resource README's YAML front matter."""
         try:
-            request = requests.get(url)
-            content = request.text
-            content = content.split("---")[1]
-            content = content.split("---")[0]
-            if "tags:" in content:
-                tags = content.split("tags:\n")[1]
-                tags = tags.split(":")[0]
-                tags = tags.split("\n")[:-1]
-                tags = [tag.strip().replace("- ", "") for tag in tags]
-                if tags == [""] or tags == None:
-                    tags = []
-                metadata["tags"] = tags
-            if "author:" in content:
-                author = content.split("author:")[1]
-                author = author.split("\n")[0]
-                author = (
-                    author.replace("[", "").replace("]", "").replace('"', "")
+            response = requests.get(url, timeout=10)
+            response.raise_for_status()
+            lines = response.text.splitlines()
+            if not lines or lines[0] != "---":
+                return {}
+            end = lines.index("---", 1)
+            metadata = yaml.safe_load("\n".join(lines[1:end]))
+            return metadata if isinstance(metadata, dict) else {}
+        except (requests.RequestException, ValueError, yaml.YAMLError):
+            return {}
+
+    def _add_fields(self, res, ref, url_base, examples, readmes):
+        self._change_type(res)
+        res["gem5_versions"] = ["23.0"]
+        res["resource_version"] = "1.0.0"
+        res["category"] = res.pop("type")
+        res["id"] = res.pop("name")
+        res["description"] = res.pop("documentation")
+        res.update(res.pop("additional_metadata", {}))
+        if res["category"] == "workload":
+            res["example_usage"] = f'Workload("{res["id"]}")'
+        else:
+            res["example_usage"] = (
+                f'obtain_resource(resource_id="{res["id"]}")'
+            )
+
+        metadata = {}
+        res["source_url"] = ""
+        if res.get("source"):
+            path = f'{ref}/{res["source"]}'
+            res["source_url"] = (
+                f"https://github.com/gem5/gem5-resources/tree/{path}"
+            )
+            if path not in readmes:
+                readmes[path] = self._parse_readme(
+                    f"{self.raw_url}/{path}/README.md"
                 )
-                author = author.split(",")
-                author = [a.strip() for a in author]
-                metadata["author"] = author
-            if "license:" in content:
-                license = content.split("license:")[1].split("\n")[0]
-                metadata["license"] = license
-        except:
-            pass
-        return metadata
+            metadata = readmes[path]
 
-    def _add_fields(self, resources, source):
-        new_resources = []
-        for resource in resources:
-            res = self._change_type(resource)
-            res["gem5_versions"] = ["23.0"]
-            res["resource_version"] = "1.0.0"
-            res["category"] = res["type"]
-            del res["type"]
-            res["id"] = res["name"]
-            del res["name"]
-            res["description"] = res["documentation"]
-            del res["documentation"]
-            if "additional_metadata" in res:
-                for k, v in res["additional_metadata"].items():
-                    res[k] = v
-                del res["additional_metadata"]
-            res["example_usage"] = self._get_example_usage(res)
-            if "source" in res:
-                url = (
-                    "https://raw.githubusercontent.com/gem5/"
-                    "gem5-resources/develop/"
-                    + str(res["source"])
-                    + "/README.md"
-                )
-                res["source_url"] = (
-                    "https://github.com/gem5/gem5-resources/tree/develop/"
-                    + str(res["source"])
-                )
-            else:
-                url = ""
-                res["source_url"] = ""
-            metadata = self._parse_readme(url)
-            if "tags" in res:
-                res["tags"].extend(metadata["tags"])
-            else:
-                res["tags"] = metadata["tags"]
-            res["author"] = metadata["author"]
-            res["license"] = metadata["license"]
-
-            res["code_examples"] = self._extract_code_examples(res, source)
-
-            if "url" in resource:
-                download_url = res["url"].replace(
-                    "{url_base}", "http://dist.gem5.org/dist/develop"
-                )
-                res["url"] = download_url
-                res["size"] = self._get_size(download_url)
-            else:
-                res["size"] = 0
-
-            res = {k: v for k, v in res.items() if v is not None}
-
-            new_resources.append(res)
-        return new_resources
-
-    def _validate_schema(self, resources):
-        for resource in resources:
-            try:
-                validate(resource, schema=self.schema)
-            except Exception as e:
-                print(resource)
-                raise e
+        for field in ("tags", "author"):
+            values = metadata.get(field) or []
+            if isinstance(values, str):
+                values = [values]
+            if not isinstance(values, list) or not all(
+                isinstance(item, str) for item in values
+            ):
+                values = []
+            res[field] = list(dict.fromkeys(res.get(field, []) + values))
+        res["license"] = metadata.get("license") or ""
+        res["code_examples"] = examples.get(res["id"], [])
+        res["size"] = 0
+        if res.get("url"):
+            res["url"] = res["url"].replace("{url_base}", url_base)
+            res["size"] = self._get_size(res["url"])
+        return {k: v for k, v in res.items() if v is not None}
 
     def create_json(self, version, source, output):
-        resources = self.unwrap_resources(version)
-        resources = self._add_fields(resources, source)
-        self._validate_schema(resources)
-        with open(output, "w") as f:
-            json.dump(resources, f, indent=4)
+        examples = self._code_examples(source)
+        ref = self.refs[version]
+        response = requests.get(
+            f"{self.raw_url}/{ref}/resources.json", timeout=30
+        )
+        response.raise_for_status()
+        catalog = response.json()
+        resources = []
+        readmes = {}
+        try:
+            for entry in catalog["resources"]:
+                if entry["type"] == "group":
+                    entries = entry["contents"]
+                else:
+                    entries = [entry]
+                for item in entries:
+                    resource = self._add_fields(
+                        item, ref, catalog["url_base"], examples, readmes
+                    )
+                    self.validator.validate(resource)
+                    resources.append(resource)
+        except ValidationError as error:
+            raise ValueError(
+                f'Invalid resource {resource["id"]}: {error.message}'
+            ) from error
+        except (KeyError, TypeError) as error:
+            raise ValueError(f"Malformed legacy catalog: {error}") from error
+        if not resources:
+            raise ValueError("Empty legacy resource catalog")
+        write_catalog(output, resources)
