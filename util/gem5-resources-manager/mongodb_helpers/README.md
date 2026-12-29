@@ -1,8 +1,8 @@
 # Maintaining the gem5 resources catalog
 
-Use Python 3.11 or newer with MongoDB Server 4.4 or newer. From this directory,
-install the requirements in a fresh virtual environment. PyMongo includes
-`bson`.
+Use Python 3.11 or newer with MongoDB Server 4.4 or newer. From the
+`util/gem5-resources-manager` directory, install its requirements in a fresh
+virtual environment. PyMongo includes `bson`.
 
 ```sh
 python3 -m pip install -r requirements.txt
@@ -17,7 +17,7 @@ from concurrent writers.
 ## Copy a collection
 
 ```sh
-python3 create-new-collection.py --uri "$MONGO_URI" \
+python3 mongodb_helpers/create-new-collection.py --uri "$MONGO_URI" \
     --db_name gem5-vision --collection_name resources \
     --new_collection_name resources_copy
 ```
@@ -34,7 +34,7 @@ in this database.
 ## Export updated gem5 versions
 
 ```sh
-python3 update-gem5-versions.py --uri "$MONGO_URI" \
+python3 mongodb_helpers/update-gem5-versions.py --uri "$MONGO_URI" \
     --db gem5-vision --collection resources --version 26.0 \
     --category kernel --category disk-image --outfile catalog.json
 ```
@@ -62,9 +62,9 @@ mongoimport --uri "$MONGO_URI" --db gem5-vision \
 
 ## Tests
 
-The tests use an in-memory database and temporary files.
+The manager test suite includes these helpers and uses an in-memory database
+and temporary files.
 
 ```sh
-python3 -m pip install mongomock
-python3 -m unittest test_helper
+python3 -m unittest discover -s test -p '*_test.py'
 ```

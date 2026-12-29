@@ -2,8 +2,8 @@
 
 Use the editor for individual versions in a JSON catalog or MongoDB.
 The [CLI](#cli-tool) handles lookups, backups, restores and conversion of
-legacy catalogs. The [MongoDB helpers](../helper_scripts_for_mongodb/README.md)
-copy a collection or export a catalog with updated gem5 compatibility.
+legacy catalogs. The [MongoDB helpers](mongodb_helpers/README.md) copy a
+collection or export a catalog with updated gem5 compatibility.
 
 ## Setup
 

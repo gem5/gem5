@@ -38,7 +38,7 @@ from bson import (
     ObjectId,
     json_util,
 )
-from helper import (
+from mongodb_helpers.helper import (
     add_version,
     copy_collection,
     get_resources,
