@@ -876,7 +876,7 @@ openatFunc(SyscallDesc *desc, ThreadContext *tc,
         auto ffdp = std::dynamic_pointer_cast<FileFDEntry>(fdep);
         if (!ffdp)
             return -EBADF;
-        abs_path = ffdp->getFileName() + path;
+        abs_path = ffdp->getFileName() + "/" + path;
         redir_path = p->checkPathRedirect(abs_path);
     }
 
