@@ -37,6 +37,7 @@
 
 #include "dev/virtio/fs9pufs.hh"
 
+#include <fcntl.h>
 #include <poll.h>
 #include <unistd.h>
 
@@ -104,6 +105,16 @@ VirtIO9PUfs::start()
     // it is that connection, not the server, that holds the 9P state.
     conn = ufs_connect(srv, &fd_from_ufs, &fd_to_ufs);
     panic_if(conn == nullptr, "Failed to connect to the 9P server");
+
+    // A drain must stop waiting for the server to take its flushes at
+    // drainTimeout, and a blocking write could not. Only gem5's end of
+    // the pipe becomes nonblocking; npfs's end stays blocking.
+    const int flags(fcntl(fd_to_ufs, F_GETFL));
+    const bool nonblocking(flags >= 0 &&
+                           fcntl(fd_to_ufs, F_SETFL, flags | O_NONBLOCK) == 0);
+    const int fcntl_errno = errno;
+    panic_if(!nonblocking, "%s: cannot make the request pipe nonblocking: %s",
+             name(), std::strerror(fcntl_errno));
 }
 
 ssize_t

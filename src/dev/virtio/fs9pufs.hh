@@ -82,6 +82,12 @@ class VirtIO9PUfs : public VirtIO9PProxy
         return fd_from_ufs;
     }
 
+    int
+    requestFd() const override
+    {
+        return fd_to_ufs;
+    }
+
     /**
      * npfs answers a flushed request before its Rflush and drops a
      * queued one with the Rflush alone. It interrupts a blocked request,

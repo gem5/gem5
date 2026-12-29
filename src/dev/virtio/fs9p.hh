@@ -192,14 +192,24 @@ class VirtIO9PBase : public VirtIODeviceBase
     FSQueue queue;
 
   protected:
+    /** A host-time limit on waiting for the server */
+    using Deadline = std::chrono::steady_clock::time_point;
+
     /**
      * Handle incoming 9p RPC message.
+     *
+     * The backend passes the message to its server, waiting for the
+     * server to take it no later than deadline, if one is given;
+     * drain() gives one for its flushes. If the deadline passes first,
+     * or the connection fails, the backend exits through serverFailed().
      *
      * @param header 9p message header.
      * @param data Pointer to data in message.
      * @param size Size of data (excluding header)
+     * @param deadline When to stop waiting for the server, if ever.
      */
-    virtual void recvTMsg(const P9MsgHeader &header, const uint8_t *data, size_t size) = 0;
+    virtual void recvTMsg(const P9MsgHeader &header, const uint8_t *data,
+                          size_t size, std::optional<Deadline> deadline) = 0;
     /**
      * Handle a 9p RPC message reply from the backend.
      *
@@ -231,9 +241,6 @@ class VirtIO9PBase : public VirtIODeviceBase
         return false;
     }
 
-    /** A host-time limit on waiting for the server */
-    using Deadline = std::chrono::steady_clock::time_point;
-
     /**
      * Pass the server's next reply to sendRMsg(), waiting for it no
      * later than deadline. drain() calls it, when flushOnDrain() is
@@ -251,7 +258,7 @@ class VirtIO9PBase : public VirtIODeviceBase
      */
     [[noreturn]] void serverFailed(const std::string &why) const;
 
-    /** How long drain() waits for the server to answer, in host time */
+    /** How long drain() waits on the server, in host time */
     const std::chrono::seconds drainTimeout;
 
     /**
@@ -272,10 +279,13 @@ class VirtIO9PBase : public VirtIODeviceBase
     /** Return a request the guest flushed, which gets no reply */
     void releaseAbandoned(P9Tag tag);
 
-    /** Send the server a Tflush for each request a drain may abandon */
-    void flushRequests();
-    /** Send the server a Tflush for the request with tag oldtag */
-    void sendFlush(P9Tag oldtag);
+    /**
+     * Send the server a Tflush for each request a drain may abandon,
+     * waiting for the server to take them no later than deadline.
+     */
+    void flushRequests(Deadline deadline);
+    /** Send the server a Tflush for the request oldtag, by deadline */
+    void sendFlush(P9Tag oldtag, Deadline deadline);
     /** Whether a drain flush is outstanding for the request tag */
     bool isDrainFlushed(P9Tag tag) const;
     /** A tag no request, held request or flush is using */
@@ -324,8 +334,8 @@ class VirtIO9PProxy : public VirtIO9PBase
     void unserialize(CheckpointIn &cp) override;
 
   protected:
-    void recvTMsg(const P9MsgHeader &header, const uint8_t *data,
-                  size_t size) override;
+    void recvTMsg(const P9MsgHeader &header, const uint8_t *data, size_t size,
+                  std::optional<Deadline> deadline) override;
 
     /**
      * Notification of pending data from the server on fd.
@@ -343,6 +353,12 @@ class VirtIO9PProxy : public VirtIO9PBase
 
     /** The descriptor the server's replies arrive on */
     virtual int replyFd() const = 0;
+    /**
+     * The descriptor requests go to the server on. writeAll() can stop
+     * waiting at a deadline only if it is nonblocking, so a backend
+     * that flushes on drain must make it so.
+     */
+    virtual int requestFd() const = 0;
 
     /**
      * Read data from the server behind the proxy.
@@ -385,12 +401,16 @@ class VirtIO9PProxy : public VirtIO9PBase
      *
      * This method calls write until exactly len number of bytes has
      * been written. A write() call is retried if the underlying
-     * syscall was interrupted.
+     * syscall was interrupted. While the server can take no more, it
+     * waits, until deadline at most if one is given. It exits through
+     * serverFailed() if the deadline passes or a write fails.
      *
      * @param data Data to write.
      * @param len Number of bytes to write.
+     * @param deadline When to stop waiting, if ever.
      */
-    void writeAll(const uint8_t *data, size_t len);
+    void writeAll(const uint8_t *data, size_t len,
+                  std::optional<Deadline> deadline);
 
     /**
      * Bool to track if the device has been used or not.
@@ -411,10 +431,11 @@ class VirtIO9PProxy : public VirtIO9PBase
     void readReply(std::optional<Deadline> deadline);
 
     /**
-     * Wait until the server has data to read, exiting through
-     * serverFailed() if it has none by deadline.
+     * Wait until fd is ready for events, or reports an error or a
+     * hangup, and return true; return false if deadline, when given,
+     * passes first. It exits through serverFailed() if poll() fails.
      */
-    void waitForData(Deadline deadline);
+    bool waitFor(int fd, short events, std::optional<Deadline> deadline);
 };
 
 struct VirtIO9PDiodParams;
@@ -445,6 +466,12 @@ class VirtIO9PDiod : public VirtIO9PProxy
     replyFd() const override
     {
         return fd_from_diod;
+    }
+
+    int
+    requestFd() const override
+    {
+        return fd_to_diod;
     }
 
     /** Kill the diod child process at the end of the simulation */
@@ -505,6 +532,12 @@ class VirtIO9PSocket : public VirtIO9PProxy
 
     int
     replyFd() const override
+    {
+        return fdSocket;
+    }
+
+    int
+    requestFd() const override
     {
         return fdSocket;
     }

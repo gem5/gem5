@@ -52,9 +52,9 @@ that the restored guest believes it holds.
 
 npfs answers the drain's flushes within milliseconds, so a longer wait means
 that a server thread is stuck where a signal cannot reach it, such as in a hung
-host file system. If the server has not answered within the device's
-`drainTimeout`, 60 seconds by default, gem5 exits without taking the
-checkpoint and names the requests still at the server.
+host file system. If the server has not taken the flushes and answered them
+within the device's `drainTimeout`, 60 seconds by default, gem5 exits without
+taking the checkpoint and names the requests still at the server.
 
 For ARM full-system boots with `configs/example/arm/fs_bigLITTLE.py`, use a
 host directory as the guest root filesystem with:

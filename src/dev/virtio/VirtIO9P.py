@@ -50,10 +50,11 @@ class VirtIO9PBase(VirtIODeviceBase):
     tag = Param.String("gem5", "Mount tag")
     drainTimeout = Param.Unsigned(
         60,
-        "Wall-clock seconds a drain waits for the 9P server to answer the "
-        "requests it flushes. gem5 exits if the server has not answered by "
-        "then, since it cannot checkpoint a request whose effect it does not "
-        "know. Only backends that flush on drain, such as VirtIO9PUfs, wait.",
+        "Wall-clock seconds a drain waits for the 9P server to take the "
+        "flushes it sends and answer them. gem5 exits if the server has not "
+        "done so by then, since it cannot checkpoint a request whose effect "
+        "it does not know. Only backends that flush on drain, such as "
+        "VirtIO9PUfs, wait.",
     )
 
 
