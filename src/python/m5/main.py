@@ -43,8 +43,6 @@ import runpy
 import socket
 import sys
 
-from m5.objects import Workload
-
 __all__ = ["options", "arguments", "main"]
 
 usage = "%prog [gem5 options] script.py [script options]"
@@ -594,6 +592,8 @@ def main():
 
     if not options.allow_remote_connections:
         m5.listenersLoopbackOnly()
+
+    from m5.objects import Workload
 
     Workload.remote_gdb_port = options.remote_gdb_port
 

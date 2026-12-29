@@ -28,6 +28,7 @@
 #include "sim/workload.hh"
 
 #include "base/remote_gdb.hh"
+#include "base/socket.hh"
 #include "cpu/thread_context.hh"
 #include "sim/debug.hh"
 
@@ -106,7 +107,7 @@ Workload::startup()
 {
     SimObject::startup();
 
-    if (gdb && numMainEventQueues > 1) {
+    if (gdb && !ListenSocket::allDisabled() && numMainEventQueues > 1) {
         warn(
             "Remote GDB may not work as expected with multiple event queues.");
     }
