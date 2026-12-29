@@ -375,7 +375,8 @@ class Fetch
     /** The decoder. */
     InstDecoder *decoder[MaxThreads];
 
-    /** Nop should be defined per fetch object to prevent race condition. */
+    /** Nop should be defined per fetch object to prevent race condition caused
+     * by non-atomic reference counter. */
     const StaticInstPtr nopStaticInstPtr = new NopStaticInst();
 
     RequestPort &getInstPort() { return icachePort; }

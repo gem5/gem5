@@ -75,14 +75,13 @@ class MacroopBase : public X86StaticInst
 
     StaticInstPtr * microops;
 
-    /** A per-CPU badMicroop prevents race conditions. */
-    const StaticInstPtr badMicroop = makeBadMicroop();
-
     StaticInstPtr
     fetchMicroop(MicroPC microPC) const override
     {
         if (microPC >= numMicroops)
-            return badMicroop;
+            /** A static badMicroop prevents race condition caused by
+             * non-atomic reference counter. */
+            return makeBadMicroop();
         else
             return microops[microPC];
     }
