@@ -94,6 +94,8 @@ class MessageBuffer : public SimObject
     void
     delayHead(Tick current_time, Tick delta, bool ruby_warmup)
     {
+        // Count time spent waiting as recycle() resets the enqueue time
+        m_prio_heap.front()->updateDelayedTicks(current_time);
         // Retry the blocked head at current_time + delta. It may not remain at
         // the head of the queue and unblocked messages that arrive earlier may
         // bypass it.
