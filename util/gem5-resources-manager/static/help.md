@@ -41,6 +41,7 @@ Provides method to generate MongoDB URI connection string if it is not known or 
 Open an existing catalog, upload a JSON array or load a URL. Changes apply
 to the local copy under `database/`. Log out before overwriting a catalog.
 Choose a new filename to keep both versions of the file.
+URL loading requires a trusted HTTPS host configured by the server operator.
 
 ## Editor
 

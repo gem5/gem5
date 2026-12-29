@@ -17,8 +17,10 @@ python3 server.py
 ```
 
 Open <http://127.0.0.1:5000>. The editor is a local, single-user tool.
-Use one server process. Open catalogs and revision history are shared
-between tabs and held in memory. Log out before replacing a catalog.
+Use one server process. MongoDB connections are shared between tabs in the
+same browser session. Open local JSON catalogs and their revision history
+are shared between browsers that can reach the server. State is held in memory.
+Log out before replacing a catalog.
 
 The editor and converter use the [published resource schema][schema].
 To use a local copy, set `GEM5_RESOURCE_SCHEMA` to its path before
@@ -32,6 +34,11 @@ The web interface still loads Monaco and Bootstrap from CDNs.
 ### JSON file
 
 Upload a JSON array, load a remote URL or reopen a file under `database/`.
+Remote loading is disabled until `TRUSTED_CATALOG_HOSTS` is set in
+`instance/config.py`, for example
+`TRUSTED_CATALOG_HOSTS = ("resources.gem5.org",)`. Only HTTPS URLs on those
+hosts are accepted; redirects are rejected. Uploads and downloads have a
+10 MiB limit, configurable with `MAX_CATALOG_BYTES` in the same file.
 An empty array (`[]`) starts a new catalog. Each entry must have a unique
 combination of `id` and `resource_version`. Loading a catalog checks these
 keys, so you can open older entries and correct their metadata.
