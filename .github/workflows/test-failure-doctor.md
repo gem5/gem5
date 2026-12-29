@@ -108,8 +108,16 @@ pre-agent-steps:
       RUN_ATTEMPTS: ${{ github.event.inputs.failed_workflow_attempts }}
       GH_REPO: ${{ github.repository }}
     run: |
-      RUN_IDS=(${RUN_IDS//,/ })
-      RUN_ATTEMPTS=(${RUN_ATTEMPTS//,/ })
+      list='^[1-9][0-9]*(, *[1-9][0-9]*)*$'
+      if [[ ! $RUN_IDS =~ $list || ! $RUN_ATTEMPTS =~ $list ]]; then
+        echo "Expected comma-separated positive run IDs and attempts." >&2
+        exit 1
+      fi
+      IFS=', ' read -r -a RUN_IDS <<< "$RUN_IDS"
+      IFS=', ' read -r -a RUN_ATTEMPTS <<< "$RUN_ATTEMPTS"
+      if (( ${#RUN_IDS[@]} != ${#RUN_ATTEMPTS[@]} )); then
+        echo "Expected one attempt per workflow run ID." >&2
+        exit 1
       for i in "${!RUN_IDS[@]}"; do
         gh run download "${RUN_IDS[i]}" --repo "${GH_REPO}" \
           --pattern "*-attempt-${RUN_ATTEMPTS[i]}-*-status-failure-output" \
