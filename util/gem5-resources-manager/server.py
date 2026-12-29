@@ -30,6 +30,7 @@ import secrets
 from functools import cache
 from pathlib import Path
 from threading import RLock
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 import jsonschema
@@ -54,12 +55,30 @@ from flask import (
     redirect,
     render_template,
     request,
+    session,
     url_for,
 )
 from pymongo.errors import PyMongoError
 from werkzeug.utils import secure_filename
 
 databases = {}
+pending_uploads = {}
+
+
+def editor_id():
+    if "editor_id" not in session:
+        session["editor_id"] = secrets.token_urlsafe(32)
+    return session["editor_id"]
+
+
+def database_key(alias):
+    """Keep editor connections private to the browser that opened them."""
+    return editor_id(), alias
+
+
+def database_for(alias):
+    return databases.get(database_key(alias))
+
 
 # A single editor process serves the local catalogs and revision stacks.
 catalog_lock = RLock()
@@ -80,6 +99,8 @@ if not CONFIG_FILE.exists():
 
 
 app.config.from_pyfile(CONFIG_FILE.name)
+app.config.setdefault("TRUSTED_CATALOG_HOSTS", ())
+app.config.setdefault("MAX_CATALOG_BYTES", 10 * 1024 * 1024)
 
 
 # Sorts keys in any serialized dict
@@ -113,6 +134,11 @@ def startup_dir_file_validation():
 with app.app_context():
     startup_config_validation()
     startup_dir_file_validation()
+
+
+@app.before_request
+def establish_editor_session():
+    editor_id()
 
 
 @app.route("/")
@@ -170,10 +196,11 @@ def validate_mongodb():
         for key in required
     ):
         return {"error": "Missing MongoDB connection details"}, 400
-    if data["alias"] in databases:
+    key = database_key(data["alias"])
+    if key in databases:
         return {"error": "Alias already in use"}, 409
     try:
-        databases[request.json["alias"]] = MongoDBClient(
+        databases[key] = MongoDBClient(
             mongo_uri=request.json["uri"],
             database_name=request.json["database"],
             collection_name=request.json["collection"],
@@ -188,22 +215,68 @@ def validate_mongodb():
 
 def json_filename(name):
     filename = secure_filename(name or "")
-    if not filename.lower().endswith(".json"):
+    if filename != name or not filename.lower().endswith(".json"):
         raise ValueError("Expected a .json filename")
     return filename
 
 
 def open_catalog(filename):
     """Reuse the active editor to preserve its revision history."""
-    if filename in databases:
-        if not isinstance(databases[filename], JSONClient):
+    key = database_key(filename)
+    if key in databases:
+        if not isinstance(databases[key], JSONClient):
             return {"error": "Alias already in use"}, 409
     else:
         path = UPLOAD_FOLDER / filename
-        if not path.is_file():
+        if path.is_symlink() or not path.is_file():
             return {"error": "Catalog not found"}, 404
-        databases[filename] = JSONClient(path)
+        databases[key] = next(
+            (
+                client
+                for client in databases.values()
+                if isinstance(client, JSONClient) and client.file_path == path
+            ),
+            None,
+        ) or JSONClient(path)
     return redirect(url_for("editor", alias=filename))
+
+
+def catalog_in_use(path):
+    return any(
+        isinstance(client, JSONClient) and client.file_path == path
+        for client in databases.values()
+    )
+
+
+def download_catalog(url):
+    """Fetch only configured HTTPS hosts, without redirects or large bodies."""
+    if any(ord(character) < 33 or character == "\\" for character in url):
+        raise ValueError("Invalid catalog URL")
+    parsed = urlsplit(url)
+    hosts = app.config["TRUSTED_CATALOG_HOSTS"]
+    if (
+        parsed.scheme != "https"
+        or parsed.hostname not in hosts
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.port not in (None, 443)
+    ):
+        raise ValueError("Catalog URL host is not trusted")
+    limit = app.config["MAX_CATALOG_BYTES"]
+    with requests.get(
+        url, timeout=(5, 30), stream=True, allow_redirects=False
+    ) as response:
+        response.raise_for_status()
+        if response.is_redirect:
+            raise ValueError("Catalog URL redirected")
+        if int(response.headers.get("Content-Length", 0)) > limit:
+            raise ValueError("Catalog exceeds size limit")
+        content = bytearray()
+        for chunk in response.iter_content(chunk_size=64 * 1024):
+            content.extend(chunk)
+            if len(content) > limit:
+                raise ValueError("Catalog exceeds size limit")
+        return bytes(content)
 
 
 @app.route("/validateJSON", methods=["GET", "POST"])
@@ -215,27 +288,30 @@ def validate_json():
         if not url:
             return {"error": "Missing URL"}, 400
         try:
-            response = requests.get(url, timeout=30)
-            response.raise_for_status()
+            content = download_catalog(url)
         except requests.RequestException:
             return {"error": "Could not download catalog"}, 400
-        content = response.content
     else:
         upload = request.files.get("file")
         if upload is None:
             return {"error": "Missing file"}, 400
         filename = json_filename(upload.filename)
-        content = upload.read()
+        content = upload.read(app.config["MAX_CATALOG_BYTES"] + 1)
+        if len(content) > app.config["MAX_CATALOG_BYTES"]:
+            return {"error": "Catalog exceeds size limit"}, 400
 
     resources = json.loads(content)
     with catalog_lock:
         path = UPLOAD_FOLDER / filename
+        if path.is_symlink():
+            return {"error": "Catalog path is a symlink"}, 400
         if path.exists():
             # Two tabs may upload different catalogs with the same name.
             pending = uuid4().hex + "-" + filename
             write_catalog(TEMP_UPLOAD_FOLDER / pending, resources)
+            pending_uploads[pending] = editor_id()
             return {"conflict": pending, "filename": filename}, 409
-        if filename in databases:
+        if database_key(filename) in databases:
             return {"error": "Alias already in use"}, 409
         write_catalog(path, resources)
         return open_catalog(filename)
@@ -252,41 +328,54 @@ def get_existing_files():
     return sorted(
         path.name
         for path in UPLOAD_FOLDER.iterdir()
-        if path.is_file() and path.suffix.lower() == ".json"
+        if not path.is_symlink()
+        and path.is_file()
+        and path.suffix.lower() == ".json"
     )
 
 
 @app.route("/resolveConflict", methods=["POST"])
 def resolve_conflict():
     """Resolve only the upload identified by this conflict dialog."""
-    pending = secure_filename(request.form.get("conflict", ""))
+    pending = request.form.get("conflict", "")
     resolution = request.form.get("resolution")
-    source = TEMP_UPLOAD_FOLDER / pending
     with catalog_lock:
-        if not source.is_file():
+        if pending_uploads.get(pending) != editor_id():
+            return {"error": "Pending upload not found"}, 404
+        source = TEMP_UPLOAD_FOLDER / pending
+        if not source.is_file() or source.is_symlink():
             return {"error": "Pending upload not found"}, 404
         original = json_filename(pending.partition("-")[2])
         if resolution == "clearInput":
             source.unlink()
+            pending_uploads.pop(pending)
             return "", 204
         if resolution == "openExisting":
             result = make_response(open_catalog(original))
             if result.status_code == 302:
                 source.unlink()
+                pending_uploads.pop(pending)
             return result
         if resolution == "newFilename":
             name = json_filename(request.form.get("filename"))
-            if (UPLOAD_FOLDER / name).exists():
+            if (UPLOAD_FOLDER / name).exists() or (
+                UPLOAD_FOLDER / name
+            ).is_symlink():
                 return {"error": "Filename already in use"}, 409
         elif resolution == "overwrite":
             name = original
         else:
             return {"error": "Invalid resolution"}, 400
-        if name in databases:
+        if (UPLOAD_FOLDER / name).is_symlink():
+            return {"error": "Catalog path is a symlink"}, 400
+        if database_key(name) in databases or catalog_in_use(
+            UPLOAD_FOLDER / name
+        ):
             return {
                 "error": "Log out of this catalog before replacing it"
             }, 409
         source.replace(UPLOAD_FOLDER / name)
+        pending_uploads.pop(pending)
         return open_catalog(name)
 
 
@@ -305,17 +394,17 @@ def editor():
 
     :return: The rendered editor template based on the specified database type.
     """
-    global databases
     if not request.args:
         return render_template("404.html"), 404
     alias = request.args.get("alias")
-    if alias not in databases:
+    database = database_for(alias)
+    if database is None:
         return render_template("404.html"), 404
 
     client_type = ""
-    if isinstance(databases[alias], JSONClient):
+    if isinstance(database, JSONClient):
         client_type = CLIENT_TYPES[1]
-    elif isinstance(databases[alias], MongoDBClient):
+    elif isinstance(database, MongoDBClient):
         client_type = CLIENT_TYPES[0]
     else:
         return render_template("404.html"), 404
@@ -365,9 +454,9 @@ def find():
     :return: A JSON response containing the result of the `find_resource` operation.
     """
     alias = request.json["alias"]
-    if alias not in databases:
+    database = database_for(alias)
+    if database is None:
         return {"error": "database not found"}, 400
-    database = databases[alias]
     return database.find_resource(request.json)
 
 
@@ -380,7 +469,7 @@ def edit_resource(operation):
     if not isinstance(data, dict):
         return {"error": "Expected a JSON object"}, 400
     with catalog_lock:
-        database = databases.get(data.get("alias"))
+        database = database_for(data.get("alias"))
         if database is None:
             return {"error": "database not found"}, 400
         resource = data.get("resource")
@@ -436,9 +525,9 @@ def getVersions():
     :return: A JSON response containing the result of the `get_versions` operation.
     """
     alias = request.json["alias"]
-    if alias not in databases:
+    database = database_for(alias)
+    if database is None:
         return {"error": "database not found"}, 400
-    database = databases[alias]
     return database.get_versions(request.json)
 
 
@@ -508,7 +597,7 @@ def get_fields():
 @app.post("/redo", defaults={"operation": "redo"})
 def replay_revision(operation):
     with catalog_lock:
-        database = databases.get(request.json.get("alias"))
+        database = database_for(request.json.get("alias"))
         if database is None:
             return {"error": "database not found"}, 400
         if operation == "undo":
@@ -539,9 +628,9 @@ def get_revision_status():
     :return: A JSON response contain the result of the `get_revision_status` operation.
     """
     alias = request.json["alias"]
-    if alias not in databases:
+    database = database_for(alias)
+    if database is None:
         return {"error": "database not found"}, 400
-    database = databases[alias]
     return database.get_revision_status()
 
 
@@ -588,12 +677,15 @@ def save_session():
     :return: A JSON response containing the result of the save_session operation.
     """
     alias = request.json["alias"]
-    if alias not in databases:
+    database = database_for(alias)
+    if database is None:
         return {"error": "database not found"}, 400
-    session = databases[alias].save_session()
+    saved_session = database.save_session()
     try:
         fernet_instance = fernet_instance_generation(request.json["password"])
-        ciphertext = fernet_instance.encrypt(json.dumps(session).encode())
+        ciphertext = fernet_instance.encrypt(
+            json.dumps(saved_session).encode()
+        )
     except (TypeError, ValueError):
         return {"error": "Failed to Encrypt Session!"}, 400
     return {"ciphertext": ciphertext.decode()}, 200
@@ -627,8 +719,11 @@ def load_session():
         return {"error": "Incorrect Password! Please Try Again!"}, 400
     client_type = session_data["client"]
     if client_type == CLIENT_TYPES[0]:
+        key = database_key(alias)
+        if key in databases:
+            return {"error": "Alias already in use"}, 409
         try:
-            databases[alias] = MongoDBClient(
+            databases[key] = MongoDBClient(
                 mongo_uri=session_data["uri"],
                 database_name=session_data["database"],
                 collection_name=session_data["collection"],
@@ -682,9 +777,9 @@ def checkExists():
     :return: A JSON response contain the result of the `check_resource_exists` operation.
     """
     alias = request.json["alias"]
-    if alias not in databases:
+    database = database_for(alias)
+    if database is None:
         return {"error": "database not found"}, 400
-    database = databases[alias]
     return database.check_resource_exists(request.json)
 
 
@@ -700,9 +795,10 @@ def logout():
     :return: A redirect to the index page.
     """
     alias = request.json["alias"]
-    if alias not in databases:
+    key = database_key(alias)
+    if key not in databases:
         return {"error": "database not found"}, 400
-    database = databases.pop(alias)
+    database = databases.pop(key)
     if isinstance(database, MongoDBClient):
         database.collection.database.client.close()
     return (redirect(url_for("index")), 302)

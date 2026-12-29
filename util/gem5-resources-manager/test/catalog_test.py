@@ -50,6 +50,7 @@ class CatalogTest(unittest.TestCase):
             patch.object(server, "TEMP_UPLOAD_FOLDER", self.pending)
         )
         self.enterContext(patch.dict(server.databases, clear=True))
+        self.enterContext(patch.dict(server.pending_uploads, clear=True))
         self.enterContext(
             patch.dict(os.environ, {"GEM5_RESOURCE_SCHEMA": str(SCHEMA)})
         )
@@ -92,12 +93,11 @@ class CatalogTest(unittest.TestCase):
         self.assertEqual(json.loads(self.path.read_text()), [])
         self.assertEqual(list(self.pending.iterdir()), [])
 
-    @patch("server.requests.get")
-    def test_remote_and_local_conflicts_are_independent(self, get):
+    @patch("server.download_catalog", return_value=b"[]")
+    def test_remote_and_local_conflicts_are_independent(self, download):
         self.path.write_text("[]")
         first = self.upload([self.resource])
         self.assertEqual(first.status_code, 409)
-        get.return_value.content = b"[]"
         second = self.client.get(
             "/validateJSON",
             query_string={"q": "https://example.org", "filename": self.name},
@@ -123,6 +123,116 @@ class CatalogTest(unittest.TestCase):
         self.assertEqual(json.loads(self.path.read_text()), [self.resource])
         self.assertEqual(list(self.pending.iterdir()), [])
         self.assertEqual(self.resolve(token, "clearInput").status_code, 404)
+
+    def test_conflict_belongs_to_uploading_browser(self):
+        self.path.write_text("[]")
+        token = self.upload([]).json["conflict"]
+        other = server.app.test_client()
+        response = other.post(
+            "/resolveConflict",
+            data={"conflict": token, "resolution": "overwrite"},
+        )
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(self.resolve(token, "clearInput").status_code, 204)
+
+    def test_browsers_share_an_open_json_catalog(self):
+        self.assertEqual(self.upload([]).status_code, 302)
+        other = server.app.test_client()
+        self.assertEqual(
+            other.get(
+                "/existingJSON", query_string={"filename": self.name}
+            ).status_code,
+            302,
+        )
+        self.assertEqual(
+            self.edit("insert", resource=self.resource).status_code, 200
+        )
+        self.assertEqual(
+            other.post(
+                "/find", json={"alias": self.name, "id": "example"}
+            ).json,
+            self.resource,
+        )
+        conflict = self.upload([]).json["conflict"]
+        self.assertEqual(self.resolve(conflict, "overwrite").status_code, 409)
+
+    def test_filename_traversal_and_symlinks_are_rejected(self):
+        outside = self.root.parent / "outside.json"
+        self.assertEqual(
+            self.client.get(
+                "/existingJSON", query_string={"filename": "../outside.json"}
+            ).status_code,
+            400,
+        )
+        (self.root / self.name).symlink_to(outside)
+        self.assertEqual(
+            self.client.get(
+                "/existingJSON", query_string={"filename": self.name}
+            ).status_code,
+            404,
+        )
+        self.assertEqual(self.upload([]).status_code, 400)
+
+    @patch("server.requests.get")
+    def test_remote_url_requires_trusted_host_and_limits_download(self, get):
+        for url in (
+            "http://example.org/catalog.json",
+            "https://127.0.0.1/catalog.json",
+            "https://example.org/catalog.json",
+            "https://trusted.example.org:8443/catalog.json",
+            "https://trusted.example.org\\@127.0.0.1/catalog.json",
+        ):
+            self.assertEqual(
+                self.client.get(
+                    "/validateJSON",
+                    query_string={"q": url, "filename": self.name},
+                ).status_code,
+                400,
+            )
+        get.assert_not_called()
+        with patch.dict(
+            server.app.config,
+            {
+                "TRUSTED_CATALOG_HOSTS": ("trusted.example.org",),
+                "MAX_CATALOG_BYTES": 4,
+            },
+        ):
+            response = get.return_value.__enter__.return_value
+            response.headers = {}
+            response.is_redirect = True
+            self.assertEqual(
+                self.client.get(
+                    "/validateJSON",
+                    query_string={
+                        "q": "https://trusted.example.org/catalog.json",
+                        "filename": self.name,
+                    },
+                ).status_code,
+                400,
+            )
+            response.is_redirect = False
+            response.iter_content.return_value = [b"12345"]
+            self.assertEqual(
+                self.client.get(
+                    "/validateJSON",
+                    query_string={
+                        "q": "https://trusted.example.org/catalog.json",
+                        "filename": self.name,
+                    },
+                ).status_code,
+                400,
+            )
+            response.iter_content.return_value = [b"[]"]
+            self.assertEqual(
+                self.client.get(
+                    "/validateJSON",
+                    query_string={
+                        "q": "https://trusted.example.org/catalog.json",
+                        "filename": self.name,
+                    },
+                ).status_code,
+                302,
+            )
 
     def test_open_catalog_cannot_be_replaced(self):
         self.upload([self.resource])

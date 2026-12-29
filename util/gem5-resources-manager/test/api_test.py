@@ -677,6 +677,42 @@ class TestAPI(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json, {"undo": 1, "redo": 1})
 
+    def test_other_browser_cannot_use_mongodb_alias(self):
+        other = app.test_client()
+        self.assertEqual(
+            other.get(
+                "/editor", query_string={"alias": self.alias}
+            ).status_code,
+            404,
+        )
+        for route, payload in (
+            ("/find", {"id": "example"}),
+            ("/versions", {"id": "example"}),
+            ("/checkExists", {"id": "example"}),
+            ("/getRevisionStatus", {}),
+            ("/saveSession", {"password": "guess"}),
+            ("/update", {"resource": {}}),
+            ("/insert", {"resource": {}}),
+            ("/delete", {"resource": {}}),
+            ("/undo", {}),
+            ("/redo", {}),
+            ("/logout", {}),
+        ):
+            with self.subTest(route=route):
+                response = other.post(
+                    route, json={"alias": self.alias, **payload}
+                )
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(
+                    response.json, {"error": "database not found"}
+                )
+        self.assertEqual(
+            self.test_client.post(
+                "/getRevisionStatus", json={"alias": self.alias}
+            ).status_code,
+            200,
+        )
+
     @patch.object(
         MongoDBClient,
         "_get_database",
@@ -684,11 +720,20 @@ class TestAPI(unittest.TestCase):
     )
     def test_save_session_load_session(self, mock_get_database):
         password = "test"
-        expected_session = server.databases["test"].save_session()
+        with self.test_client.session_transaction() as browser_session:
+            key = (browser_session["editor_id"], self.alias)
+        expected_session = server.databases[key].save_session()
         response = self.test_client.post(
             "/saveSession", json={"alias": self.alias, "password": password}
         )
         self.assertEqual(response.status_code, 200)
+
+        self.assertEqual(
+            self.test_client.post(
+                "/logout", json={"alias": self.alias}
+            ).status_code,
+            302,
+        )
 
         response = self.test_client.post(
             "/loadSession",
@@ -700,10 +745,12 @@ class TestAPI(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 302)
         self.assertEqual(
-            expected_session, server.databases[self.alias].save_session()
+            expected_session, server.databases[key].save_session()
         )
 
     def test_logout(self):
         response = self.test_client.post("/logout", json={"alias": self.alias})
         self.assertEqual(response.status_code, 302)
-        self.assertNotIn(self.alias, server.databases)
+        with self.test_client.session_transaction() as browser_session:
+            key = (browser_session["editor_id"], self.alias)
+        self.assertNotIn(key, server.databases)
