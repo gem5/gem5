@@ -60,11 +60,15 @@ Plic::Plic(const Params &params)
       system(params.system),
       nSrc(params.n_src),
       outputLatency(params.output_latency),
+      priorityMask(params.priority_mask),
       registers(params.name, pioAddr, this, params.enable_padding),
       update([this] { updateIntState(); }, name() + ".update")
 {
     fatal_if(params.hart_config != "" && params.n_contexts != 0,
              "the hart_config and n_contexts can't be set simultaneously");
+    fatal_if(!isPowerOf2(uint64_t(priorityMask) + 1),
+             "%s: priority_mask %#x must be one less than a power of two",
+             name(), priorityMask);
 
     if (params.n_contexts != 0) {
         initContextFromNContexts(params.n_contexts);
@@ -377,7 +381,7 @@ Plic::writePriority(Register32& reg, const uint32_t& data, const int src_id)
     if (src_id == 0) {
         return;
     }
-    reg.update(data);
+    reg.update(data & priorityMask);
 
     // Calculate indices
     int src_index = src_id >> 5;
@@ -426,7 +430,7 @@ void
 Plic::writeThreshold(Register32& reg, const uint32_t& data,
     const int context_id)
 {
-    reg.update(data);
+    reg.update(data & priorityMask);
 
     DPRINTF(Plic,
         "Threshold updated - context: %d, val: %d\n",

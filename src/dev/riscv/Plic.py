@@ -93,6 +93,11 @@ class Plic(PlicBase):
         "a power of two. The PLIC spec uses 0x80, and some PLICs use a "
         "larger stride.",
     )
+    priority_mask = Param.UInt32(
+        0xFFFFFFFF,
+        "Bits kept on writes to the WARL priority and threshold registers, "
+        "one less than a power of two, e.g. 0x3 for priorities 0-3.",
+    )
 
     def generateDeviceTree(self, state):
         node = self.generateBasicPioDeviceNode(

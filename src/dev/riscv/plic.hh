@@ -129,6 +129,11 @@ class Plic : public PlicBase
      */
     uint64_t outputLatency;
 
+    /**
+     * Bits kept on writes to the WARL priority and threshold registers
+     */
+    uint32_t priorityMask;
+
   public:
     typedef PlicParams Params;
     Plic(const Params &params);
