@@ -25,78 +25,50 @@
 # (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""
-This script grabs all resources categorically from a specified collection in a MongoDB
-database and adds a new gem5 version to the gem5_versions field of each
-resource.
-
-To run this script you use the following command:
-python3 ./update-gem5-versions.py --uri <uri> --db <db_name> /
-   --collection <collection_name> --version <version> /
-   --category <category> --outfile <outfile>
-"""
+"""Export an updated resource catalog to JSON without changing MongoDB."""
 
 import argparse
-import json
 
-from bson import json_util
 from helper import (
-    get_database,
+    add_version,
+    get_resources,
     save_to_json,
 )
+from pymongo import MongoClient
+from pymongo.errors import PyMongoError
 
-parser = argparse.ArgumentParser(
-    description="Get all resources from a "
-    "specified collection in a MongoDB database "
-    "and add a new gem5 version to the "
-    "gem5_versions field of each resource."
-)
-parser.add_argument(
-    "--uri", help="URI of the database", type=str, required=True
-)
-parser.add_argument(
-    "--version",
-    help="Version to add to gem5_versions",
-    type=str,
-    required=True,
-)
-parser.add_argument(
-    "--db", help="Name of the database", type=str, default="gem5-vision"
-)
-parser.add_argument(
-    "--collection",
-    help="Name of the collection",
-    type=str,
-    default="resources",
-)
-parser.add_argument(
-    "--category", help="Category to not update", action="append"
-)
-parser.add_argument(
-    "--outfile",
-    help="Name of the output json file",
-    type=str,
-    default="resources_update_gem5_versions.json",
-)
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--uri", required=True, help="MongoDB URI")
+    parser.add_argument("--db", default="gem5-vision", help="Database")
+    parser.add_argument(
+        "--collection", default="resources", help="Source collection"
+    )
+    parser.add_argument("--version", required=True, help="gem5 version to add")
+    parser.add_argument(
+        "--category",
+        action="append",
+        default=[],
+        help="Leave this category unchanged (repeatable)",
+    )
+    parser.add_argument(
+        "--outfile",
+        default="resources_update_gem5_versions.json",
+        help="Output JSON file",
+    )
+    args = parser.parse_args()
+    if not args.version.strip():
+        parser.error("--version must not be empty")
+
+    try:
+        with MongoClient(args.uri) as client:
+            resources = get_resources(client[args.db], args.collection)
+            updated = add_version(resources, args.version, args.category)
+            save_to_json(updated, args.outfile)
+    except (OSError, PyMongoError, ValueError) as error:
+        parser.error(str(error))
+
 
 if __name__ == "__main__":
-    args = parser.parse_args()
-
-    # if no category is excluded, set category to empty list
-    if args.category is None:
-        args.category = []
-
-    collection = get_database(args.uri, args.db, args.collection)
-
-    # get all documents from resources collection
-    resources = collection.find({}, {"_id": 0})
-    resources = json.loads(json_util.dumps(resources))
-
-    for resource in resources:
-        if resource["category"] in args.category:
-            continue
-        if args.version in resource["gem5_versions"]:
-            continue
-        resource["gem5_versions"].append(args.version)
-
-    save_to_json(resources, args.outfile)
+    main()

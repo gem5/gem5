@@ -1,52 +1,70 @@
-# Overview
+# Maintaining the gem5 resources catalog
 
-This utility contains various scripts that are helpful when maintaining the gem5 resources MongoDB database.
-Use Python 3.11 or newer and install the requirements in a fresh virtual
-environment. PyMongo provides the `bson` module that these scripts import.
-The scripts support MongoDB Server 4.4 or newer.
+Use Python 3.11 or newer with MongoDB Server 4.4 or newer. From this directory,
+install the requirements in a fresh virtual environment. PyMongo includes
+`bson`.
 
-```
- pip3 install -r requirements.txt
-```
-
-## Adding JSON file to MongoDB
-
-We can use the following command to add a JSON file to MongoDB collection:
-
-```
-mongoimport --db <dbName> --collection <collectionName> --file <fileName.json> --jsonArray
+```sh
+python3 -m pip install -r requirements.txt
 ```
 
-## backup MongoDB
+The examples use `MONGO_URI` for your MongoDB connection URI. Both commands
+default to the `resources` collection in the `gem5-vision` database. Both need
+permission to list collections and read the source. A missing source is an
+error. Run these commands while the source is stable to avoid mixing changes
+from concurrent writers.
 
-We can mongodump to take a back of a mongoDB databse. We can use the following command:
+## Copy a collection
 
-```
-mongodump --uri <uri>
-```
-
-## create-new-collection.py
-
-This script grabs all documents from a specified collection in a MongoDB database and creates a new collection with the same documents.
-
-To run this script you use the following command:
-
-```
- python3 ./create-new-collection.py --uri <uri> --db_name <db_name> --collection_name <collection_name> --new_collection_name <new_collection_name>
+```sh
+python3 create-new-collection.py --uri "$MONGO_URI" \
+    --db_name gem5-vision --collection_name resources \
+    --new_collection_name resources_copy
 ```
 
-## update-gem5-versions.py
+The copy preserves BSON values and generates new top-level `_id` values.
+It copies documents only. Indexes and collection options stay with the
+source. An empty collection produces an empty copy.
 
-This script grabs all resources categorically from a specified collection in a MongoDB
-database and adds a new gem5 version to the gem5_versions field of each
-resource.
+The destination must be new and writes must be acknowledged. The script
+inserts batches into a temporary collection and renames it when the copy
+succeeds. It needs permission to create, write, rename and drop collections
+in this database.
 
-To run this script you use the following command:
+## Export updated gem5 versions
 
+```sh
+python3 update-gem5-versions.py --uri "$MONGO_URI" \
+    --db gem5-vision --collection resources --version 26.0 \
+    --category kernel --category disk-image --outfile catalog.json
 ```
-python3 ./update-gem5-versions.py --uri <uri> --db <db_name> --collection <collection_name> --version <version> --category <category> --outfile <outfile>
+
+This writes a complete JSON array without changing MongoDB. Each
+`--category` **excludes** that category from the version update. Excluded
+resources remain in the output. Omitting the option updates all categories.
+The script appends the version only if it is absent from `gem5_versions`.
+
+The output omits MongoDB's top-level `_id` and uses Extended JSON for BSON
+values. The default output is `resources_update_gem5_versions.json`. An
+existing file is replaced only after the whole export succeeds.
+
+## Backup and import
+
+MongoDB Database Tools provide `mongodump` for backups and `mongoimport` for
+loading a JSON array. The following import targets a new collection to avoid
+duplicating documents in the source.
+
+```sh
+mongodump --uri "$MONGO_URI" --db gem5-vision --collection resources
+mongoimport --uri "$MONGO_URI" --db gem5-vision \
+    --collection resources_updated --file catalog.json --jsonArray
 ```
 
-## helper.py
+## Tests
 
- This script  contains helper functions for the scripts in this directory.
+The tests use an in-memory database and temporary files.
+
+```sh
+python3 -m pip install mongomock
+python3 -m unittest test_helper
+```

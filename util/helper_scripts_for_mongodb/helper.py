@@ -25,25 +25,79 @@
 # (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""
-This script  contains helper functions for the scripts in this directory.
-This script requires external packages, please install them by running:
-   pip3 install -r requirements.txt
-"""
+"""Copy and export MongoDB resource documents without their internal IDs."""
 
-import json
+from itertools import islice
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+from textwrap import indent
+from uuid import uuid4
 
 from bson import json_util
-from pymongo import MongoClient
 
 
-def get_database(uri, db_name, collection_name):
-    client = MongoClient(uri)
-    db = client[db_name]
-    collection = db[collection_name]
-    return collection
+def get_resources(database, name):
+    # MongoDB returns an empty cursor for a misspelled collection name.
+    if not database.list_collection_names(filter={"name": name}):
+        raise ValueError(f"Source collection {name!r} does not exist")
+    return database[name].find({}, {"_id": 0})
+
+
+def copy_collection(database, source, destination):
+    """Publish the copy only after all documents have been written."""
+    if not database.write_concern.acknowledged:
+        raise ValueError("Copying a collection requires acknowledged writes")
+    if database.list_collection_names(filter={"name": destination}):
+        raise ValueError(f"Destination collection {destination!r} exists")
+
+    resources = get_resources(database, source)
+    staging = database.create_collection(f"gem5_copy_{uuid4().hex}")
+    try:
+        # Keep native BSON values and bound the number of documents in memory.
+        while batch := list(islice(resources, 500)):
+            staging.insert_many(batch)
+        # A concurrent creator must not lose their collection.
+        staging.rename(destination, dropTarget=False)
+    except Exception:
+        staging.drop()
+        raise
+
+
+def add_version(resources, version, excluded_categories):
+    """Yield the full catalog, adding version only to eligible documents."""
+    for resource in resources:
+        name = resource.get("id", "<unknown>")
+        category = resource.get("category")
+        if not isinstance(category, str) or not category:
+            raise ValueError(f"Resource {name!r} has no valid category")
+
+        if category not in excluded_categories:
+            versions = resource.get("gem5_versions")
+            if not isinstance(versions, list) or not all(
+                isinstance(v, str) for v in versions
+            ):
+                raise ValueError(
+                    f"Resource {name!r} needs a list of strings in "
+                    "gem5_versions"
+                )
+            if version not in versions:
+                resource["gem5_versions"] = [*versions, version]
+        yield resource
 
 
 def save_to_json(resources, json_file_name):
-    with open(json_file_name, "w") as outfile:
-        json.dump(json.loads(json_util.dumps(resources)), outfile, indent=4)
+    """Replace the output only after the entire cursor has been exported."""
+    path = Path(json_file_name)
+    temp = NamedTemporaryFile(
+        mode="w", encoding="utf-8", dir=path.parent, delete=False
+    )
+    try:
+        with temp:
+            temp.write("[")
+            for index, resource in enumerate(resources):
+                temp.write(",\n" if index else "\n")
+                temp.write(indent(json_util.dumps(resource, indent=4), "    "))
+            temp.write("\n]\n")
+        Path(temp.name).replace(path)
+    finally:
+        Path(temp.name).unlink(missing_ok=True)
