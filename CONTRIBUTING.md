@@ -87,9 +87,12 @@ git switch -c new-feature
 
 ### C/CPP
 
-Different tasks will require the project to be modified in different ways.
-Though, in all cases, our style-guide must be adhered to. The full C/C++ style
-guide is outlined [here](/documentation/general_docs/development/coding_style).
+See the [C/C++ coding style guide][style-guide] for the full guidelines.
+The [Emacs and Vim examples](docs/examples/README.md#editor-settings)
+show how to apply the indentation and whitespace settings in your editor.
+
+[style-guide]:
+  https://www.gem5.org/documentation/general_docs/development/coding_style/
 
 As a high-level overview:
 

@@ -144,6 +144,9 @@ build products. This includes:
 
 ## Build options
 
+For a guest with a different architecture from the host, see the
+[cross-compilation examples](../../docs/examples/README.md#cross-compilation).
+
 ### SCons variables
 
 There are some variables which set build options which need to be controlled on
