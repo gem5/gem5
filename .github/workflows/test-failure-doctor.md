@@ -9,7 +9,7 @@ on:
         type: string
       failed_workflow_attempts:
         description: 'Comma-separated attempt numbers corresponding to failed_workflow_ids'
-        required: false
+        required: true
         type: string
 
   bots: ["github-actions[bot]"]

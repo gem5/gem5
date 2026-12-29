@@ -87,7 +87,8 @@ jobs:
               run: |
                   # Runs that completed within the past three hours.
                   since=$(date -u -d '3 hours ago' +%Y-%m-%dT%H:%M:%SZ)
-                  created_after=$(date -u -d '7 days ago' +%Y-%m-%d)
+                  # Reruns can start up to 30 days after the original run.
+                  created_after=$(date -u -d "$since - 30 days" +%Y-%m-%d)
                   runs=$(
                       set -o pipefail
                       for workflow in ci-tests daily-tests weekly-tests \
