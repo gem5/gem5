@@ -2082,6 +2082,13 @@ readvFunc(SyscallDesc *desc, ThreadContext *tc,
 }
 
 /// Target writev() handler.
+inline bool
+isRegularFileFD(int sim_fd)
+{
+    struct stat st;
+    return fstat(sim_fd, &st) == 0 && S_ISREG(st.st_mode);
+}
+
 template <class OS>
 SyscallReturn
 writevFunc(SyscallDesc *desc, ThreadContext *tc,
@@ -2096,25 +2103,58 @@ writevFunc(SyscallDesc *desc, ThreadContext *tc,
     int sim_fd = hbfdp->getSimFD();
 
     SETranslatingPortProxy prox(tc);
-    auto hiov = std::make_unique<struct iovec[]>(count);
-    std::vector<std::unique_ptr<char[]>> buffers(count);
+    std::vector<typename OS::tgt_iovec> tiovs(count);
     for (typename OS::size_t i = 0; i < count; ++i) {
-        typename OS::tgt_iovec tiov;
-
         if (!prox.tryReadBlob(tiov_base + i * sizeof(typename OS::tgt_iovec),
-                              &tiov, sizeof(typename OS::tgt_iovec))) {
-            return -EFAULT;
-        }
-        hiov[i].iov_len = gtoh(tiov.iov_len, OS::byteOrder);
-        buffers[i] = std::make_unique<char[]>(hiov[i].iov_len);
-        hiov[i].iov_base = buffers[i].get();
-        if (!prox.tryReadBlob(gtoh(tiov.iov_base, OS::byteOrder),
-                              hiov[i].iov_base, hiov[i].iov_len)) {
+                              &tiovs[i], sizeof(typename OS::tgt_iovec))) {
             return -EFAULT;
         }
     }
 
-    int result = writev(sim_fd, hiov.get(), count);
+    const bool reg_file = isRegularFileFD(sim_fd);
+    auto hiov = std::make_unique<struct iovec[]>(count);
+    std::vector<std::unique_ptr<char[]>> buffers(count);
+    typename OS::size_t valid_count = 0;
+    size_t total_bytes = 0;
+    for (typename OS::size_t i = 0; i < count; ++i) {
+        const Addr iov_base = gtoh(tiovs[i].iov_base, OS::byteOrder);
+        const size_t iov_len = gtoh(tiovs[i].iov_len, OS::byteOrder);
+        if (!iov_len) {
+            hiov[valid_count].iov_base = nullptr;
+            hiov[valid_count].iov_len = 0;
+            ++valid_count;
+            continue;
+        }
+
+        size_t copy_len = iov_len;
+        if (reg_file) {
+            copy_len = p->memState->readablePrefix(iov_base, iov_len);
+            if (!copy_len) {
+                if (!total_bytes) {
+                    return -EFAULT;
+                }
+                break;
+            }
+        }
+
+        buffers[valid_count] = std::make_unique<char[]>(copy_len);
+        hiov[valid_count].iov_base = buffers[valid_count].get();
+        hiov[valid_count].iov_len = copy_len;
+        if (!prox.tryReadBlob(iov_base, hiov[valid_count].iov_base,
+                              copy_len)) {
+            if (!reg_file || !total_bytes) {
+                return -EFAULT;
+            }
+            break;
+        }
+        total_bytes += copy_len;
+        ++valid_count;
+        if (copy_len < iov_len) {
+            break;
+        }
+    }
+
+    ssize_t result = writev(sim_fd, hiov.get(), valid_count);
 
     return (result == -1) ? -errno : result;
 }
@@ -2331,12 +2371,20 @@ pwrite64Func(SyscallDesc *desc, ThreadContext *tc,
         return -EBADF;
     int sim_fd = ffdp->getSimFD();
 
-    BufferArg bufArg(bufPtr, nbytes);
+    uint64_t bytes = nbytes;
+    if (nbytes && isRegularFileFD(sim_fd)) {
+        bytes = p->memState->readablePrefix(bufPtr, nbytes);
+        if (!bytes) {
+            return -EFAULT;
+        }
+    }
+
+    BufferArg bufArg(bufPtr, bytes);
     if (!bufArg.tryCopyIn(SETranslatingPortProxy(tc))) {
         return -EFAULT;
     }
 
-    int bytes_written = pwrite(sim_fd, bufArg.bufferPtr(), nbytes, offset);
+    ssize_t bytes_written = pwrite(sim_fd, bufArg.bufferPtr(), bytes, offset);
 
     return (bytes_written == -1) ? -errno : bytes_written;
 }
@@ -3052,7 +3100,15 @@ writeFunc(SyscallDesc *desc, ThreadContext *tc,
         return -EBADF;
     int sim_fd = hbfdp->getSimFD();
 
-    BufferArg buf_arg(buf_ptr, nbytes);
+    uint64_t bytes = nbytes;
+    if (nbytes && isRegularFileFD(sim_fd)) {
+        bytes = p->memState->readablePrefix(buf_ptr, nbytes);
+        if (!bytes) {
+            return -EFAULT;
+        }
+    }
+
+    BufferArg buf_arg(buf_ptr, bytes);
     if (!buf_arg.tryCopyIn(SETranslatingPortProxy(tc))) {
         return -EFAULT;
     }
@@ -3073,7 +3129,7 @@ writeFunc(SyscallDesc *desc, ThreadContext *tc,
             return SyscallReturn::retry();
     }
 
-    int bytes_written = write(sim_fd, buf_arg.bufferPtr(), nbytes);
+    ssize_t bytes_written = write(sim_fd, buf_arg.bufferPtr(), bytes);
 
     if (bytes_written != -1)
         fsync(sim_fd);

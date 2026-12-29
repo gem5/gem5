@@ -178,6 +178,9 @@ class MemState : public Serializable
     /** Check the destination of a syscall without faulting in pages. */
     uint64_t writablePrefix(Addr addr, uint64_t size) const;
 
+    /** Check the source of a syscall without faulting in pages. */
+    uint64_t readablePrefix(Addr addr, uint64_t size) const;
+
     /** Return the target signal for a fault that cannot be fixed up. */
     int faultSignal(Addr vaddr) const;
 
@@ -278,6 +281,8 @@ class MemState : public Serializable
     std::string printVmaList();
 
   private:
+    uint64_t accessiblePrefix(Addr addr, uint64_t size, bool write) const;
+
     /**
      * @param
      */

@@ -388,14 +388,14 @@ MemState::remapRegion(Addr start_addr, Addr new_start_addr, Addr length)
 }
 
 uint64_t
-MemState::writablePrefix(Addr addr, uint64_t size) const
+MemState::accessiblePrefix(Addr addr, uint64_t size, bool write) const
 {
     uint64_t bytes = 0;
     auto *pt = _ownerProcess->pTable;
     while (bytes < size && addr + bytes >= addr) {
         const Addr va = addr + bytes;
         if (const auto *entry = pt->lookup(va)) {
-            if (entry->flags & EmulationPageTable::ReadOnly) {
+            if (write && (entry->flags & EmulationPageTable::ReadOnly)) {
                 break;
             }
         } else {
@@ -415,6 +415,18 @@ MemState::writablePrefix(Addr addr, uint64_t size) const
         bytes += std::min(size - bytes, _pageBytes - pt->pageOffset(va));
     }
     return bytes;
+}
+
+uint64_t
+MemState::writablePrefix(Addr addr, uint64_t size) const
+{
+    return accessiblePrefix(addr, size, true);
+}
+
+uint64_t
+MemState::readablePrefix(Addr addr, uint64_t size) const
+{
+    return accessiblePrefix(addr, size, false);
 }
 
 bool

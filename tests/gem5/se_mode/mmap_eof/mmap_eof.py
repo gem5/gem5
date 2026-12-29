@@ -68,6 +68,10 @@ board.set_se_binary_workload(
 simulator = Simulator(board=board)
 simulator.run()
 
+code = simulator.get_last_exit_event_code()
+if code != 7:
+    raise RuntimeError(f"Expected RISC-V SIGBUS (7), got {code}")
+
 print(
     "Exiting @ tick {} because {}.".format(
         simulator.get_current_tick(), simulator.get_last_exit_event_cause()

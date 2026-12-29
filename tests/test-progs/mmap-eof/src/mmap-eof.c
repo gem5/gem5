@@ -36,6 +36,7 @@
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/syscall.h>
+#include <sys/uio.h>
 #include <unistd.h>
 
 #define MAP_COUNT 160
@@ -166,6 +167,41 @@ main(int argc, char **argv)
         CHECK(mappings[i] != MAP_FAILED);
     }
 
+    char *last = mapping + page_size - 1;
+    *last = 'w';
+    struct iovec iov[2];
+    iov[0].iov_base = last;
+    iov[0].iov_len = 1;
+    iov[1].iov_base = last + 1;
+    iov[1].iov_len = 1;
+    CHECK(lseek(fd, 0, SEEK_END) == 2);
+    CHECK(write(fd, last, 2) == 1);
+    CHECK(pwrite(fd, last, 2, 4) == 1);
+    CHECK(lseek(fd, 0, SEEK_CUR) == 3);
+    CHECK(writev(fd, iov, 2) == 1);
+    CHECK(lseek(fd, 0, SEEK_CUR) == 4);
+    char written[3];
+    CHECK(pread(fd, written, 3, 2) == 3 && !memcmp(written, "www", 3));
+    struct iovec partial_iov[2];
+    partial_iov[0].iov_base = last;
+    partial_iov[0].iov_len = 2;
+    partial_iov[1].iov_base = last;
+    partial_iov[1].iov_len = 1;
+    CHECK(lseek(fd, 0, SEEK_END) == 5);
+    CHECK(writev(fd, partial_iov, 2) == 1);
+    CHECK(pread(fd, &byte, 1, 5) == 1 && byte == 'w');
+    errno = 0;
+    CHECK(write(fd, last + 1, 1) == -1 && errno == EFAULT);
+    errno = 0;
+    CHECK(pwrite(fd, last + 1, 1, 0) == -1 && errno == EFAULT);
+    struct iovec bad_iov[2];
+    bad_iov[0].iov_base = last + 1;
+    bad_iov[0].iov_len = 1;
+    bad_iov[1].iov_base = last;
+    bad_iov[1].iov_len = 1;
+    errno = 0;
+    CHECK(writev(fd, bad_iov, 2) == -1 && errno == EFAULT);
+
     CHECK(close(fd) == 0);
     CHECK(close(duplicate_fd) == 0);
     CHECK(unlink(file_name) == 0);
@@ -211,7 +247,6 @@ main(int argc, char **argv)
         CHECK(munmap(fixed_mapping, page_size) == 0);
     }
 
-    CHECK(munmap(mapping, 2 * page_size) == 0);
     CHECK(munmap(zero_mapping, page_size) == 0);
     CHECK(munmap(empty_mapping, page_size) == 0);
     for (int i = 0; i < MAP_COUNT; ++i) {
@@ -219,5 +254,11 @@ main(int argc, char **argv)
     }
 
     puts("PASS mmap EOF syscall checks");
+    CHECK(fflush(stdout) == 0);
+    if (argc == 2 && !strcmp(argv[1], "--gem5-backing-fd")) {
+        (void)((volatile char *)mapping)[page_size];
+        return 1;
+    }
+    CHECK(munmap(mapping, 2 * page_size) == 0);
     return 0;
 }
