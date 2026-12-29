@@ -2076,6 +2076,21 @@ readvFunc(SyscallDesc *desc, ThreadContext *tc,
     if (count > OS::TGT_UIO_MAXIOV) {
         return -EINVAL;
     }
+    if (count == 0) {
+        int flags = fcntl(sim_fd, F_GETFL);
+        if (flags == -1) {
+            return -errno;
+        }
+#ifdef O_PATH
+        if (flags & O_PATH) {
+            return -EBADF;
+        }
+#endif
+        if ((flags & O_ACCMODE) == O_WRONLY) {
+            return -EBADF;
+        }
+        return 0;
+    }
 
     SETranslatingPortProxy prox(tc);
     auto tiov = std::make_unique<typename OS::tgt_iovec[]>(count);
@@ -2116,6 +2131,21 @@ writevFunc(SyscallDesc *desc, ThreadContext *tc,
     int sim_fd = hbfdp->getSimFD();
     if (count > OS::TGT_UIO_MAXIOV) {
         return -EINVAL;
+    }
+    if (count == 0) {
+        int flags = fcntl(sim_fd, F_GETFL);
+        if (flags == -1) {
+            return -errno;
+        }
+#ifdef O_PATH
+        if (flags & O_PATH) {
+            return -EBADF;
+        }
+#endif
+        if ((flags & O_ACCMODE) == O_RDONLY) {
+            return -EBADF;
+        }
+        return 0;
     }
 
     SETranslatingPortProxy prox(tc);
