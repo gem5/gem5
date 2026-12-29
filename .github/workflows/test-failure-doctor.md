@@ -118,6 +118,7 @@ pre-agent-steps:
       if (( ${#RUN_IDS[@]} != ${#RUN_ATTEMPTS[@]} )); then
         echo "Expected one attempt per workflow run ID." >&2
         exit 1
+      fi
       for i in "${!RUN_IDS[@]}"; do
         gh run download "${RUN_IDS[i]}" --repo "${GH_REPO}" \
           --pattern "*-attempt-${RUN_ATTEMPTS[i]}-*-status-failure-output" \
