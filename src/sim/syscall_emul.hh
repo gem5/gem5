@@ -1469,18 +1469,18 @@ fchmodFunc(SyscallDesc *desc, ThreadContext *tc, int tgt_fd, uint32_t mode)
 /// Target mremap() handler.
 template <class OS>
 SyscallReturn
-mremapFunc(SyscallDesc *desc, ThreadContext *tc,
-        VPtr<> start, typename OS::size_t old_length,
-        typename OS::size_t new_length, int flags,
-        guest_abi::VarArgs<uint64_t> varargs)
+mremapFunc(SyscallDesc *desc, ThreadContext *tc, VPtr<> start,
+           typename OS::size_t old_length, typename OS::size_t new_length,
+           int flags, guest_abi::VarArgs<typename OS::size_t> varargs)
 {
     auto p = tc->getProcessPtr();
     Addr page_bytes = p->pTable->pageSize();
-    uint64_t provided_address = 0;
+    Addr provided_address = 0;
     bool use_provided_address = flags & OS::TGT_MREMAP_FIXED;
 
-    if (use_provided_address)
-        provided_address = varargs.get<uint64_t>();
+    if (use_provided_address) {
+        provided_address = varargs.template get<typename OS::size_t>();
+    }
 
     if ((start % page_bytes != 0) ||
         (provided_address % page_bytes != 0)) {

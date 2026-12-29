@@ -207,12 +207,14 @@ class RiscvLinux64 : public RiscvLinux, public OpenFlagTable<RiscvLinux64>
     //@}
 
     // Only defined in riscv-unknown-elf for proxy kernel and not linux kernel
+    // clang-format off
     static constexpr unsigned TGT_MAP_SHARED        = 0x0001;
     static constexpr unsigned TGT_MAP_PRIVATE       = 0x0002;
     static constexpr unsigned TGT_MAP_FIXED         = 0x0010;
     static constexpr unsigned TGT_MAP_ANONYMOUS     = 0x0020;
     static constexpr unsigned TGT_MAP_POPULATE      = 0x1000;
-    static constexpr unsigned TGT_MREMAP_FIXED      = 0x0020;
+    static constexpr unsigned TGT_MREMAP_FIXED      = 0x0002;
+    // clang-format on
 
     typedef int64_t time_t;
     typedef uint64_t dev_t;
@@ -389,12 +391,14 @@ class RiscvLinux32 : public RiscvLinux, public OpenFlagTable<RiscvLinux32>
     //@}
 
     // Only defined in riscv-unknown-elf for proxy kernel and not linux kernel
+    // clang-format off
     static constexpr unsigned TGT_MAP_SHARED        = 0x0001;
     static constexpr unsigned TGT_MAP_PRIVATE       = 0x0002;
     static constexpr unsigned TGT_MAP_FIXED         = 0x0010;
     static constexpr unsigned TGT_MAP_ANONYMOUS     = 0x0020;
     static constexpr unsigned TGT_MAP_POPULATE      = 0x1000;
-    static constexpr unsigned TGT_MREMAP_FIXED      = 0x0020;
+    static constexpr unsigned TGT_MREMAP_FIXED      = 0x0002;
+    // clang-format on
 
     // Newlib 3.0.0 defaults to 64-bits for time_t.
     // Currently time_t in glibc for riscv32 is 32-bits, but will be changed.
