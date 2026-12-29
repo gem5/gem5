@@ -52,7 +52,7 @@ npfs_vars.Update(main)
 main["CONF"]["BUILD_9PUFS"] = False
 
 npfs_path_ev = os.environ.get("NPFS_PATH", None)
-if npfs_path_ev is not None and npfs_path_ev != ".":
+if npfs_path_ev and npfs_path_ev != ".":
     print(f"Setting NPFS_PATH from os.environ: {npfs_path_ev}")
     main["CONF"]["NPFS_PATH"] = npfs_path_ev
     main["CONF"]["BUILD_9PUFS"] = True

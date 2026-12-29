@@ -50,7 +50,7 @@ if config.bin_path:
 else:
     resource_path = joinpath(absdirpath(__file__), "..", "resources")
 
-# The build treats an NPFS_PATH of "." as unset.
+# Like the build, treat an NPFS_PATH that is empty or "." as unset.
 if os.environ.get("NPFS_PATH", ".") not in ("", "."):
     gem5_verify_config(
         name="virtio-9p-lock-across-checkpoint",
