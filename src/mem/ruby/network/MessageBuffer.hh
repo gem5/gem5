@@ -94,10 +94,9 @@ class MessageBuffer : public SimObject
     void
     delayHead(Tick current_time, Tick delta, bool ruby_warmup)
     {
-        // Retry the head later but ensure that it is still at the front of the
-        // queue. This prevents an edge case where a line is blocked and a
-        // newer request arrives. The blocked head is increased by a delta
-        // that may be less than the newly arrived line's arrival time.
+        // Retry the blocked head at current_time + delta. It may not remain at
+        // the head of the queue and unblocked messages that arrive earlier may
+        // bypass it.
         recycle(current_time, delta);
 
         if (!ruby_warmup) {
