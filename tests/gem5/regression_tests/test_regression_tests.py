@@ -81,7 +81,10 @@ for isa in ["arm", "x86", "riscv"]:
 
 gem5_verify_config(
     name="ruby-mesi-32B-line-128B-interleave",
-    config=joinpath(config.base_dir, "configs/deprecated/example/se.py"),
+    config=joinpath(
+        config.base_dir,
+        "tests/gem5/regression_tests/configs/ruby-mesi-interleave.py",
+    ),
     config_args=[
         "--ruby",
         "--protocol=MESI_Two_Level",

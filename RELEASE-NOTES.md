@@ -1,3 +1,14 @@
+# Unreleased
+
+## Removed deprecated interfaces
+
+* The examples under `configs/deprecated` and the `configs/example/fs.py`
+  and `se.py` stubs have been removed. Use the standard library for new
+  configurations. The SystemC example uses
+  `configs/learning_gem5/part1/simple-arm.py`. Pass a full-system
+  configuration to `gem5-dist.sh` with `-f` or as the first argument to
+  `run_gem5_fs.sh`.
+
 # Version 26.0
 
 gem5 Version 26.0 is the first major release of 2026.

@@ -69,13 +69,13 @@
 # print help
 usage_func ()
 {
-    echo "Usage:$0 [-debug] [-n nnodes] [-r rundir] [-c ckptdir] [-p port] [-sw switch]  [--sw-args sw_args] [-fs fullsystem]  [--fs-args fs_args] [--cf-args conf_args] [--m5-args m5_args] -x gem5_exe "
+    echo "Usage:$0 [-debug] [-n nnodes] [-r rundir] [-c ckptdir] [-p port] [-sw switch]  [--sw-args sw_args] -f fullsystem  [--fs-args fs_args] [--cf-args conf_args] [--m5-args m5_args] -x gem5_exe "
     echo "     -debug    : debug mode (start gem5 in gdb)"
     echo "     nnodes    : number of gem5 processes"
     echo "     rundir    : run simulation under this path. If not specified, current dir will be used"
     echo "     ckptdir   : dump/restore checkpoints to/from this path. If not specified, current dir will be used"
 
-    echo "     fullsystem: fullsystem config file"
+    echo "     fullsystem: required fullsystem config file"
     echo "     fs_args   : fullsystem config specific argument list: arg1 arg2 ..."
     echo "     port      : switch listen port"
     echo "     switch    : switch config file"
@@ -123,6 +123,10 @@ do
 	    shift 1
 	    ;;
         x-f|x-fullsystem)
+            if [ "$#" -lt 2 ]; then
+                echo "Specify a full-system configuration with -f" >&2
+                exit 1
+            fi
             FS_CONFIG=$2
             shift 2
             ;;
@@ -164,11 +168,10 @@ do
 done
 
 # Default values to use (in case they are not defined as command line options)
-DEFAULT_FS_CONFIG=$M5_PATH/configs/example/fs.py
 DEFAULT_SW_CONFIG=$M5_PATH/configs/dist/sw.py
 DEFAULT_SW_PORT=2200
 
-[ -z "$FS_CONFIG" ] && FS_CONFIG=$DEFAULT_FS_CONFIG
+[ -n "$FS_CONFIG" ] || { echo "Specify a full-system configuration with -f"; exit 1; }
 [ -z "$SW_CONFIG" ] && SW_CONFIG=$DEFAULT_SW_CONFIG
 [ -z "$SW_PORT" ] && SW_PORT=$DEFAULT_SW_PORT
 [ -z "$NNODES" ] && NNODES=2

@@ -186,8 +186,7 @@ scons --with-cxx-config --without-python --without-tcmalloc \
         ghcr.io/gem5/systemc-env:${tag} bash -c "\
 cd util/systemc/gem5_within_systemc && \
 make -j${compile_threads} && \
-../../../build/ARM/gem5.opt ../../../configs/deprecated/example/se.py -c \
-    ../../../tests/test-progs/hello/bin/arm/linux/hello && \
+../../../build/ARM/gem5.opt ../../../configs/learning_gem5/part1/simple-arm.py && \
 LD_LIBRARY_PATH=../../../build/ARM/:/opt/systemc/lib-linux64/ \
     ./gem5.opt.sc m5out/config.ini && \
 cd -; \
