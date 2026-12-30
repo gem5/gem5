@@ -2,6 +2,11 @@
 
 ## Removed deprecated interfaces
 
+* Use `MemberEventWrapper` with an object reference in place of
+  `EventWrapper` or the pointer constructor. The `M5_*` compiler aliases
+  have been replaced by `GEM5_*` macros. Use standard C++ attributes for
+  `GEM5_FALLTHROUGH`, `GEM5_DEPRECATED`, `GEM5_DEPRECATED_ENUM_VAL`,
+  `GEM5_NO_DISCARD` and `GEM5_VAR_USED`.
 * The old `master`/`slave` port classes and parameter aliases,
   `RubyController.memory`, and the Ruby `Prefetcher` alias. Configurations
   use the request/response port names, `memory_out_port`, and `RubyPrefetcher`.
