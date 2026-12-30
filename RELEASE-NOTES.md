@@ -1,3 +1,11 @@
+# Unreleased
+
+## Removed deprecated interfaces
+
+* The old `master`/`slave` port classes and parameter aliases,
+  `RubyController.memory`, and the Ruby `Prefetcher` alias. Configurations
+  use the request/response port names, `memory_out_port`, and `RubyPrefetcher`.
+
 # Version 26.0
 
 gem5 Version 26.0 is the first major release of 2026.
