@@ -572,15 +572,15 @@ ISA::readMiscReg(RegIndex idx)
               static_cast<RegVal>(tc->getCpuPtr()->curCycle());
           return bits<RegVal>(cur_cycle + miscRegFile[MISCREG_CYCLE], 63, 32);
       }
-      case MISCREG_TIME: {
-          RiscvSystem *sys = dynamic_cast<RiscvSystem *>(tc->getSystemPtr());
-          panic_if(!sys, "read MISCREG_TIME not in RiscvSystem");
-          return sys->tryReadMtime();
-      }
+      case MISCREG_TIME:
       case MISCREG_TIMEH: {
           RiscvSystem *sys = dynamic_cast<RiscvSystem *>(tc->getSystemPtr());
           panic_if(!sys, "read MISCREG_TIME not in RiscvSystem");
-          return bits(sys->tryReadMtime(), 63, 32);
+          RegVal time = sys->tryReadMtime();
+          if (virtualizationEnabled()) {
+              time += miscRegFile[MISCREG_HTIMEDELTA];
+          }
+          return idx == MISCREG_TIME ? time : bits(time, 63, 32);
       }
       case MISCREG_INSTRET: {
           const RegVal total_insts =
