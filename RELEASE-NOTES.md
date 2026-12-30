@@ -1,3 +1,13 @@
+# Unreleased
+
+## Removed deprecated interfaces
+
+* The C++ `MasterPort`, `SlavePort`, `PS2Device`, `PS2TouchKit` and
+  `AuxVector` compatibility names and the `M5_AT_*` constants are gone.
+  Use `RequestPort`, `ResponsePort`, `ps2::Device`, `ps2::TouchKit` and
+  the names in `auxv`. Debug flags, `gem5_assert` and `statistics::units`
+  replace `DTRACE`, `chatty_assert` and the `UNIT_*` macros.
+
 # Version 26.0
 
 gem5 Version 26.0 is the first major release of 2026.
