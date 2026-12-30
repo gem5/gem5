@@ -40,10 +40,6 @@ from gem5.resources.resource import (
     WorkloadResource,
     obtain_resource,
 )
-from gem5.resources.workload import (
-    CustomWorkload,
-    Workload,
-)
 
 mock_config_json = {
     "sources": {
@@ -55,9 +51,51 @@ mock_config_json = {
 }
 
 
+class LegacyResourceTest(unittest.TestCase):
+    def test_generic_metadata(self):
+        generic = {
+            "category": "resource",
+            "id": "data",
+            "resource_version": "1.0.0",
+        }
+        disk = dict(generic, id="disk", root_partition="1")
+        workload = {
+            "category": "workload",
+            "id": "example",
+            "resource_version": "1.0.0",
+            "function": "set_workload",
+            "resources": {"data": generic, "disk": disk},
+        }
+        module = "gem5.resources.resource"
+        with (
+            patch(
+                f"{module}.get_resource_json_obj",
+                side_effect=[generic, disk, workload],
+            ),
+            patch(
+                f"{module}.get_multiple_resource_json_obj",
+                return_value=[generic, disk],
+            ),
+            patch(
+                f"{module}._get_to_path_and_downloader_partial",
+                return_value=("/example", None),
+            ),
+        ):
+            data = obtain_resource("data")
+            image = obtain_resource("disk")
+            params = obtain_resource("example").get_parameters()
+
+        for resource in (data, params["data"]):
+            self.assertEqual(resource.get_id(), "data")
+            self.assertEqual(resource.get_category_name(), "resource")
+        for resource in (image, params["disk"]):
+            self.assertIsInstance(resource, DiskImageResource)
+            self.assertEqual(resource.get_root_partition(), "1")
+
+
 class CustomWorkloadTestSuite(unittest.TestCase):
     """
-    Tests the `gem5.resources.workload.CustomWorkload` class.
+    Tests the `gem5.resources.resource.WorkloadResource` class.
     """
 
     @classmethod
@@ -81,14 +119,14 @@ class CustomWorkloadTestSuite(unittest.TestCase):
         )
 
     def test_get_function_str(self) -> None:
-        # Tests `CustomWorkload.get_function_str`
+        # Tests `WorkloadResource.get_function_str`
 
         self.assertEqual(
             "set_se_binary_workload", self.custom_workload.get_function_str()
         )
 
     def test_get_parameters(self) -> None:
-        # Tests `CustomWorkload.get_parameter`
+        # Tests `WorkloadResource.get_parameter`
 
         parameters = self.custom_workload.get_parameters()
         self.assertTrue(isinstance(parameters, dict))
@@ -104,7 +142,7 @@ class CustomWorkloadTestSuite(unittest.TestCase):
         self.assertEqual(6, parameters["arguments"][1])
 
     def test_add_parameters(self) -> None:
-        # Tests `CustomWorkload.set_parameter` for the case where we add a new
+        # Tests `WorkloadResource.set_parameter` for the case where we add a new
         # parameter value.
 
         self.custom_workload.set_parameter("test_param", 10)
@@ -118,7 +156,7 @@ class CustomWorkloadTestSuite(unittest.TestCase):
         del self.custom_workload.get_parameters()["test_param"]
 
     def test_override_parameter(self) -> None:
-        # Tests `CustomWorkload.set_parameter` for the case where we override
+        # Tests `WorkloadResource.set_parameter` for the case where we override
         # a parameter's value.
 
         old_value = self.custom_workload.get_parameters()["binary"]
@@ -135,7 +173,7 @@ class CustomWorkloadTestSuite(unittest.TestCase):
 
 class WorkloadTestSuite(unittest.TestCase):
     """
-    Tests the `gem5.resources.workload.Workload` class.
+    Tests the `gem5.resources.resource.WorkloadResource` class.
     """
 
     @classmethod
@@ -151,14 +189,14 @@ class WorkloadTestSuite(unittest.TestCase):
         cls.workload = obtain_resource("simple-boot", gem5_version="develop")
 
     def test_get_function_str(self) -> None:
-        # Tests `Resource.get_function_str`
+        # Tests `WorkloadResource.get_function_str`
 
         self.assertEqual(
             "set_kernel_disk_workload", self.workload.get_function_str()
         )
 
     def test_get_parameters(self) -> None:
-        # Tests `Resource.get_parameters`
+        # Tests `WorkloadResource.get_parameters`
 
         parameters = self.workload.get_parameters()
 
@@ -179,7 +217,7 @@ class WorkloadTestSuite(unittest.TestCase):
         )
 
     def test_add_parameters(self) -> None:
-        # Tests `Resource.set_parameter` for the case where we add a new
+        # Tests `WorkloadResource.set_parameter` for the case where we add a new
         # parameter value.
 
         self.workload.set_parameter("test_param", 10)
@@ -191,7 +229,7 @@ class WorkloadTestSuite(unittest.TestCase):
         del self.workload.get_parameters()["test_param"]
 
     def test_override_parameter(self) -> None:
-        # Tests `Resource.set_parameter` for the case where we override
+        # Tests `WorkloadResource.set_parameter` for the case where we override
         # a parameter's value.
 
         old_value = self.workload.get_parameters()["readfile_contents"]
@@ -208,7 +246,7 @@ class WorkloadTestSuite(unittest.TestCase):
 
 class MultiBinaryWorkloadTestSuite(unittest.TestCase):
     """
-    Tests the `gem5.resources.workload.Workload` class with multiple binary
+    Tests the `gem5.resources.resource.WorkloadResource` class with multiple binary
     resources (list of resources).
     """
 

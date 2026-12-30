@@ -1,3 +1,12 @@
+# Unreleased
+
+## Removed deprecated interfaces
+
+* The `Resource`, `CustomResource`, `CustomDiskImageResource`, `Workload`,
+  `CustomWorkload`, and `gem5.utils.simpoint.SimPoint` compatibility APIs.
+  Resources use `obtain_resource` or the appropriate resource class.
+  SimPoints use `SimpointResource` or `SimpointDirectoryResource`.
+
 # Version 26.0
 
 gem5 Version 26.0 is the first major release of 2026.
