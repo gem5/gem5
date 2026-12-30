@@ -31,6 +31,16 @@ TODO: Add stats checking
 
 from testlib import *
 
+for clusivity in ("mostly_incl", "mostly_excl"):
+    gem5_verify_config(
+        name=f"prefetch-hit-{clusivity}",
+        verifiers=(),
+        config=joinpath(getcwd(), "prefetch-hit.py"),
+        config_args=[clusivity],
+        valid_isas=(constants.all_compiled_tag,),
+        length=constants.quick_tag,
+    )
+
 gem5_verify_config(
     name="simple_mem_default",
     verifiers=(),  # No need for verfiers this will return non-zero on fail
