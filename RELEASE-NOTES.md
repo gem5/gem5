@@ -1,3 +1,9 @@
+# Unreleased
+
+## Removed deprecated interfaces
+
+* The retired CI scripts under `tests/deprecated` have been removed.
+
 # Version 26.0
 
 gem5 Version 26.0 is the first major release of 2026.
