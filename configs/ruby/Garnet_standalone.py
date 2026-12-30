@@ -87,7 +87,7 @@ def create_system(
         #
         # Only one unified L1 cache exists.  Can cache instructions and data.
         #
-        l1_cntrl = L1Cache_Controller(
+        l1_cntrl = Garnet_standalone_L1Cache_Controller(
             version=i, cacheMemory=cache, ruby_system=ruby_system
         )
 

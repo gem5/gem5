@@ -62,7 +62,43 @@ namespace garnet
  */
 
 GarnetNetwork::GarnetNetwork(const Params &p)
-    : Network(p)
+    : Network(p),
+      m_packets_received(this, "packets_received"),
+      m_packets_injected(this, "packets_injected"),
+      m_packet_network_latency(this, "packet_network_latency"),
+      m_packet_queueing_latency(this, "packet_queueing_latency"),
+      m_avg_packet_vnet_latency(this, "average_packet_vnet_latency"),
+      m_avg_packet_vqueue_latency(this, "average_packet_vqueue_latency"),
+      m_avg_packet_network_latency(this, "average_packet_network_latency"),
+      m_avg_packet_queueing_latency(this, "average_packet_queueing_latency"),
+      m_avg_packet_latency(this, "average_packet_latency"),
+      m_flits_received(this, "flits_received"),
+      m_flits_injected(this, "flits_injected"),
+      m_flit_network_latency(this, "flit_network_latency"),
+      m_flit_queueing_latency(this, "flit_queueing_latency"),
+      m_avg_flit_vnet_latency(this, "average_flit_vnet_latency"),
+      m_avg_flit_vqueue_latency(this, "average_flit_vqueue_latency"),
+      m_avg_flit_network_latency(this, "average_flit_network_latency"),
+      m_avg_flit_queueing_latency(this, "average_flit_queueing_latency"),
+      m_avg_flit_latency(this, "average_flit_latency"),
+      m_total_ext_in_link_utilization(this, "ext_in_link_utilization"),
+      m_total_ext_out_link_utilization(this, "ext_out_link_utilization"),
+      m_total_int_link_utilization(this, "int_link_utilization"),
+      m_average_link_utilization(this, "avg_link_utilization"),
+      m_average_vc_load(this, "avg_vc_load"),
+      m_total_hops(this),
+      m_avg_hops(this, "average_hops"),
+      m_mesh_flits_injected(this, "mesh_flits_injected"),
+      m_mesh_flits_received(this, "mesh_flits_received"),
+      m_core_internal_flits(this, "core_internal_flits"),
+      m_mesh_hops(this, "mesh_hops"),
+      m_avg_mesh_hops(this, "average_mesh_hops"),
+      m_mesh_hops_hist(this, "mesh_hops_hist"),
+      m_mesh_flit_latency(this, "mesh_flit_latency"),
+      m_avg_mesh_flit_latency(this, "average_mesh_flit_latency"),
+      m_mesh_flit_latency_hist(this, "mesh_flit_latency_hist"),
+      m_data_traffic_distribution(this, "data_traffic_distribution"),
+      m_ctrl_traffic_distribution(this, "ctrl_traffic_distribution")
 {
     m_num_rows = p.num_rows;
     m_ni_flit_size = p.ni_flit_size;
@@ -406,24 +442,20 @@ GarnetNetwork::regStats()
 
     // Packets
     m_packets_received.init(m_virtual_networks)
-        .name(name() + ".packets_received")
         .unit(units::Count::get())
         .flags(statistics::pdf | statistics::total | statistics::nozero |
                statistics::oneline);
 
     m_packets_injected.init(m_virtual_networks)
-        .name(name() + ".packets_injected")
         .unit(units::Count::get())
         .flags(statistics::pdf | statistics::total | statistics::nozero |
                statistics::oneline);
 
     m_packet_network_latency.init(m_virtual_networks)
-        .name(name() + ".packet_network_latency")
         .unit(units::Tick::get())
         .flags(statistics::oneline);
 
     m_packet_queueing_latency.init(m_virtual_networks)
-        .name(name() + ".packet_queueing_latency")
         .unit(units::Tick::get())
         .flags(statistics::oneline);
 
@@ -434,55 +466,48 @@ GarnetNetwork::regStats()
         m_packet_queueing_latency.subname(i, csprintf("vnet-%i", i));
     }
 
-    m_avg_packet_vnet_latency.name(name() + ".average_packet_vnet_latency")
+    m_avg_packet_vnet_latency
         .unit(units::Rate<units::Tick, units::Count>::get())
         .flags(statistics::oneline);
     m_avg_packet_vnet_latency =
         m_packet_network_latency / m_packets_received;
 
-    m_avg_packet_vqueue_latency.name(name() + ".average_packet_vqueue_latency")
+    m_avg_packet_vqueue_latency
         .unit(units::Rate<units::Tick, units::Count>::get())
         .flags(statistics::oneline);
     m_avg_packet_vqueue_latency =
         m_packet_queueing_latency / m_packets_received;
 
-    m_avg_packet_network_latency
-        .name(name() + ".average_packet_network_latency")
-        .unit(units::Rate<units::Tick, units::Count>::get());
+    m_avg_packet_network_latency.unit(
+        units::Rate<units::Tick, units::Count>::get());
     m_avg_packet_network_latency =
         sum(m_packet_network_latency) / sum(m_packets_received);
 
-    m_avg_packet_queueing_latency
-        .name(name() + ".average_packet_queueing_latency")
-        .unit(units::Rate<units::Tick, units::Count>::get());
+    m_avg_packet_queueing_latency.unit(
+        units::Rate<units::Tick, units::Count>::get());
     m_avg_packet_queueing_latency
         = sum(m_packet_queueing_latency) / sum(m_packets_received);
 
-    m_avg_packet_latency.name(name() + ".average_packet_latency")
-        .unit(units::Rate<units::Tick, units::Count>::get());
+    m_avg_packet_latency.unit(units::Rate<units::Tick, units::Count>::get());
     m_avg_packet_latency
         = m_avg_packet_network_latency + m_avg_packet_queueing_latency;
 
     // Flits
     m_flits_received.init(m_virtual_networks)
-        .name(name() + ".flits_received")
         .unit(units::Count::get())
         .flags(statistics::pdf | statistics::total | statistics::nozero |
                statistics::oneline);
 
     m_flits_injected.init(m_virtual_networks)
-        .name(name() + ".flits_injected")
         .unit(units::Count::get())
         .flags(statistics::pdf | statistics::total | statistics::nozero |
                statistics::oneline);
 
     m_flit_network_latency.init(m_virtual_networks)
-        .name(name() + ".flit_network_latency")
         .unit(units::Tick::get())
         .flags(statistics::oneline);
 
     m_flit_queueing_latency.init(m_virtual_networks)
-        .name(name() + ".flit_queueing_latency")
         .unit(units::Tick::get())
         .flags(statistics::oneline);
 
@@ -493,36 +518,32 @@ GarnetNetwork::regStats()
         m_flit_queueing_latency.subname(i, csprintf("vnet-%i", i));
     }
 
-    m_avg_flit_vnet_latency.name(name() + ".average_flit_vnet_latency")
-        .unit(units::Rate<units::Tick, units::Count>::get())
+    m_avg_flit_vnet_latency.unit(units::Rate<units::Tick, units::Count>::get())
         .flags(statistics::oneline);
     m_avg_flit_vnet_latency = m_flit_network_latency / m_flits_received;
 
-    m_avg_flit_vqueue_latency.name(name() + ".average_flit_vqueue_latency")
+    m_avg_flit_vqueue_latency
         .unit(units::Rate<units::Tick, units::Count>::get())
         .flags(statistics::oneline);
     m_avg_flit_vqueue_latency =
         m_flit_queueing_latency / m_flits_received;
 
-    m_avg_flit_network_latency.name(name() + ".average_flit_network_latency")
-        .unit(units::Rate<units::Tick, units::Count>::get());
+    m_avg_flit_network_latency.unit(
+        units::Rate<units::Tick, units::Count>::get());
     m_avg_flit_network_latency =
         sum(m_flit_network_latency) / sum(m_flits_received);
 
-    m_avg_flit_queueing_latency.name(name() + ".average_flit_queueing_latency")
-        .unit(units::Rate<units::Tick, units::Count>::get());
+    m_avg_flit_queueing_latency.unit(
+        units::Rate<units::Tick, units::Count>::get());
     m_avg_flit_queueing_latency =
         sum(m_flit_queueing_latency) / sum(m_flits_received);
 
-    m_avg_flit_latency.name(name() + ".average_flit_latency")
-        .unit(units::Rate<units::Tick, units::Count>::get());
+    m_avg_flit_latency.unit(units::Rate<units::Tick, units::Count>::get());
     m_avg_flit_latency =
         m_avg_flit_network_latency + m_avg_flit_queueing_latency;
 
-
     // Hops
-    m_avg_hops.name(name() + ".average_hops")
-        .unit(units::Rate<units::Count, units::Count>::get());
+    m_avg_hops.unit(units::Rate<units::Count, units::Count>::get());
     m_avg_hops = m_total_hops / sum(m_flits_received);
 
     // Mesh-only stats: flits that entered at least one mesh router
@@ -530,27 +551,22 @@ GarnetNetwork::regStats()
     // links crossed; latency = first mesh router input to last mesh
     // router crossbar exit, in ticks (histogram in network cycles).
     m_mesh_flits_injected.init(m_virtual_networks)
-        .name(name() + ".mesh_flits_injected")
         .unit(units::Count::get())
         .desc("flits entering their first mesh router")
         .flags(statistics::total | statistics::nozero | statistics::oneline);
     m_mesh_flits_received.init(m_virtual_networks)
-        .name(name() + ".mesh_flits_received")
         .unit(units::Count::get())
         .desc("received flits that crossed at least one mesh router")
         .flags(statistics::total | statistics::nozero | statistics::oneline);
     m_core_internal_flits.init(m_virtual_networks)
-        .name(name() + ".core_internal_flits")
         .unit(units::Count::get())
         .desc("received flits that never entered a mesh router")
         .flags(statistics::total | statistics::nozero | statistics::oneline);
     m_mesh_flit_latency.init(m_virtual_networks)
-        .name(name() + ".mesh_flit_latency")
         .unit(units::Tick::get())
         .desc("time inside the mesh, summed over mesh flits")
         .flags(statistics::oneline);
     m_mesh_hops_hist.init(m_virtual_networks, 0, 31, 1)
-        .name(name() + ".mesh_hops_hist")
         .unit(units::Count::get())
         .desc("mesh links crossed per mesh flit")
         .flags(statistics::nozero);
@@ -561,37 +577,29 @@ GarnetNetwork::regStats()
         m_mesh_flit_latency.subname(i, csprintf("vnet-%i", i));
         m_mesh_hops_hist.subname(i, csprintf("vnet-%i", i));
     }
-    m_mesh_hops.name(name() + ".mesh_hops")
-        .unit(units::Count::get())
+    m_mesh_hops.unit(units::Count::get())
         .desc("mesh links crossed, summed over mesh flits");
-    m_avg_mesh_hops.name(name() + ".average_mesh_hops")
-        .unit(units::Rate<units::Count, units::Count>::get())
+    m_avg_mesh_hops.unit(units::Rate<units::Count, units::Count>::get())
         .desc("mesh links crossed per mesh flit");
     m_avg_mesh_hops = m_mesh_hops / sum(m_mesh_flits_received);
-    m_avg_mesh_flit_latency.name(name() + ".average_mesh_flit_latency")
-        .unit(units::Rate<units::Tick, units::Count>::get())
+    m_avg_mesh_flit_latency.unit(units::Rate<units::Tick, units::Count>::get())
         .desc("time inside the mesh per mesh flit");
     m_avg_mesh_flit_latency =
         sum(m_mesh_flit_latency) / sum(m_mesh_flits_received);
     m_mesh_flit_latency_hist.init(0, 127, 2)
-        .name(name() + ".mesh_flit_latency_hist")
         .unit(units::Cycle::get())
         .desc(csprintf("time inside the mesh per mesh flit, in cycles of %s",
                        params().clk_domain->name()))
         .flags(statistics::nozero);
 
     // Links
-    m_total_ext_in_link_utilization.name(name() + ".ext_in_link_utilization")
-        .unit(units::Count::get());
-    m_total_ext_out_link_utilization.name(name() + ".ext_out_link_utilization")
-        .unit(units::Count::get());
-    m_total_int_link_utilization.name(name() + ".int_link_utilization")
-        .unit(units::Count::get());
-    m_average_link_utilization.name(name() + ".avg_link_utilization")
+    m_total_ext_in_link_utilization.unit(units::Count::get());
+    m_total_ext_out_link_utilization.unit(units::Count::get());
+    m_total_int_link_utilization.unit(units::Count::get());
+    m_average_link_utilization
         .unit(units::Rate<units::Count, units::Cycle>::get())
         .desc("flits per network cycle, summed over all links");
     m_average_vc_load.init(m_virtual_networks * m_max_vcs_per_vnet)
-        .name(name() + ".avg_vc_load")
         .unit(units::Rate<units::Count, units::Cycle>::get())
         .desc("flits per network cycle per virtual channel, summed over all "
               "links")
@@ -599,29 +607,26 @@ GarnetNetwork::regStats()
                statistics::oneline);
 
     // Traffic distribution
-    for (int source = 0; source < m_routers.size(); ++source) {
-        m_data_traffic_distribution.push_back(
-            std::vector<statistics::Scalar *>());
-        m_ctrl_traffic_distribution.push_back(
-            std::vector<statistics::Scalar *>());
+    m_data_traffic_distribution.init(m_routers.size());
+    m_ctrl_traffic_distribution.init(m_routers.size());
+}
 
-        for (int dest = 0; dest < m_routers.size(); ++dest) {
-            statistics::Scalar *data_packets = new statistics::Scalar();
-            statistics::Scalar *ctrl_packets = new statistics::Scalar();
-
-            data_packets
-                ->name(name() + ".data_traffic_distribution." + "n" +
-                       std::to_string(source) + "." + "n" +
-                       std::to_string(dest))
-                .unit(units::Count::get());
-            m_data_traffic_distribution[source].push_back(data_packets);
-
-            ctrl_packets
-                ->name(name() + ".ctrl_traffic_distribution." + "n" +
-                       std::to_string(source) + "." + "n" +
-                       std::to_string(dest))
-                .unit(units::Count::get());
-            m_ctrl_traffic_distribution[source].push_back(ctrl_packets);
+void
+GarnetNetwork::TrafficDistributionStats::init(unsigned num_routers)
+{
+    sources.reserve(num_routers);
+    counters.resize(num_routers);
+    for (unsigned source = 0; source < num_routers; ++source) {
+        const std::string source_name = "n" + std::to_string(source);
+        sources.push_back(
+            std::make_unique<statistics::Group>(this, source_name.c_str()));
+        auto &row = counters[source];
+        row.reserve(num_routers);
+        for (unsigned dest = 0; dest < num_routers; ++dest) {
+            const std::string dest_name = "n" + std::to_string(dest);
+            row.push_back(std::make_unique<statistics::Scalar>(
+                sources.back().get(), dest_name.c_str(),
+                statistics::units::Count::get()));
         }
     }
 }
@@ -661,20 +666,7 @@ GarnetNetwork::collateStats()
 void
 GarnetNetwork::resetStats()
 {
-    for (int i = 0; i < m_routers.size(); i++) {
-        m_routers[i]->resetStats();
-    }
-    for (int i = 0; i < m_networklinks.size(); i++) {
-        m_networklinks[i]->resetStats();
-    }
-    for (int i = 0; i < m_creditlinks.size(); i++) {
-        m_creditlinks[i]->resetStats();
-    }
-    // Bridges (clock-domain crossings, SerDes, and subclasses) are not in
-    // the link lists above.
-    for (int i = 0; i < m_networkbridges.size(); i++) {
-        m_networkbridges[i]->resetStats();
-    }
+    Network::resetStats();
 }
 
 void
@@ -691,9 +683,9 @@ GarnetNetwork::update_traffic_distribution(RouteInfo route)
     int vnet = route.vnet;
 
     if (m_vnet_type[vnet] == DATA_VNET_)
-        (*m_data_traffic_distribution[src_node][dest_node])++;
+        (*m_data_traffic_distribution.counters[src_node][dest_node])++;
     else
-        (*m_ctrl_traffic_distribution[src_node][dest_node])++;
+        (*m_ctrl_traffic_distribution.counters[src_node][dest_node])++;
 }
 
 bool

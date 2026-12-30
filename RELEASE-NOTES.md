@@ -1,3 +1,11 @@
+# Unreleased
+
+## Removed deprecated interfaces
+
+* Statistics require a `statistics::Group` parent. The global legacy
+  registries have been removed. C++ configurations bind statistics into
+  the hierarchy before enabling them.
+
 # Version 26.0
 
 gem5 Version 26.0 is the first major release of 2026.

@@ -49,11 +49,22 @@ namespace garnet
 {
 
 Router::Router(const Params &p)
-  : BasicRouter(p), Consumer(this), m_latency(p.latency),
-    m_virtual_networks(p.virt_nets), m_vc_per_vnet(p.vcs_per_vnet),
-    m_num_vcs(m_virtual_networks * m_vc_per_vnet), m_bit_width(p.width),
-    m_network_ptr(nullptr), routingUnit(this), switchAllocator(this),
-    crossbarSwitch(this)
+    : BasicRouter(p),
+      Consumer(this),
+      m_latency(p.latency),
+      m_virtual_networks(p.virt_nets),
+      m_vc_per_vnet(p.vcs_per_vnet),
+      m_num_vcs(m_virtual_networks * m_vc_per_vnet),
+      m_bit_width(p.width),
+      m_network_ptr(nullptr),
+      routingUnit(this),
+      switchAllocator(this),
+      crossbarSwitch(this),
+      m_buffer_reads(this, "buffer_reads"),
+      m_buffer_writes(this, "buffer_writes"),
+      m_sw_input_arbiter_activity(this, "sw_input_arbiter_activity"),
+      m_sw_output_arbiter_activity(this, "sw_output_arbiter_activity"),
+      m_crossbar_activity(this, "crossbar_activity")
 {
     fatal_if(m_latency < 1,
              "%s: Garnet router latency must be at least 1 cycle (got %d). "
@@ -199,24 +210,16 @@ Router::regStats()
 
     namespace units = statistics::units;
 
-    m_buffer_reads.name(name() + ".buffer_reads")
-        .unit(units::Count::get())
+    m_buffer_reads.unit(units::Count::get()).flags(statistics::nozero);
+
+    m_buffer_writes.unit(units::Count::get()).flags(statistics::nozero);
+
+    m_crossbar_activity.unit(units::Count::get()).flags(statistics::nozero);
+
+    m_sw_input_arbiter_activity.unit(units::Count::get())
         .flags(statistics::nozero);
 
-    m_buffer_writes.name(name() + ".buffer_writes")
-        .unit(units::Count::get())
-        .flags(statistics::nozero);
-
-    m_crossbar_activity.name(name() + ".crossbar_activity")
-        .unit(units::Count::get())
-        .flags(statistics::nozero);
-
-    m_sw_input_arbiter_activity.name(name() + ".sw_input_arbiter_activity")
-        .unit(units::Count::get())
-        .flags(statistics::nozero);
-
-    m_sw_output_arbiter_activity.name(name() + ".sw_output_arbiter_activity")
-        .unit(units::Count::get())
+    m_sw_output_arbiter_activity.unit(units::Count::get())
         .flags(statistics::nozero);
 }
 
@@ -239,6 +242,7 @@ Router::collateStats()
 void
 Router::resetStats()
 {
+    BasicRouter::resetStats();
     for (int i = 0; i < m_input_unit.size(); i++) {
             m_input_unit[i]->resetStats();
     }
