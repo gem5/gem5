@@ -974,6 +974,15 @@ ISA::setMiscReg(RegIndex idx, RegVal val)
             }
             break;
 
+            case MISCREG_MTVEC:
+            case MISCREG_STVEC:
+            case MISCREG_VSTVEC:
+                // Map reserved MODE encodings to Direct, preserving BASE.
+                if (bits(val, 1, 0) > 1) {
+                    val &= ~mask(2);
+                }
+                setMiscRegNoEffect(idx, val);
+                break;
             case MISCREG_MENVCFG:
                 setMiscRegNoEffect(idx, reportsExtension("Svadu")
                                             ? val & ENVCFG_ADUE_MASK
