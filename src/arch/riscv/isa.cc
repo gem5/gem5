@@ -970,6 +970,11 @@ ISA::setMiscReg(RegIndex idx, RegVal val)
                     new_val.mode = cur_val.mode;
                 }
 
+                if ((cur_val.mode == AddrXlateMode::BARE) !=
+                    (new_val.mode == AddrXlateMode::BARE)) {
+                    tc->getMMUPtr()->flushAll();
+                }
+
                 setMiscRegNoEffect(idx, new_val);
             }
             break;
