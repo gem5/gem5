@@ -1046,34 +1046,39 @@ def obtain_resource(
             lock_timeout=lock_timeout,
         )
 
-    # Check the schema of the 'resource_json' object.
+    return _resource_from_json(resource_json, to_path, downloader)
+
+
+class _GenericResource(AbstractResource):
+    """Older metadata may describe neither a file nor a directory."""
+
+    def get_category_name(self) -> str:
+        return "resource"
+
+
+def _resource_from_json(
+    resource_json: dict[str, Any],
+    to_path: str | None,
+    downloader: partial | None,
+) -> AbstractResource:
+    """Construct direct and workload resources from the same metadata."""
     _resources_schema_validator(resource_json)
-
-    # Sanity checks. These should have been caught by the schema validator.
-    assert "category" in resource_json
-    assert resource_json["category"] in _get_resource_json_type_map
-
-    resources_category = resource_json["category"]
-
-    if resources_category == "resource":
-        # This is a stop-gap measure to ensure to work with older versions of
-        # the "resource.json" file. These should be replaced with their
-        # respective specializations ASAP and this case removed.
+    resource_class = _get_resource_json_type_map[resource_json["category"]]
+    if resource_class is _GenericResource:
         if "root_partition" in resource_json:
-            # In this case we should return a DiskImageResource.
-            root_partition = resource_json["root_partition"]
-            return DiskImageResource(
+            resource_class = DiskImageResource
+        else:
+            # The base constructor only accepts common resource fields.
+            return _GenericResource(
                 local_path=to_path,
-                root_partition=root_partition,
                 downloader=downloader,
-                **resource_json,
+                id=resource_json.get("id"),
+                resource_version=resource_json.get("resource_version"),
+                description=resource_json.get("description"),
+                source=resource_json.get("source"),
             )
-        return CustomResource(local_path=to_path, downloader=downloader)
 
-    # Once we know what AbstractResource subclass we are using, we create it.
-    # The fields in the JSON object are assumed to map like-for-like to the
-    # subclass contructor, so we can pass the resource_json map directly.
-    return _get_resource_json_type_map[resources_category](
+    return resource_class(
         local_path=to_path, downloader=downloader, **resource_json
     )
 
@@ -1377,22 +1382,7 @@ def _get_workload(
             lock_timeout=lock_timeout,
         )
 
-        _resources_schema_validator(resource_match)
-
-        # Sanity checks. These should have been caught by the schema validator.
-        assert "category" in resource_match
-        assert isinstance(resource_match["category"], str)
-        assert resource_match["category"] in _get_resource_json_type_map
-
-        resource_class = _get_resource_json_type_map[
-            resource_match["category"]
-        ]
-
-        return resource_class(
-            local_path=to_path,
-            downloader=downloader,
-            **resource_match,
-        )
+        return _resource_from_json(resource_match, to_path, downloader)
 
     # Creating the resource objects for each resource
     for param_name, param_resource in workload["resources"].items():
@@ -1561,118 +1551,6 @@ def _get_default_resource_dir() -> str:
     raise Exception("Cannot find a valid location to download resources")
 
 
-# The following classes exist to preserve backwards functionality between the
-# API for obtaining resources in v21.1.0 and prior.
-
-
-class CustomResource(AbstractResource):
-    """
-    A custom gem5 resource. This can be used to encapsulate a resource provided
-    by a gem5 user as opposed to one available within the gem5 resources
-    repository.
-
-    .. warning::
-
-        This class is deprecated and will be removed in future releases of gem5.
-        Please use the correct AbstractResource subclass instead.
-    """
-
-    def __init__(self, local_path: str, metadata: dict | None = None):
-        """
-        :param local_path: The path of the resource on the host system.
-        :param metadata: Add metadata for the custom resource. **Warning:**
-                         As of v22.1.1, this parameter is not used.
-        """
-        metadata = {} if metadata is None else metadata
-
-        warn(
-            "The `CustomResource` class is deprecated. Please use an "
-            "`AbstractResource` subclass instead."
-        )
-        if bool(metadata):  # Empty dicts cast to False
-            warn(
-                "the `metadata` parameter was set via the `CustomResource` "
-                "constructor. This parameter is not used."
-            )
-        super().__init__(local_path=local_path)
-
-
-class CustomDiskImageResource(DiskImageResource):
-    """
-    A custom disk image gem5 resource. It can be used to specify a custom,
-    local disk image.
-
-    .. warning::
-
-        This class is deprecated and will be removed in future releases of gem5.
-        Please use the DiskImageResource class instead. This class is merely
-        a wrapper for it.
-    """
-
-    def __init__(
-        self,
-        local_path: str,
-        resource_version: str | None = None,
-        root_partition: str | None = None,
-        metadata: dict | None = None,
-    ):
-        """
-        :param local_path: The path of the disk image on the host system.
-        :param root_partition: The root disk partition to use.
-        :param metadata: Metadata for the resource. **Warning:** As of "
-                         "v22.1.1, this parameter is not used.
-        :param resource_version: Version of the resource itself.
-        """
-        metadata = {} if metadata is None else metadata
-
-        warn(
-            "The `CustomDiskImageResource` class is deprecated. Please use "
-            "`DiskImageResource` instead."
-        )
-        if bool(metadata):  # Empty dicts cast to False
-            warn(
-                "the `metadata` parameter was set via the "
-                "`CustomDiskImageResource` constructor. This parameter is not "
-                "used."
-            )
-        super().__init__(
-            local_path=local_path,
-            root_partition=root_partition,
-            resource_version=resource_version,
-        )
-
-
-def Resource(
-    resource_id: str,
-    resource_directory: str | None = None,
-    download_md5_mismatch: bool = True,
-    resource_version: str | None = None,
-    clients: list[str] | None = None,
-) -> AbstractResource:
-    """
-    This function was created to maintain backwards compatibility for v21.1.0
-    and prior releases of gem5 where `Resource` was a class.
-
-    In the interests of gem5-resource specialization, the ``Resource`` class
-    has been dropped. Instead users are advised to use the ``obtain_resource``
-    function which will return the correct AbstractResource implementation.
-    This function (disguised as a class) wraps this function.
-    """
-
-    warn(
-        "`Resource` has been deprecated. Please use the `obtain_resource` "
-        "function instead."
-    )
-
-    return obtain_resource(
-        resource_id=resource_id,
-        resource_directory=resource_directory,
-        download_md5_mismatch=download_md5_mismatch,
-        resource_version=resource_version,
-        clients=clients,
-    )
-
-
 _get_resource_json_type_map = {
     "disk-image": DiskImageResource,
     "binary": BinaryResource,
@@ -1684,7 +1562,7 @@ _get_resource_json_type_map = {
     "directory": DirectoryResource,
     "simpoint": SimpointResource,
     "simpoint-directory": SimpointDirectoryResource,
-    "resource": Resource,
+    "resource": _GenericResource,
     "looppoint-pinpoint-csv": LooppointCsvResource,
     "looppoint-json": LooppointJsonResource,
     "suite": SuiteResource,
