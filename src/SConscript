@@ -835,11 +835,15 @@ def precompile_bindings(env):
     return bindings, pch
 
 
+# GCC 12 loses pybind11's -Warray-bounds suppression when using a PCH.
+gcc12 = env['GCC'] and env['CXXVERSION'].split('.')[0] == '12'
+use_pch = env['USE_PYTHON'] and not GetOption('without_pch') and not gcc12
+
 # Function to create a new build environment as clone of current
 # environment 'env' with modified object suffix and optional stripped
 # binary.
 for env in (envs[e] for e in needed_envs):
-    if env['USE_PYTHON'] and not GetOption('without_pch'):
+    if use_pch:
         binding_envs[env['OBJSUFFIX']] = precompile_bindings(env)
     for cls in TopLevelMeta.all:
         cls.declare_all(env)
