@@ -41,7 +41,7 @@ def template BrDeclare {{
 
       public:
         %(class_name)s(ExtMachInst mach_inst, const char *inst_mnem,
-                uint64_t set_flags, uint16_t _target, uint8_t _cc) :
+                uint64_t set_flags, MicroPC _target, uint8_t _cc) :
             %(base_class)s(mach_inst, "%(mnemonic)s", inst_mnem, set_flags,
                     %(op_class)s, { _target }, _cc)
         {
@@ -56,7 +56,7 @@ def template BrDeclare {{
         {
             PCStateBase *pcs = branch_pc.clone();
             DPRINTF(X86, "Br branchTarget PC info: %s, Target: %d\n",
-                    *pcs, (int16_t)target);
+                    *pcs, target);
             auto &xpc = pcs->as<PCState>();
             xpc.nupc(target);
             xpc.uAdvance();
