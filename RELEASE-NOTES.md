@@ -1,3 +1,10 @@
+# Unreleased
+
+## Removed deprecated interfaces
+
+* The Vega10 full-system device mode. The supported MI100, MI200, MI300X,
+  and MI355X device paths retain their shared GPU instruction support.
+
 # Version 26.0
 
 gem5 Version 26.0 is the first major release of 2026.
