@@ -908,7 +908,7 @@ ISA::setMiscReg(RegIndex idx, RegVal val)
                 auto ic = dynamic_cast<RiscvISA::Interrupts *>(
                     tc->getCpuPtr()->getInterruptController(tc->threadId()));
                 val = (val & mask) | (ic->readIP() & ~mask);
-                ic->setIP(val);
+                ic->setIP(val & ~(VSTI_MASK | VSEI_MASK));
             }
             break;
           case MISCREG_HVIP:
