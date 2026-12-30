@@ -68,7 +68,6 @@ from common.Benchmarks import *
 from common.Caches import *
 from common.FSConfig import *
 from common.SysPaths import *
-from ruby import Ruby
 
 # Run a check to ensure the RISC-V ISA is complied into gem5.
 requires(isa_required=ISA.RISCV)

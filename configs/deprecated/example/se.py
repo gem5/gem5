@@ -69,7 +69,7 @@ from common import (
 from common.Caches import *
 from common.cpu2000 import *
 from common.FileSystemConfig import config_filesystem
-from ruby import Ruby
+from ruby import configuration as Ruby
 
 
 def get_processes(args):
@@ -135,7 +135,7 @@ Options.addCommonOptions(parser)
 Options.addSEOptions(parser)
 
 if "--ruby" in sys.argv:
-    Ruby.define_options(parser)
+    Ruby.define_options(parser, protocol=Ruby.parse_protocol())
 
 args = parser.parse_args()
 
@@ -265,7 +265,7 @@ for i in range(np):
     system.cpu[i].createThreads()
 
 if args.ruby:
-    Ruby.create_system(args, False, system)
+    Ruby.create_system(args, False, system, protocol=args.protocol)
     assert args.num_cpus == len(system.ruby._cpu_ports)
 
     system.ruby.clk_domain = SrcClockDomain(

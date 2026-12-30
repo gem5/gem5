@@ -1,3 +1,13 @@
+# Unreleased
+
+## Removed deprecated interfaces
+
+* The implicit `configs/ruby/Ruby.py` and `MULTIPLE.py` protocol dispatch and
+  unprefixed generated controller aliases. The remaining low-level examples
+  use `ruby.configuration` with an explicit protocol and protocol-qualified
+  controller names. Selecting a protocol no longer changes `buildEnv`.
+  The `garnet2.0` network spelling is also removed. Use `garnet`.
+
 # Version 26.0
 
 gem5 Version 26.0 is the first major release of 2026.

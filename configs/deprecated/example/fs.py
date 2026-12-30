@@ -68,7 +68,7 @@ from common.Benchmarks import *
 from common.Caches import *
 from common.FSConfig import *
 from common.SysPaths import *
-from ruby import Ruby
+from ruby import configuration as Ruby
 
 
 def cmd_line_template():
@@ -110,6 +110,7 @@ def build_test_system(np, isa: ISA):
             cmdline=cmdline,
             external_memory=args.external_memory_system,
             ruby=args.ruby,
+            ruby_protocol=args.protocol if args.ruby else None,
             vio_9p=args.vio_9p,
             bootloader=args.bootloader,
         )
@@ -156,7 +157,13 @@ def build_test_system(np, isa: ISA):
     if args.ruby:
         bootmem = getattr(test_sys, "_bootmem", None)
         Ruby.create_system(
-            args, True, test_sys, test_sys.iobus, test_sys._dma_ports, bootmem
+            args,
+            True,
+            test_sys,
+            test_sys.iobus,
+            test_sys._dma_ports,
+            bootmem,
+            protocol=args.protocol,
         )
 
         # Create a seperate clock domain for Ruby
@@ -337,7 +344,7 @@ Options.addFSOptions(parser)
 
 # Add the ruby specific and protocol specific args
 if "--ruby" in sys.argv:
-    Ruby.define_options(parser)
+    Ruby.define_options(parser, protocol=Ruby.parse_protocol())
 
 args = parser.parse_args()
 
