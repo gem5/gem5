@@ -5,6 +5,9 @@
 * The old `master`/`slave` port classes and parameter aliases,
   `RubyController.memory`, and the Ruby `Prefetcher` alias. Configurations
   use the request/response port names, `memory_out_port`, and `RubyPrefetcher`.
+* Implicit nonstandard SimObject creation methods and SCons `--gold-linker`.
+  SimObjects provide a constructor taking `const Params&` or explicitly
+  set `override_create=True`. Gold is selected with `--linker=gold`.
 
 # Version 26.0
 
