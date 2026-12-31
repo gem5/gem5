@@ -344,7 +344,9 @@ MemTest::tick()
             req->setAtomicOpFunctor(std::move(amo_op));
             req->setFlags(Request::ATOMIC_RETURN_OP);
 
-            pkt = new Packet(req, MemCmd::WriteReq);
+            // Functional accesses do not execute the atomic operation.
+            do_functional = false;
+            pkt = Packet::createWrite(req);
             pkt->dataDynamic(pkt_data);
             pkt_data[0] = data;
             atomicPendingData[req->getPaddr()] = data;

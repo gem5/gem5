@@ -31,6 +31,16 @@ TODO: Add stats checking
 
 from testlib import *
 
+for mem_mode in ("timing", "atomic"):
+    gem5_verify_config(
+        name=f"memtest-atomics-{mem_mode}",
+        verifiers=(),
+        config=joinpath(getcwd(), "memtest-atomics.py"),
+        config_args=[mem_mode],
+        valid_isas=(constants.all_compiled_tag,),
+        length=constants.quick_tag,
+    )
+
 for clusivity in ("mostly_incl", "mostly_excl"):
     gem5_verify_config(
         name=f"prefetch-hit-{clusivity}",
