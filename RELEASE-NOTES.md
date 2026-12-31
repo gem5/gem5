@@ -1,3 +1,10 @@
+# Unreleased
+
+## Removed deprecated interfaces
+
+* `Plic.n_contexts`. PLIC configurations specify hart privilege modes using
+  `hart_config`.
+
 # Version 26.0
 
 gem5 Version 26.0 is the first major release of 2026.
