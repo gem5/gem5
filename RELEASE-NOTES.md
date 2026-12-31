@@ -1,3 +1,12 @@
+# Unreleased
+
+## Removed deprecated interfaces
+
+* The `Simulator(full_system=...)` override and its board compatibility
+  plumbing. The configured workload determines the board's simulation mode.
+  Simulation-exit compatibility APIs and `ExitHandler.hypercall_num`,
+  deprecated in 26.0, remain available through the next major release.
+
 # Version 26.0
 
 gem5 Version 26.0 is the first major release of 2026.

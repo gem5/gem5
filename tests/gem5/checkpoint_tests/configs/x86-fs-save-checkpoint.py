@@ -90,7 +90,7 @@ board.set_workload(
     )
 )
 
-sim = Simulator(board=board, full_system=True, max_ticks=10**6)
+sim = Simulator(board=board, max_ticks=10**6)
 print("Beginning simulation!")
 
 
