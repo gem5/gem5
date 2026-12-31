@@ -143,34 +143,25 @@ SwitchAllocator::arbitrate_inports()
             return false;
         };
 
+        auto scan_word = [&](uint64_t word, int base_vc) -> bool {
+            while (word) {
+                if (try_vc(base_vc + std::countr_zero(word))) {
+                    return true;
+                }
+                word &= word - 1;
+            }
+            return false;
+        };
+
         if (m_num_vcs <= 64) {
             uint64_t mask = input_unit->get_nonempty_vc_mask();
             if (mask == 0) {
                 continue;
             }
 
-            int rr = m_round_robin_invc[inport];
-            uint64_t hi = mask >> rr;
-            uint64_t lo = mask & ((uint64_t(1) << rr) - 1);
-
-            bool granted = false;
-            while (hi) {
-                int tz = std::countr_zero(hi);
-                if (try_vc(rr + tz)) {
-                    granted = true;
-                    break;
-                }
-                hi &= hi - 1;
-            }
-
-            if (!granted) {
-                while (lo) {
-                    int tz = std::countr_zero(lo);
-                    if (try_vc(tz)) {
-                        break;
-                    }
-                    lo &= lo - 1;
-                }
+            const int rr = m_round_robin_invc[inport];
+            if (!scan_word(mask >> rr, rr) && rr > 0) {
+                scan_word(mask & ((uint64_t(1) << rr) - 1), 0);
             }
         } else {
             if (!input_unit->has_nonempty_vc()) {
@@ -183,51 +174,19 @@ SwitchAllocator::arbitrate_inports()
             const int start_word = rr >> 6;
             const int start_bit = rr & 63;
 
-            bool granted = false;
-            uint64_t hi = words[start_word] >> start_bit;
-            while (hi) {
-                int tz = std::countr_zero(hi);
-                if (try_vc((start_word << 6) + start_bit + tz)) {
-                    granted = true;
-                    break;
-                }
-                hi &= hi - 1;
-            }
-
+            bool granted = scan_word(
+                words[start_word] >> start_bit,
+                (start_word << 6) + start_bit);
             for (int w = start_word + 1; !granted && w < num_words; w++) {
-                uint64_t word = words[w];
-                while (word) {
-                    int tz = std::countr_zero(word);
-                    if (try_vc((w << 6) + tz)) {
-                        granted = true;
-                        break;
-                    }
-                    word &= word - 1;
-                }
+                granted = scan_word(words[w], w << 6);
             }
-
             for (int w = 0; !granted && w < start_word; w++) {
-                uint64_t word = words[w];
-                while (word) {
-                    int tz = std::countr_zero(word);
-                    if (try_vc((w << 6) + tz)) {
-                        granted = true;
-                        break;
-                    }
-                    word &= word - 1;
-                }
+                granted = scan_word(words[w], w << 6);
             }
-
             if (!granted && start_bit > 0) {
-                uint64_t lo =
-                    words[start_word] & ((uint64_t(1) << start_bit) - 1);
-                while (lo) {
-                    int tz = std::countr_zero(lo);
-                    if (try_vc((start_word << 6) + tz)) {
-                        break;
-                    }
-                    lo &= lo - 1;
-                }
+                scan_word(
+                    words[start_word] & ((uint64_t(1) << start_bit) - 1),
+                    start_word << 6);
             }
         }
     }

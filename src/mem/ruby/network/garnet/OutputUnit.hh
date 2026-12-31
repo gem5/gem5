@@ -130,6 +130,10 @@ class OutputUnit : public Consumer
     // vc state of downstream router
     std::vector<OutVcState> outVcState;
     // Per-vnet bitmask of IDLE_ output VCs (fast path for m_vc_per_vnet <= 64)
+    // Invariant: mirrors outVcState[].m_vc_state (curTick() >= m_time holds
+    // because state transitions always pass curTick()). All IDLE_/ACTIVE_
+    // transitions must go through set_vc_state() or select_free_vc() so this
+    // mask stays in sync with outVcState.
     bool m_use_idle_vc_mask = false;
     std::vector<uint64_t> m_idle_vc_mask;
 };
