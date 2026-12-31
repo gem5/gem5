@@ -155,11 +155,7 @@ def makeGpuFSSystem(args):
     num_sdmas = 2
     sdma_bases = []
     sdma_sizes = []
-    if args.gpu_device == "Vega10":
-        num_sdmas = 2
-        sdma_bases = [0x4980, 0x5180]
-        sdma_sizes = [0x800] * 2
-    elif args.gpu_device == "MI100":
+    if args.gpu_device == "MI100":
         num_sdmas = 8
         sdma_bases = [
             0x4980,
