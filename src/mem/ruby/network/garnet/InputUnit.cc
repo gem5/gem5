@@ -61,6 +61,10 @@ InputUnit::InputUnit(int id, PortDirection direction, Router *router)
     for (int i=0; i < m_num_vcs; i++) {
         virtualChannels.emplace_back();
     }
+
+    if (m_num_vcs > 64) {
+        m_nonempty_vc_words.resize((m_num_vcs + 63) / 64, 0);
+    }
 }
 
 /*
@@ -114,6 +118,7 @@ InputUnit::wakeup()
 
         // Buffer the flit
         virtualChannels[vc].insertFlit(t_flit);
+        set_vc_nonempty(vc);
 
         int vnet = vc/m_vc_per_vnet;
         // number of writes same as reads

@@ -31,6 +31,8 @@
 
 #include "mem/ruby/network/garnet/OutputUnit.hh"
 
+#include <bit>
+
 #include "debug/RubyNetwork.hh"
 #include "mem/ruby/network/garnet/Credit.hh"
 #include "mem/ruby/network/garnet/CreditLink.hh"
@@ -51,10 +53,19 @@ OutputUnit::OutputUnit(int id, PortDirection direction, Router *router,
   : Consumer(router), m_router(router), m_id(id), m_direction(direction),
     m_vc_per_vnet(consumerVcs)
 {
-    const int m_num_vcs = consumerVcs * m_router->get_num_vnets();
+    const int num_vnets = m_router->get_num_vnets();
+    const int m_num_vcs = consumerVcs * num_vnets;
     outVcState.reserve(m_num_vcs);
     for (int i = 0; i < m_num_vcs; i++) {
         outVcState.emplace_back(i, m_router->get_net_ptr(), consumerVcs);
+    }
+
+    m_use_idle_vc_mask = (m_vc_per_vnet > 0 && m_vc_per_vnet <= 64);
+    if (m_use_idle_vc_mask) {
+        const uint64_t full_mask = (m_vc_per_vnet == 64)
+            ? ~uint64_t(0)
+            : ((uint64_t(1) << m_vc_per_vnet) - 1);
+        m_idle_vc_mask.assign(num_vnets, full_mask);
     }
 }
 
@@ -97,7 +108,11 @@ OutputUnit::has_credit(int out_vc)
 bool
 OutputUnit::has_free_vc(int vnet)
 {
-    int vc_base = vnet*m_vc_per_vnet;
+    if (m_use_idle_vc_mask) {
+        return m_idle_vc_mask[vnet] != 0;
+    }
+
+    int vc_base = vnet * m_vc_per_vnet;
     for (int vc = vc_base; vc < vc_base + m_vc_per_vnet; vc++) {
         if (is_vc_idle(vc, curTick()))
             return true;
@@ -110,7 +125,19 @@ OutputUnit::has_free_vc(int vnet)
 int
 OutputUnit::select_free_vc(int vnet)
 {
-    int vc_base = vnet*m_vc_per_vnet;
+    if (m_use_idle_vc_mask) {
+        uint64_t mask = m_idle_vc_mask[vnet];
+        if (mask == 0) {
+            return -1;
+        }
+        int offset = std::countr_zero(mask);
+        int vc = vnet * m_vc_per_vnet + offset;
+        outVcState[vc].setState(ACTIVE_, curTick());
+        m_idle_vc_mask[vnet] = mask & (mask - 1);
+        return vc;
+    }
+
+    int vc_base = vnet * m_vc_per_vnet;
     for (int vc = vc_base; vc < vc_base + m_vc_per_vnet; vc++) {
         if (is_vc_idle(vc, curTick())) {
             outVcState[vc].setState(ACTIVE_, curTick());

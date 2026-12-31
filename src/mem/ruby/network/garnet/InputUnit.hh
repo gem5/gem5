@@ -32,6 +32,7 @@
 #ifndef __MEM_RUBY_NETWORK_GARNET_0_INPUTUNIT_HH__
 #define __MEM_RUBY_NETWORK_GARNET_0_INPUTUNIT_HH__
 
+#include <cstdint>
 #include <iostream>
 #include <vector>
 
@@ -116,7 +117,31 @@ class InputUnit : public Consumer
     inline flit*
     getTopFlit(int vc)
     {
-        return virtualChannels[vc].getTopFlit();
+        flit *t_flit = virtualChannels[vc].getTopFlit();
+        if (virtualChannels[vc].isEmpty()) {
+            clear_vc_nonempty(vc);
+        }
+        return t_flit;
+    }
+
+    inline uint64_t
+    get_nonempty_vc_mask() const
+    {
+        return m_nonempty_vc_mask;
+    }
+
+    inline bool
+    has_nonempty_vc() const
+    {
+        return m_nonempty_vc_words.empty()
+            ? (m_nonempty_vc_mask != 0)
+            : (m_nonempty_vc_count != 0);
+    }
+
+    inline const std::vector<uint64_t>&
+    get_nonempty_vc_words() const
+    {
+        return m_nonempty_vc_words;
     }
 
     inline bool
@@ -168,6 +193,43 @@ class InputUnit : public Consumer
 
     // Input Virtual channels
     std::vector<VirtualChannel> virtualChannels;
+
+    // Bitmask of VCs whose inputBuffer is currently non-empty.
+    // Uses m_nonempty_vc_mask when m_num_vcs <= 64, and
+    // m_nonempty_vc_words + m_nonempty_vc_count when m_num_vcs > 64.
+    uint64_t m_nonempty_vc_mask = 0;
+    uint32_t m_nonempty_vc_count = 0;
+    std::vector<uint64_t> m_nonempty_vc_words;
+
+    inline void
+    set_vc_nonempty(int vc)
+    {
+        if (m_nonempty_vc_words.empty()) {
+            m_nonempty_vc_mask |= (uint64_t(1) << vc);
+        } else {
+            uint64_t &word = m_nonempty_vc_words[vc >> 6];
+            uint64_t bit = uint64_t(1) << (vc & 63);
+            if (!(word & bit)) {
+                word |= bit;
+                m_nonempty_vc_count++;
+            }
+        }
+    }
+
+    inline void
+    clear_vc_nonempty(int vc)
+    {
+        if (m_nonempty_vc_words.empty()) {
+            m_nonempty_vc_mask &= ~(uint64_t(1) << vc);
+        } else {
+            uint64_t &word = m_nonempty_vc_words[vc >> 6];
+            uint64_t bit = uint64_t(1) << (vc & 63);
+            if (word & bit) {
+                word &= ~bit;
+                m_nonempty_vc_count--;
+            }
+        }
+    }
 
     // Statistical variables
     std::vector<double> m_num_buffer_writes;

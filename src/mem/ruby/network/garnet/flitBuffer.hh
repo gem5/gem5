@@ -32,6 +32,7 @@
 #define __MEM_RUBY_NETWORK_GARNET_0_FLITBUFFER_HH__
 
 #include <algorithm>
+#include <deque>
 #include <iostream>
 #include <vector>
 
@@ -53,8 +54,23 @@ class flitBuffer
     flitBuffer();
     flitBuffer(int maximum_size);
 
-    bool isReady(Tick curTime);
-    bool isEmpty();
+    inline bool
+    isReady(Tick curTime) const
+    {
+        if (!m_buffer.empty()) {
+            flit *t_flit = m_buffer.front();
+            if (t_flit->get_time() <= curTime)
+                return true;
+        }
+        return false;
+    }
+
+    inline bool
+    isEmpty() const
+    {
+        return m_buffer.empty();
+    }
+
     void print(std::ostream& out) const;
     bool isFull();
     void setMaxSize(int maximum);

@@ -32,6 +32,7 @@
 #ifndef __MEM_RUBY_NETWORK_GARNET_0_SWITCHALLOCATOR_HH__
 #define __MEM_RUBY_NETWORK_GARNET_0_SWITCHALLOCATOR_HH__
 
+#include <cstdint>
 #include <iostream>
 #include <vector>
 
@@ -80,8 +81,22 @@ class SwitchAllocator : public Consumer
     void resetStats();
 
   private:
+    void grant_outport(int outport, int inport);
+    inline void
+    record_port_request(int inport, int outport, int invc)
+    {
+        if (m_use_port_bitmask) {
+            m_outport_req_mask[outport] |= (uint64_t(1) << inport);
+            m_active_outports_mask |= (uint64_t(1) << outport);
+        } else {
+            m_port_requests[inport] = outport;
+        }
+        m_vc_winners[inport] = invc;
+    }
+
     int m_num_inports, m_num_outports;
     int m_num_vcs, m_vc_per_vnet;
+    bool m_use_port_bitmask;
 
     double m_input_arbiter_activity, m_output_arbiter_activity;
 
@@ -90,6 +105,8 @@ class SwitchAllocator : public Consumer
     std::vector<int> m_round_robin_inport;
     std::vector<int> m_port_requests;
     std::vector<int> m_vc_winners;
+    uint64_t m_active_outports_mask;
+    std::vector<uint64_t> m_outport_req_mask;
 };
 
 } // namespace garnet

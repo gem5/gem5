@@ -32,6 +32,7 @@
 #ifndef __MEM_RUBY_NETWORK_GARNET_0_OUTPUTUNIT_HH__
 #define __MEM_RUBY_NETWORK_GARNET_0_OUTPUTUNIT_HH__
 
+#include <cstdint>
 #include <iostream>
 #include <vector>
 
@@ -87,7 +88,16 @@ class OutputUnit : public Consumer
     inline void
     set_vc_state(VC_state_type state, int vc, Tick curTime)
     {
-      outVcState[vc].setState(state, curTime);
+        outVcState[vc].setState(state, curTime);
+        if (m_use_idle_vc_mask) {
+            int vnet = vc / m_vc_per_vnet;
+            int offset = vc - vnet * m_vc_per_vnet;
+            if (state == IDLE_) {
+                m_idle_vc_mask[vnet] |= (uint64_t(1) << offset);
+            } else {
+                m_idle_vc_mask[vnet] &= ~(uint64_t(1) << offset);
+            }
+        }
     }
 
     inline bool
@@ -119,6 +129,9 @@ class OutputUnit : public Consumer
     flitBuffer outBuffer;
     // vc state of downstream router
     std::vector<OutVcState> outVcState;
+    // Per-vnet bitmask of IDLE_ output VCs (fast path for m_vc_per_vnet <= 64)
+    bool m_use_idle_vc_mask = false;
+    std::vector<uint64_t> m_idle_vc_mask;
 };
 
 } // namespace garnet
