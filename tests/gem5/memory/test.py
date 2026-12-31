@@ -41,6 +41,16 @@ for clusivity in ("mostly_incl", "mostly_excl"):
         length=constants.quick_tag,
     )
 
+for policy in ("default", "selective", "selective-full-targets"):
+    gem5_verify_config(
+        name=f"selective-mshr-reads-{policy}",
+        verifiers=(),
+        config=joinpath(getcwd(), "selective-mshr-reads.py"),
+        config_args=[policy],
+        valid_isas=(constants.all_compiled_tag,),
+        length=constants.quick_tag,
+    )
+
 gem5_verify_config(
     name="simple_mem_default",
     verifiers=(),  # No need for verfiers this will return non-zero on fail

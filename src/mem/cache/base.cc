@@ -2634,8 +2634,9 @@ BaseCache::CpuSidePort::tryTiming(PacketPtr pkt)
     if (cache.system->bypassCaches() || pkt->isExpressSnoop()) {
         // always let express snoop packets through even if blocked
         return true;
-    } else if (blocked || mustSendRetry) {
-        // either already committed to send a retry, or blocked
+    } else if (mustSendRetry ||
+               (blocked && !cache.canAcceptWhileBlocked(pkt))) {
+        // Never bypass an outstanding retry, even for a readable hit.
         mustSendRetry = true;
         return false;
     }

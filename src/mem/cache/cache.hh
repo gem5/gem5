@@ -72,6 +72,11 @@ class Cache : public BaseCache
      */
     const bool doFastWrites;
 
+    /** Permit selected CPU reads when no free MSHR remains. */
+    const bool selectiveMshrReads;
+
+    bool canAcceptWhileBlocked(PacketPtr pkt) const override;
+
     /**
      * Store the outstanding requests that we are expecting snoop
      * responses from so we can determine which snoop responses we

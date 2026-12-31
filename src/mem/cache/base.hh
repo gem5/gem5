@@ -262,8 +262,7 @@ class BaseCache : public ClockedObject
     {
 
       public:
-
-        /** Do not accept any new requests. */
+        /** Apply the cache's blocked-port admission policy. */
         void setBlocked();
 
         /** Return to normal operation and accept new requests. */
@@ -534,6 +533,13 @@ class BaseCache : public ClockedObject
      */
     void handleTimingReqMiss(PacketPtr pkt, MSHR *mshr, CacheBlk *blk,
                              Tick forward_time, Tick request_time);
+
+    /** A blocked port normally rejects all ordinary timing requests. */
+    virtual bool
+    canAcceptWhileBlocked(PacketPtr) const
+    {
+        return false;
+    }
 
     /**
      * Performs the access specified by the request.
@@ -969,6 +975,9 @@ class BaseCache : public ClockedObject
      */
     uint8_t blocked;
 
+    /** Charge a continuous blocked interval to the cause that began it. */
+    BlockedCause initialBlockedCause;
+
     /** Increasing order number assigned to each incoming request. */
     uint64_t order;
 
@@ -1212,6 +1221,7 @@ class BaseCache : public ClockedObject
     {
         uint8_t flag = 1 << cause;
         if (blocked == 0) {
+            initialBlockedCause = cause;
             stats.blockedCauses[cause]++;
             blockedCycle = curCycle();
             cpuSidePort.setBlocked();
@@ -1233,7 +1243,8 @@ class BaseCache : public ClockedObject
         blocked &= ~flag;
         DPRINTF(Cache,"Unblocking for cause %d, mask=%d\n", cause, blocked);
         if (blocked == 0) {
-            stats.blockedCycles[cause] += curCycle() - blockedCycle;
+            stats.blockedCycles[initialBlockedCause] +=
+                curCycle() - blockedCycle;
             cpuSidePort.clearBlocked();
         }
     }
