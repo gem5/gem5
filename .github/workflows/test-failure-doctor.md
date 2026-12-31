@@ -16,7 +16,8 @@ on:
   roles: all
 
 concurrency:
-  group: "test-failure-doctor-${{ github.run_id }}"
+  group: "test-failure-doctor"
+  queue: max
   job-discriminator: "test-failure-doctor-${{ github.run_id }}"
 
 permissions: read-all
@@ -53,6 +54,7 @@ safe-outputs:
           uses: actions/github-script@v9
           env:
             GH_AW_AGENT_OUTPUT: ${{ runner.temp }}/gh-aw/safe-jobs/agent_output.json
+            FAILED_WORKFLOW_IDS: ${{ github.event.inputs.failed_workflow_ids }}
           with:
              script: |
                 const output = JSON.parse(
@@ -61,9 +63,14 @@ safe-outputs:
                 const item = output.items.find(
                     (i) => i.type === 'rerun_failed_jobs');
                 const runIds = item.run_ids.split(',').map((id) => id.trim());
+                const allowedIds = process.env.FAILED_WORKFLOW_IDS.split(',')
+                    .map((id) => id.trim());
                 const failures = [];
                 for (const runId of runIds) {
                     try {
+                        if (!allowedIds.includes(runId)) {
+                            throw new Error('Run ID is not in the dispatch batch');
+                        }
                         await github.rest.actions.reRunWorkflowFailedJobs({
                            owner: context.repo.owner,
                            repo: context.repo.repo,
@@ -169,18 +176,22 @@ remain, call the `noop` tool.
 
 ### Writing filtered runs to memory
 
-After filtering runs, we want to save the currently selected runs so future runs
-of Test Failure Doctor can see what was already investigated.
+We want to allow future runs of Test Failure Doctor to see what was already
+investigated.
 
-We want to write the selected run IDs and their corresponding attempts to
-`test-failure-doctor-runs.json` under `/tmp/gh-aw/repo-memory/default`.
+After finishing an individual investigation for a selected run ID and its
+corresponding attempt, write the run ID and attempt to `test-failure-doctor-runs.json`
+under `/tmp/gh-aw/repo-memory/default`. We want to perform this write only after
+an investigation completes in case the test-failure-doctor workflow fails
+partway through running, and leaves some run ID and attempt pairs uninvestigated.
 
 If the current Test Failure Doctor run was triggered by `scheduler.yaml`,
-overwrite the contents of `test-failure-doctor-runs.json` with every
-run-and-attempt pair from this batch: the selected pairs and the pairs you
-skipped because they were already listed. Otherwise, if the current Test
-Failure Doctor run was manually triggered, keep the contents of
-`test-failure-doctor-runs.json` and append the currently selected runs instead.
+clear the contents of `test-failure-doctor-runs.json`, then write the run-and-attempt
+pairs in this batch you skipped because they were already listed. After that,
+append run-and-attempt pairs as each individual investigation finishes, as described above.
+Otherwise, if the current Test Failure Doctor run was manually triggered, keep
+the contents of `test-failure-doctor-runs.json`. After that, append
+run-and-attempt pairs as each individual investigation finishes, as described above.
 
 Write a JSON object with a `runs` array, containing
 one object per selected run with a string `run_id` and an integer `attempt`,
