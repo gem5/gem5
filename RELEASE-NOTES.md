@@ -1,3 +1,11 @@
+# Unreleased
+
+## Removed deprecated interfaces
+
+* The `Inst.inst_flags` trace field and checkpoint upgrader support for
+  `Globals.version_tags`. The trace field number and name remain reserved.
+  Checkpoint version tags use `root.globals.version_tags`.
+
 # Version 26.0
 
 gem5 Version 26.0 is the first major release of 2026.
