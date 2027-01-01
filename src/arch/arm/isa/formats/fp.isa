@@ -99,6 +99,9 @@ let {{
 
     StaticInstPtr
     decodeAdvancedSIMD(ExtMachInst machInst);
+
+    StaticInstPtr
+    decodeFloatingPointDataProcessing(ExtMachInst machInst);
     '''
 
     decoder_output = '''
@@ -337,6 +340,13 @@ let {{
     }
     '''
     decoder_output += '''
+    static inline bool
+    isUncondScalarVfpData(ExtMachInst machInst)
+    {
+        return bits(machInst, 31, 24) == 0xfe &&
+               bits(machInst, 11, 9) == 0x5 && !bits(machInst, 4);
+    }
+
     StaticInstPtr
     decodeAdvancedSIMD(ExtMachInst machInst)
     {
@@ -354,6 +364,13 @@ let {{
                 // VINS
                 return new NVins<uint16_t>(machInst, vd, vm, 0);
             }
+        }
+
+        // A32 unconditional scalar FP shares the 0xfe encoding space and
+        // arrives via decodeAdvancedSIMD; T32 arrives via decodeVfpData.
+        // The overlapping FP16 moves above take precedence in both paths.
+        if (isUncondScalarVfpData(machInst)) {
+            return decodeFloatingPointDataProcessing(machInst);
         }
 
         uint8_t bit_31_24 = bits(machInst, 31, 24);
@@ -3213,53 +3230,44 @@ let {{
                     {
                 const uint32_t o1 = bits(machInst, 18);
                 if (o1 == 0) {
+                    if (bits(machInst, 7)) {
+                        return new Unknown(machInst);
+                    }
                     switch (size) {
                       case 1:
-                        switch(rm) {
+                        switch (rm) {
                           case 0x0:
-                            return decodeVfpRegRegOp<VRIntAH>(machInst, vd, vm,
-                                                                false);
+                            return new VRIntAH(machInst, vd, vm);
                           case 0x1:
-                            return decodeVfpRegRegOp<VRIntNH>(machInst, vd, vm,
-                                                                false);
+                            return new VRIntNH(machInst, vd, vm);
                           case 0x2:
-                            return decodeVfpRegRegOp<VRIntPH>(machInst, vd, vm,
-                                                                false);
+                            return new VRIntPH(machInst, vd, vm);
                           case 0x3:
-                            return decodeVfpRegRegOp<VRIntMH>(machInst, vd, vm,
-                                                                false);
+                            return new VRIntMH(machInst, vd, vm);
                           default: return new Unknown(machInst);
                         }
                       case 2:
-                        switch(rm) {
+                        switch (rm) {
                           case 0x0:
-                            return decodeVfpRegRegOp<VRIntAS>(machInst, vd, vm,
-                                                                false);
+                            return new VRIntAS(machInst, vd, vm);
                           case 0x1:
-                            return decodeVfpRegRegOp<VRIntNS>(machInst, vd, vm,
-                                                                false);
+                            return new VRIntNS(machInst, vd, vm);
                           case 0x2:
-                            return decodeVfpRegRegOp<VRIntPS>(machInst, vd, vm,
-                                                                false);
+                            return new VRIntPS(machInst, vd, vm);
                           case 0x3:
-                            return decodeVfpRegRegOp<VRIntMS>(machInst, vd, vm,
-                                                                false);
+                            return new VRIntMS(machInst, vd, vm);
                           default: return new Unknown(machInst);
                         }
                       case 3:
-                        switch(rm) {
+                        switch (rm) {
                           case 0x0:
-                            return decodeVfpRegRegOp<VRIntAD>(machInst, vd, vm,
-                                                                true);
+                            return new VRIntAD(machInst, vd, vm);
                           case 0x1:
-                            return decodeVfpRegRegOp<VRIntND>(machInst, vd, vm,
-                                                                true);
+                            return new VRIntND(machInst, vd, vm);
                           case 0x2:
-                            return decodeVfpRegRegOp<VRIntPD>(machInst, vd, vm,
-                                                                true);
+                            return new VRIntPD(machInst, vd, vm);
                           case 0x3:
-                            return decodeVfpRegRegOp<VRIntMD>(machInst, vd, vm,
-                                                                true);
+                            return new VRIntMD(machInst, vd, vm);
                           default: return new Unknown(machInst);
                         }
                       default: return new Unknown(machInst);
@@ -3584,6 +3592,12 @@ let {{
             }
         }
 
+        // T32 unconditional scalar FP arrives via decodeVfpData after the
+        // overlapping FP16 moves above.
+        if (isUncondScalarVfpData(machInst)) {
+            return decodeFloatingPointDataProcessing(machInst);
+        }
+
         const uint32_t opc1 = bits(machInst, 23, 20);
         const uint32_t opc2 = bits(machInst, 19, 16);
         const uint32_t opc3 = bits(machInst, 7, 6);
@@ -3684,23 +3698,6 @@ let {{
                 }
             }
           case 0x8:
-            if (machInst.condCode == 0xF) {
-                const bool op = bits(machInst, 6);
-                const uint32_t size = bits(machInst, 9, 8);
-                if (op) {
-                    if (size == 1) {
-                        return new FailUnimplemented("vminnm.f16", machInst);
-                    }
-                    return decodeNeonSizeSingleDouble<VminnmS, VminnmD>(
-                        size, machInst, vd, vn, vm);
-                } else {
-                    if (size == 1) {
-                        return new FailUnimplemented("vmaxnm.f16", machInst);
-                    }
-                    return decodeNeonSizeSingleDouble<VmaxnmS, VmaxnmD>(
-                        size, machInst, vd, vn, vm);
-                }
-            }
             if ((opc3 & 0x1) == 0) {
                 if (single) {
                     return decodeVfpRegRegRegOp<VdivS>(

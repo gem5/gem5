@@ -634,6 +634,7 @@ let {{
         constructorTempl = eval(base + "Constructor");
         for size_suffix, code in inst_datas:
             code = (
+                vfpEnabledCheckCode +
                 '''
                 FPSCR fpscr = (FPSCR)FpscrExc;
                 ''' +
