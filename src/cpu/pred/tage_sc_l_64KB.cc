@@ -106,9 +106,11 @@ int
 TAGE_SC_L_64KB_StatisticalCorrector::gPredictions(ThreadID tid, Addr branch_pc,
                                                   BranchInfo *bi, int &lsum)
 {
-    lsum += gPredict(
-        ((branch_pc >> instShiftAmt) << 1) + bi->predBeforeSC, bi->bwHist, bwm,
-        bwgehl, bwnb, logBwnb, wbw);
+    // gIndex() discards the low instShiftAmt bits. Shift the key up, so that
+    // predBeforeSC stays in the index. gUpdates() must use the same key.
+    const Addr bw_key = (((branch_pc >> instShiftAmt) << 1) + bi->predBeforeSC)
+                        << instShiftAmt;
+    lsum += gPredict(bw_key, bi->bwHist, bwm, bwgehl, bwnb, logBwnb, wbw);
 
     lsum += gPredict(
         branch_pc, bi->pHist, pm, pgehl, pnb, logPnb, wp);
@@ -200,8 +202,10 @@ void
 TAGE_SC_L_64KB_StatisticalCorrector::gUpdates(ThreadID tid, Addr pc,
                                               bool taken, BranchInfo *bi)
 {
-    gUpdate((pc << 1) + bi->predBeforeSC, taken, bi->bwHist, bwm,
-            bwgehl, bwnb, logBwnb, wbw, bi);
+    // The same key as in gPredictions().
+    const Addr bw_key = (((pc >> instShiftAmt) << 1) + bi->predBeforeSC)
+                        << instShiftAmt;
+    gUpdate(bw_key, taken, bi->bwHist, bwm, bwgehl, bwnb, logBwnb, wbw, bi);
 
     gUpdate(pc, taken, bi->pHist, pm,
             pgehl, pnb, logPnb, wp, bi);
