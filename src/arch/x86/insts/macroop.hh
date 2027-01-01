@@ -79,7 +79,9 @@ class MacroopBase : public X86StaticInst
     fetchMicroop(MicroPC microPC) const override
     {
         if (microPC >= numMicroops)
-            return badMicroop;
+            /** A non-shared badMicroop prevents race condition caused by
+             * non-atomic reference counter. */
+            return makeBadMicroop();
         else
             return microops[microPC];
     }
