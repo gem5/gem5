@@ -1,6 +1,7 @@
 // -*- mode:c++ -*-
 
 // Copyright (c) 2011-2013, 2016-2025 Arm Limited
+// Copyright 2026 Google LLC
 // All rights reserved
 //
 // The license below extends only to copyright in the software and shall
@@ -323,32 +324,43 @@ let {{
     '''
 
     msr_check_code = msrMrs64EnabledCheckCode % 'dest'
-    mrs_check_code = msrMrs64EnabledCheckCode % 'op1'
+    mrs_check_code = '''
+        auto pre_flat = (MiscRegIndex)snsBankedIndex64(op1, xc->tcBase());
+        auto *isa = static_cast<ArmISA::ISA *>(xc->tcBase()->getIsaPtr());
+        auto flat_idx = (MiscRegIndex)isa->flattenMiscIndex(pre_flat);
+        const CPSR cpsr = xc->readMiscReg(MISCREG_CPSR);
 
-    mrsCode = mrs_check_code + '''
-        XDest = MiscOp1_ud;
+        // Check for read/write access right before reading MiscOp1.
+        if (fault = checkFaultAccessAArch64SysReg(flat_idx, cpsr,
+            xc->tcBase(), *this); fault != NoFault) {
+            return fault;
+        }
     '''
+
     mrsIop = ArmInstObjParams("mrs", "Mrs64", "RegMiscRegImmOp64",
-                              { "code" : mrsCode, "op_class" : "SystemOp"},
+                              { "check_code" : mrs_check_code,
+                                "code" : "XDest = MiscOp1_ud;",
+                                "op_class" : "SystemOp"},
                               ["IsSerializeBefore"])
     header_output += RegMiscRegOp64Declare.subst(mrsIop)
     decoder_output += RegMiscRegOp64Constructor.subst(mrsIop)
-    exec_output += BasicExecute.subst(mrsIop)
+    exec_output += CheckBeforeReadExecute.subst(mrsIop)
 
     mrsNonSerIop = ArmInstObjParams("mrs", "MrsNonSer64", "RegMiscRegImmOp64",
-                                    { "code" : mrsCode, "op_class" : "SystemOp"})
+                                    { "check_code" : mrs_check_code,
+                                      "code" : "XDest = MiscOp1_ud;",
+                                      "op_class" : "SystemOp"})
     header_output += RegMiscRegOp64Declare.subst(mrsNonSerIop)
     decoder_output += RegMiscRegOp64Constructor.subst(mrsNonSerIop)
-    exec_output += BasicExecute.subst(mrsNonSerIop)
+    exec_output += CheckBeforeReadExecute.subst(mrsNonSerIop)
 
-    mrsSpCode = mrs_check_code + '''
-        XDest = SpOp1;
-    '''
     mrsSpIop = ArmInstObjParams("mrs", "MrsSp64", "RegMiscRegImmOp64",
-                                { "code" : mrsSpCode, "op_class" : "SystemOp"})
+                                { "check_code" : mrs_check_code,
+                                  "code" : "XDest = SpOp1;",
+                                  "op_class" : "SystemOp"})
     header_output += RegMiscRegOp64Declare.subst(mrsSpIop)
     decoder_output += RegMiscRegOp64Constructor.subst(mrsSpIop)
-    exec_output += BasicExecute.subst(mrsSpIop)
+    exec_output += CheckBeforeReadExecute.subst(mrsSpIop)
 
     mrsNZCVCode = '''
         CPSR cpsr = 0;

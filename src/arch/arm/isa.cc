@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2010-2026 Arm Limited
+ * Copyright 2026 Google LLC
  * All rights reserved
  *
  * The license below extends only to copyright in the software and shall
@@ -37,6 +38,8 @@
 
 #include "arch/arm/isa.hh"
 
+#include <cstdint>
+
 #include "arch/arm/decoder.hh"
 #include "arch/arm/faults.hh"
 #include "arch/arm/htm.hh"
@@ -46,6 +49,7 @@
 #include "arch/arm/regs/misc.hh"
 #include "arch/arm/regs/misc_accessors.hh"
 #include "arch/arm/regs/misc_info.hh"
+#include "arch/arm/regs/misc_types.hh"
 #include "arch/arm/self_debug.hh"
 #include "arch/arm/system.hh"
 #include "arch/arm/utility.hh"
@@ -64,6 +68,7 @@
 #include "dev/arm/generic_timer.hh"
 #include "dev/arm/gic_v3.hh"
 #include "dev/arm/gic_v3_cpu_interface.hh"
+#include "enums/ArmExtension.hh"
 #include "params/ArmISA.hh"
 #include "sim/core.hh"
 #include "sim/cur_tick.hh"
@@ -81,6 +86,40 @@ using namespace misc_regs;
 
 namespace
 {
+
+FPCR
+fpcrMask(const ArmRelease *release)
+{
+    FPCR mask = 0;
+    mask.ahp = 1;
+    mask.dn = 1;
+    mask.fz = 1;
+    mask.rMode = 0b11;
+    if (release->has(ArmExtension::FEAT_FP16)) {
+        mask.fz16 = 1;
+    }
+    if (release->has(ArmExtension::FEAT_EBF16)) {
+        mask.ebf = 1;
+    }
+    if (release->has(ArmExtension::FEAT_AFP)) {
+        mask.nep = 1;
+        mask.ah = 1;
+        mask.fiz = 1;
+    }
+    return mask;
+}
+
+uint32_t
+fpscrFpcrMask(const ArmRelease *release)
+{
+    // AArch32 FPSCR shares control bits with FPCR and retains VFP
+    // short-vector Stride[21:20] and Len[18:16] (mvfr0.shortVectors = 1),
+    // while omitting unimplemented FP exception trap enables.
+    FPCR mask = fpcrMask(release);
+    mask.stride = 0b11;
+    mask.len = 0b111;
+    return static_cast<uint32_t>(mask) & FpscrFpcrMask;
+}
 
 /* Not applicable to ARM */
 RegClass floatRegClass(FloatRegClass, FloatRegClassName, 0, debug::FloatRegs);
@@ -544,37 +583,33 @@ ISA::readMiscReg(RegIndex idx)
       case MISCREG_CPSR_Q:
         panic("shouldn't be reading this register seperately\n");
       case MISCREG_FPCR:
-        {
-          FPCR fpcr = readMiscRegNoEffect(MISCREG_FPCR);
-          if (!release->has(ArmExtension::FEAT_AFP)) {
-              fpcr.nep = 0;
-              fpcr.ah = 0;
-              fpcr.fiz = 0;
-          }
-          if (!release->has(ArmExtension::FEAT_EBF16)) {
-              fpcr.ebf = 0;
-          }
-          return fpcr;
-        }
+          return readMiscRegNoEffect(MISCREG_FPCR) &
+                 static_cast<RegVal>(fpcrMask(release));
+      case MISCREG_FPSR:
+          return readMiscRegNoEffect(MISCREG_FPSR) &
+                 static_cast<RegVal>(FpscrFpsrMask);
       case MISCREG_FPSCR:
         {
           FPCR fpcr = readMiscRegNoEffect(MISCREG_FPCR);
           FPSCR fpsr = readMiscRegNoEffect(MISCREG_FPSR);
-          FPSCR fpscr = (fpsr & FpscrFpsrMask) | (fpcr & FpscrFpcrMask);
+          FPSCR fpscr =
+              (fpsr & FpscrFpsrMask) | (fpcr & fpscrFpcrMask(release));
           return fpscr;
         }
       case MISCREG_FPSCR_QC:
         {
           FPCR fpcr = readMiscRegNoEffect(MISCREG_FPCR);
           FPSCR fpsr = readMiscRegNoEffect(MISCREG_FPSR);
-          FPSCR fpscr = (fpsr & FpscrFpsrMask) | (fpcr & FpscrFpcrMask);
+          FPSCR fpscr =
+              (fpsr & FpscrFpsrMask) | (fpcr & fpscrFpcrMask(release));
           return fpscr & ~FpscrQcMask;
         }
       case MISCREG_FPSCR_EXC:
         {
           FPCR fpcr = readMiscRegNoEffect(MISCREG_FPCR);
           FPSCR fpsr = readMiscRegNoEffect(MISCREG_FPSR);
-          FPSCR fpscr = (fpsr & FpscrFpsrMask) | (fpcr & FpscrFpcrMask);
+          FPSCR fpscr =
+              (fpsr & FpscrFpsrMask) | (fpcr & fpscrFpcrMask(release));
           return fpscr & ~FpscrExcMask;
         }
       case MISCREG_NZCV:
@@ -692,6 +727,11 @@ ISA::readMiscReg(RegIndex idx)
       case MISCREG_CNTFRQ ... MISCREG_CNTVOFF:
       case MISCREG_CNTFRQ_EL0 ... MISCREG_CNTVOFF_EL2:
           if (FullSystem) {
+              if ((!system || !system->getGenericTimer()) &&
+                  (idx == MISCREG_CNTKCTL || idx == MISCREG_CNTKCTL_EL1 ||
+                   idx == MISCREG_CNTHCTL || idx == MISCREG_CNTHCTL_EL2)) {
+                  return readMiscRegNoEffect(idx) & 0x00000000ffffffffULL;
+              }
               return getGenericTimer().readMiscReg(idx);
           } else {
               // Intercept specific timer reads for SE mode
@@ -928,32 +968,29 @@ ISA::setMiscReg(RegIndex idx, RegVal val)
             return;
 
           case MISCREG_FPCR:
-            {
-                FPCR fpcr_val = (FPCR)newVal;
-                if (!release->has(ArmExtension::FEAT_AFP)) {
-                    fpcr_val.nep = 0;
-                    fpcr_val.ah = 0;
-                    fpcr_val.fiz = 0;
-                }
-                if (!release->has(ArmExtension::FEAT_EBF16)) {
-                    fpcr_val.ebf = 0;
-                }
-                setMiscRegNoEffect(MISCREG_FPCR, fpcr_val);
-            }
+              newVal &= static_cast<RegVal>(fpcrMask(release));
+              if (auto *dec = tc->getDecoderPtr()) {
+                  dec->as<Decoder>().setContext(newVal);
+              }
             break;
-          case MISCREG_FPSCR:
-            tc->getDecoderPtr()->as<Decoder>().setContext(newVal);
-            {
-                FPCR fpcr_val = (newVal & FpscrFpcrMask) |
-                    (readMiscRegNoEffect(MISCREG_FPCR) &
-                     ~(uint32_t)FpscrFpcrMask);
-                setMiscRegNoEffect(MISCREG_FPCR, fpcr_val);
-                FPSCR fpsr_val = (newVal & FpscrFpsrMask) |
-                    (readMiscRegNoEffect(MISCREG_FPSR) &
-                     ~(uint32_t)FpscrFpsrMask);
-                setMiscRegNoEffect(MISCREG_FPSR, fpsr_val);
-            }
-            break;
+          case MISCREG_FPSR:
+              newVal &= static_cast<RegVal>(FpscrFpsrMask);
+              break;
+          case MISCREG_FPSCR: {
+              const uint32_t ctrl_mask = fpscrFpcrMask(release);
+              const uint32_t a64_only_mask =
+                  static_cast<uint32_t>(fpcrMask(release)) & ~FpscrFpcrMask;
+              if (auto *dec = tc->getDecoderPtr()) {
+                  dec->as<Decoder>().setContext(newVal & ctrl_mask);
+              }
+              FPCR fpcr_val =
+                  (newVal & ctrl_mask) |
+                  (readMiscRegNoEffect(MISCREG_FPCR) & a64_only_mask);
+              setMiscRegNoEffect(MISCREG_FPCR, fpcr_val);
+              FPSCR fpsr_val = newVal & FpscrFpsrMask;
+              setMiscRegNoEffect(MISCREG_FPSR, fpsr_val);
+          }
+              return;
           case MISCREG_CPSR_Q:
             {
                 assert(!(newVal & ~CpsrMaskQ));
@@ -1362,6 +1399,11 @@ ISA::setMiscReg(RegIndex idx, RegVal val)
           // Generic Timer registers
           case MISCREG_CNTFRQ ... MISCREG_CNTVOFF:
           case MISCREG_CNTFRQ_EL0 ... MISCREG_CNTVOFF_EL2:
+              if (FullSystem && (!system || !system->getGenericTimer()) &&
+                  (idx == MISCREG_CNTKCTL || idx == MISCREG_CNTKCTL_EL1 ||
+                   idx == MISCREG_CNTHCTL || idx == MISCREG_CNTHCTL_EL2)) {
+                  break;
+              }
             getGenericTimer().setMiscReg(idx, newVal);
             break;
           case MISCREG_ICC_AP0R0 ... MISCREG_ICH_LRC15:
