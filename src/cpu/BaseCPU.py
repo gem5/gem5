@@ -99,6 +99,11 @@ class BaseCPU(ClockedObject):
     system = Param.System(Parent.any, "system object")
     cpu_id = Param.Int(-1, "CPU identifier")
     socket_id = Param.Unsigned(0, "Physical Socket identifier")
+    numa_node_id = Param.Int(
+        -1,
+        "NUMA node the CPU belongs to. When negative, no NUMA information "
+        "is added to the device tree",
+    )
     numThreads = Param.Unsigned(1, "number of HW thread contexts")
     pwr_gating_latency = Param.Cycles(
         300,
@@ -287,6 +292,11 @@ class BaseCPU(ClockedObject):
 
             freq = int(self.clk_domain.unproxy(self).clock[0].frequency)
             node.append(FdtPropertyWords("clock-frequency", freq))
+
+            if int(self.numa_node_id) >= 0:
+                node.append(
+                    FdtPropertyWords("numa-node-id", [int(self.numa_node_id)])
+                )
 
             # Unique key for this CPU
             phandle_key = self.createPhandleKey(i)

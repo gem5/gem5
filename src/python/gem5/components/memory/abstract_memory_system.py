@@ -126,6 +126,17 @@ class AbstractMemorySystem(SubSystem):
         """
         return None
 
+    def get_numa_node_ranges(self) -> list[list[AddrRange]] | None:
+        """Returns the memory ranges of every NUMA node of this memory system,
+        or ``None`` if the memory has no NUMA nodes (it is a UMA memory), which
+        is the default.
+
+        Element ``n`` of the list has the (uninterleaved) ranges of NUMA node
+        ``n``. Together, they are the ranges of
+        :meth:`get_uninterleaved_range`.
+        """
+        return None
+
     def _post_instantiate(self) -> None:
         """Called to set up anything needed after ``m5.instantiate``."""
         pass
