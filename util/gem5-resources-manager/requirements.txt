@@ -13,7 +13,7 @@ importlib-metadata==6.6.0
 itsdangerous==2.2.0
 Jinja2==3.1.6
 jsonschema==4.17.3
-Markdown==3.8.1
+Markdown==3.11.5
 MarkupSafe==3.0.4
 mongomock==4.3.0
 packaging==23.1
