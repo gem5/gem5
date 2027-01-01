@@ -98,14 +98,6 @@ struct PWCEntry : public ReplaceableEntry
  */
 class VegaPWCIndexingPolicy : public BaseIndexingPolicy
 {
-  protected:
-    virtual uint32_t
-    extractSet(const Addr addr) const
-    {
-        // Extract the set bits from the address
-        return (addr >> setShift) & setMask;
-    }
-
   public:
     /**
      * Convenience typedef.
