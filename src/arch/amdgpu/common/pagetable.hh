@@ -39,8 +39,11 @@
 
 namespace gem5
 {
+
 namespace AMDGPU
 {
+
+using GenericPTE = uint64_t;
 
 /**
  * The page table entry is reverse engineered from the macros here:
@@ -48,7 +51,17 @@ namespace AMDGPU
  * https://github.com/RadeonOpenCompute/ROCK-Kernel-Driver/blob/roc-4.3.x/
  *     drivers/gpu/drm/amd/amdgpu/amdgpu_vm.h#L53
  */
-BitUnion64(PageTableEntry)
+BitUnion64(CommonPTE)
+    Bitfield<11, 7> fragment;
+    Bitfield<6> w;
+    Bitfield<5> r;
+    Bitfield<4> x;
+    Bitfield<2> c;
+    Bitfield<1> s;
+    Bitfield<0> v;
+EndBitUnion(CommonPTE)
+
+BitUnion64(Gfx9PTE)
     Bitfield<58, 57> m;
     Bitfield<56> f;
     Bitfield<55> l;
@@ -63,16 +76,45 @@ BitUnion64(PageTableEntry)
     Bitfield<2> c;
     Bitfield<1> s;
     Bitfield<0> v;
-EndBitUnion(PageTableEntry)
+EndBitUnion(Gfx9PTE)
 
-BitUnion64(PageDirectoryEntry)
+BitUnion64(Gfx9PDE)
     Bitfield<63, 59> blockFragmentSize;
     Bitfield<54> p;
     Bitfield<47, 6> baseAddr;
     Bitfield<2> c;
     Bitfield<1> s;
     Bitfield<0> v;
-EndBitUnion(PageDirectoryEntry)
+EndBitUnion(Gfx9PDE)
+
+BitUnion64(Gfx12PTE)
+    Bitfield<63> p;
+    Bitfield<58> d;
+    Bitfield<57> g;
+    Bitfield<56> t;
+    Bitfield<55, 54> m;
+    Bitfield<53, 52> sw;
+    Bitfield<51, 12> ppn;
+    Bitfield<11, 7> fragment;
+    Bitfield<6> w;
+    Bitfield<5> r;
+    Bitfield<4> x;
+    Bitfield<3> z_e;
+    Bitfield<2> c;
+    Bitfield<1> s;
+    Bitfield<0> v;
+EndBitUnion(Gfx12PTE)
+
+BitUnion64(Gfx12PDE)
+    Bitfield<63> p;
+    Bitfield<62, 58> blockFragmentSize;
+    Bitfield<56> a;
+    Bitfield<55, 54> u;
+    Bitfield<51, 6> baseAddr;
+    Bitfield<2> c;
+    Bitfield<1> s;
+    Bitfield<0> v;
+EndBitUnion(Gfx12PDE)
 
 struct VegaTlbEntry : public Serializable
 {
@@ -86,27 +128,32 @@ struct VegaTlbEntry : public Serializable
     // The size of the page this represents, in address bits.
     unsigned logBytes;
 
-    PageTableEntry pte;
+    GenericPTE pte;
 
     // Read permission is always available, assuming it isn't blocked by
     // other mechanisms.
     bool
     writable()
     {
-        return pte.w;
-    };
-    // Whether the page is cacheable or not.
+        auto cpte = static_cast<CommonPTE>(pte);
+        return cpte.w;
+    }
+
+    // Whether the page is cacheable by the host or not.
     bool
     uncacheable()
     {
-        return !pte.c;
-    };
+        auto cpte = static_cast<CommonPTE>(pte);
+        return !cpte.c;
+    }
+
     // Whether or not memory on this page can be executed.
     bool
     noExec()
     {
-        return !pte.x;
-    };
+        auto cpte = static_cast<CommonPTE>(pte);
+        return !cpte.x;
+    }
 
     // A sequence number to keep track of LRU.
     uint64_t lruSeq;
@@ -116,7 +163,7 @@ struct VegaTlbEntry : public Serializable
     {}
 
     VegaTlbEntry(Addr _vmid, Addr _vaddr, Addr _paddr, unsigned _logBytes,
-                 PageTableEntry _pte)
+                 GenericPTE _pte)
         : vmid(_vmid),
           paddr(_paddr),
           vaddr(_vaddr),

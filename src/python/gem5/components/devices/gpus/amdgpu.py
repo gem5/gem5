@@ -194,7 +194,7 @@ class MI210(BaseViperGPU):
         pm4_starts = [0xC000]
         pm4_ends = [0xD000]
 
-        self.device.pm4_pkt_procs = shader._create_pm4s(pm4_starts, pm4_ends)
+        self.device.mes_pkt_procs = shader._create_pm4s(pm4_starts, pm4_ends)
 
     def get_driver_command(self, debug: bool = False):
         debug_commands = "dmesg -n8\nuname -r\nlspci -v\n" if debug else ""
@@ -319,7 +319,7 @@ class MI300X(BaseViperGPU):
             0x1CD000,
         ]
 
-        self.device.pm4_pkt_procs = shader._create_pm4s(pm4_starts, pm4_ends)
+        self.device.mes_pkt_procs = shader._create_pm4s(pm4_starts, pm4_ends)
 
     def get_driver_command(self):
         driver_load_command = (
@@ -411,6 +411,131 @@ class MI355X(MI300X):
             f"    echo 'options amdgpu ip_block_mask=0x6f ppfeaturemask=0 dpm=0 audio=0 ras_enable=0 discovery={self._discovery_value}' > /etc/modprobe.d/amdgpu.conf\n"
             "    modprobe -v amdgpu\n"
             "fi\n"
+        )
+
+        return driver_load_command
+
+
+# MI455X (gfx1250) device. Represents ~1/4th of a real part.
+class MI455X(BaseViperGPU):
+    def __init__(
+        self,
+        gpu_memory: AbstractMemorySystem,
+        num_cus: int = 64,
+        cu_per_sqc: int = 4,
+        tcp_size: str = "16KiB",
+        tcp_assoc: int = 16,
+        sqc_size: str = "32KiB",
+        sqc_assoc: int = 8,
+        scalar_size: str = "32KiB",
+        scalar_assoc: int = 8,
+        tcc_size: str = "256KiB",
+        tcc_assoc: int = 16,
+        tcc_count: int = 16,
+        cache_line_size: int = 64,
+        ipt_binary: str = "",
+        debug: bool = False,
+    ):
+        super().__init__(
+            gpu_memory=gpu_memory, ipt_binary=ipt_binary, debug=debug
+        )
+
+        self._cu_per_sqc = cu_per_sqc
+        self._tcp_size = tcp_size
+        self._tcp_assoc = tcp_assoc
+        self._sqc_size = sqc_size
+        self._sqc_assoc = sqc_assoc
+        self._scalar_size = scalar_size
+        self._scalar_assoc = scalar_assoc
+        self._tcc_size = tcc_size
+        self._tcc_assoc = tcc_assoc
+        self._tcc_count = tcc_count
+        self._cache_line_size = cache_line_size
+
+        self.device.device_name = "MI455X"
+
+        self.device.DeviceID = 0x75C1
+        self.device.SubsystemVendorID = 0x1002
+        self.device.SubsystemID = 0x0C34
+        self.device.BAR5 = PciMemBar(size="2MiB")
+
+        # Setup device-specific address ranges for various SoC components.
+        shader = ViperShader(
+            self._my_id,
+            num_cus,
+            cache_line_size,
+            self.device,
+            gpu_memory.get_size(),
+        )
+        self.set_shader(shader)
+        self.setup_caches()
+
+        # 2 SDMA0 instances, matching the 2 hw_id=42 entries in the gfx1250
+        # IP discovery blob. The GFX12 MES only supports two SDMA engines.
+        # Each base is that instance's discovery base[0] (a dword offset)
+        # converted to a byte offset (base[0] << 2).
+        num_sdmas = 2
+        sdma_bases = [
+            0x4980,
+            0x6180,
+        ]
+        sdma_sizes = [0x1000] * num_sdmas
+
+        self.device.sdmas = shader._create_sdmas(sdma_bases, sdma_sizes)
+
+        # Setup the Command Processor's GFX12 (V12) MES engines.
+        mes_starts = [
+            0xC000,
+            0x4C000,
+            0x8C000,
+            0xCC000,
+            0x10C000,
+            0x14C000,
+            0x18C000,
+            0x1CC000,
+        ]
+        mes_ends = [
+            0xD000,
+            0x4D000,
+            0x8D000,
+            0xCD000,
+            0x10D000,
+            0x14D000,
+            0x18D000,
+            0x1CD000,
+        ]
+
+        self.device.mes_pkt_procs = shader._create_v12s(mes_starts, mes_ends)
+
+    def get_driver_command(self):
+        driver_load_command = (
+            "export LD_LIBRARY_PATH=/opt/rocm/lib:$LD_LIBRARY_PATH\n"
+            "export HSA_ENABLE_INTERRUPT=0\n"
+            "echo 0 > /proc/sys/kernel/randomize_va_space\n"
+            f"{self._debug_commands}\n"
+            "dd if=/root/roms/mi300.rom of=/dev/mem bs=1k seek=768 count=128\n"
+            "if [ -e /usr/lib/firmware/amdgpu/gfx1250_discovery ]; then\n"
+            "    rm -f /usr/lib/firmware/amdgpu/ip_discovery.bin\n"
+            "    ln -s /usr/lib/firmware/amdgpu/gfx1250_discovery "
+            "/usr/lib/firmware/amdgpu/ip_discovery.bin\n"
+            "else\n"
+            '    echo "ERROR: ROCm 10.1+ disk image required for '
+            'MI455X. Exiting gem5."\n'
+            "    m5 exit\n"
+            "fi\n"
+            # Handle missing firmware read by driver by copying gfx1201 files
+            # to gfx1250 locations. These are not executed or used by gem5 in
+            # any way. This exists to prevent driver probe failures.
+            "for f in /usr/lib/firmware/amdgpu/gc_12_0_1_*; do\n"
+            '    [ -e "$f" ] || continue\n'
+            '    cp -f "$f" "${f/gc_12_0_1_/gc_12_1_0_}"\n'
+            "done\n"
+            # This ip_block_mask enabled everything except JPEG block which is
+            # not modeled by gem5. PowerPlay, audio, and RAS remain disabled.
+            f"echo 'options amdgpu ip_block_mask=0x17f ppfeaturemask=0 "
+            f"dpm=1 audio=0 ras_enable=0 discovery={self._discovery_value}'"
+            " > /etc/modprobe.d/amdgpu.conf\n"
+            "modprobe -v amdgpu\n"
         )
 
         return driver_load_command

@@ -39,6 +39,7 @@
 #include "arch/amdgpu/common/pagetable.hh"
 #include "base/types.hh"
 #include "debug/GPUPTWalker.hh"
+#include "enums/GfxVersion.hh"
 #include "mem/packet.hh"
 #include "params/VegaPagetableWalker.hh"
 #include "sim/clocked_object.hh"
@@ -47,10 +48,15 @@
 namespace gem5
 {
 
+class AMDGPUDevice;
 class ThreadContext;
 
 namespace AMDGPU
 {
+
+// Several functions rely on the GfxVersion. If something is added, this
+// compile time assert can serve as a reminder.
+static_assert(int(GfxVersion::Num_GfxVersion) == 7);
 
 class Walker : public ClockedObject
 {
@@ -85,6 +91,7 @@ class Walker : public ClockedObject
         {
             Ready,
             Waiting,
+            PDE3,
             PDE2,
             PDE1,
             PDE0,
@@ -124,9 +131,9 @@ class Walker : public ClockedObject
         }
 
         void initState(BaseMMU::Mode _mode, Addr baseAddr, Addr vaddr,
-                       bool is_functional = false);
+                       bool is_functional = false, uint16_t vmid = 1);
         void startWalk();
-        Fault startFunctional(Addr base, Addr vaddr, PageTableEntry &pte,
+        Fault startFunctional(Addr base, Addr vaddr, GenericPTE &pte,
                               unsigned &logBytes);
 
         bool isRetrying();
@@ -145,8 +152,8 @@ class Walker : public ClockedObject
       private:
         Fault stepWalk();
         void stepTimingWalk();
-        void walkStateMachine(PageTableEntry &pte, Addr &nextRead,
-                              bool &doEndWalk, Fault &fault);
+        void walkStateMachine(GenericPTE &pte, Addr &nextRead, bool &doEndWalk,
+                              Fault &fault);
         void sendPackets();
         void endWalk();
         Fault pageFault(bool present);
@@ -169,11 +176,14 @@ class Walker : public ClockedObject
 
   public:
     // Kick off the state machine.
-    void startTiming(PacketPtr pkt, Addr base, Addr vaddr, BaseMMU::Mode mode);
-    Fault startFunctional(Addr base, Addr vaddr, PageTableEntry &pte,
-                          unsigned &logBytes, BaseMMU::Mode mode);
+    void startTiming(PacketPtr pkt, Addr base, Addr vaddr, BaseMMU::Mode mode,
+                     uint16_t vmid = 1);
+    Fault startFunctional(Addr base, Addr vaddr, GenericPTE &pte,
+                          unsigned &logBytes, BaseMMU::Mode mode,
+                          uint16_t vmid = 1);
     Fault startFunctional(Addr base, Addr &addr, unsigned &logBytes,
-                          BaseMMU::Mode mode, bool &isSystem);
+                          BaseMMU::Mode mode, bool &isSystem,
+                          uint16_t vmid = 1);
 
     Port &getPort(const std::string &if_name,
                   PortID idx = InvalidPortID) override;
@@ -200,6 +210,15 @@ class Walker : public ClockedObject
         return deviceRequestorId;
     }
 
+    uint64_t getPPN(GenericPTE gpte);
+    uint64_t getBlockFragmentSize(GenericPTE gpte);
+    int getMtype(GenericPTE gpte);
+
+    bool isSystem(GenericPTE gpte);
+    bool pBit(GenericPTE gpte);
+    bool haveFBit();
+    bool fBit(GenericPTE gpte);
+
     void invalidatePWC();
 
   protected:
@@ -223,12 +242,21 @@ class Walker : public ClockedObject
     // System pointer for functional accesses
     System *system;
 
+    AMDGPUDevice *gpuDevice;
+    GfxVersion getGfxVersion();
+
   public:
     void
     setTLB(GpuTLB *_tlb)
     {
         assert(tlb == nullptr); // only set it once
         tlb = _tlb;
+    }
+
+    void
+    setGPUDevice(AMDGPUDevice *gpu_device)
+    {
+        gpuDevice = gpu_device;
     }
 
     Walker(const VegaPagetableWalkerParams &p)

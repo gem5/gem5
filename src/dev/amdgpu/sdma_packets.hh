@@ -382,6 +382,23 @@ typedef struct GEM5_PACKED
 } sdmaDummyTrap;
 static_assert(sizeof(sdmaDummyTrap) == 4);
 
+// GFX12 (SDMA v7) GCR request packet (16 bytes)
+typedef struct GEM5_PACKED
+{
+    uint32_t reserved1 : 7;
+    uint32_t baseVaLo : 25;
+    uint32_t baseVaHi : 16;
+    uint32_t gcrControlLo : 16;
+    uint32_t gcrControlHi : 3;
+    uint32_t reserved3 : 4;
+    uint32_t limitVaLo : 25;
+    uint32_t limitVaHi : 16;
+    uint32_t reserved4 : 8;
+    uint32_t vmid : 4;
+    uint32_t reserved5 : 4;
+} sdmaGcrRequest;
+static_assert(sizeof(sdmaGcrRequest) == 16);
+
 typedef struct GEM5_PACKED
 {
     uint32_t byteStride;

@@ -31,6 +31,8 @@
 
 #include "dev/amdgpu/amdgpu_gfx.hh"
 
+#include "base/trace.hh"
+#include "debug/AMDGPUDevice.hh"
 #include "mem/packet_access.hh"
 #include "sim/core.hh"
 
@@ -57,7 +59,20 @@ AMDGPUGfx::readMMIO(PacketPtr pkt, Addr offset)
         case AMDGPU_MM_SCRATCH_REG0:
             pkt->setLE<uint32_t>(scratchRegs[0]);
             break;
+        case AMDGPU_MM_SCRATCH_REG0_XCD1:
+            pkt->setLE<uint32_t>(scratchRegs[1]);
+            break;
+        case MI455X_RLC_RLCS_BOOTLOAD_STATUS:
+            // Bit 31 set tells the driver that RLC autoload is complete.
+            DPRINTF(AMDGPUDevice, "GFX: claiming RLC bootload done\n");
+            pkt->setLE<uint32_t>(0x80000000);
+            break;
+        case MI455X_CP_MES_GP3_LO:
+            // Driver checks bits [23:12] >= 2 for the MES API version.
+            pkt->setLE<uint32_t>(2 << 12);
+            break;
         default:
+            DPRINTF(AMDGPUDevice, "GFX read unknown MMIO %#x\n", offset);
             break;
     }
 }
@@ -78,7 +93,11 @@ AMDGPUGfx::writeMMIO(PacketPtr pkt, Addr offset)
         case AMDGPU_MM_SCRATCH_REG0:
             scratchRegs[0] = pkt->getLE<uint32_t>();
             break;
+        case AMDGPU_MM_SCRATCH_REG0_XCD1:
+            scratchRegs[1] = pkt->getLE<uint32_t>();
+            break;
         default:
+            DPRINTF(AMDGPUDevice, "GFX write unknown MMIO %#x\n", offset);
             break;
     }
 }

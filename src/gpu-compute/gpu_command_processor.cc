@@ -139,7 +139,8 @@ GPUCommandProcessor::completeTimingRead(int dispType)
             case ComputeUnit::SQCPort::SenderState::DISPATCH_KERNEL_OBJECT:
                 dispatchKernelObject(dispatchData.akc, dispatchData.raw_pkt,
                                      dispatchData.queue_id,
-                                     dispatchData.host_pkt_addr);
+                                     dispatchData.host_pkt_addr,
+                                     dispatchData.params);
                 break;
             case ComputeUnit::SQCPort::SenderState::DISPATCH_PRELOAD_ARG:
                 initPreload(dispatchData.task);
@@ -169,12 +170,6 @@ void
 GPUCommandProcessor::submitDispatchPkt(void *raw_pkt, uint32_t queue_id,
                                        Addr host_pkt_addr)
 {
-    _hsa_dispatch_packet_t *disp_pkt = (_hsa_dispatch_packet_t *)raw_pkt;
-    // The kernel object should be aligned to a 64B boundary, but not
-    // necessarily a cache line boundary.
-    unsigned akc_alignment_granularity = 64;
-    assert(!(disp_pkt->kernel_object & (akc_alignment_granularity - 1)));
-
     /**
      * Make sure there is not a race condition with invalidates in the L2
      * cache. The full system driver may write directly to memory using
@@ -189,6 +184,27 @@ GPUCommandProcessor::submitDispatchPkt(void *raw_pkt, uint32_t queue_id,
 
         return;
     }
+
+    HSADispatchParams params = HSAQueueEntry::paramsFromAqlPkt(raw_pkt);
+    issueKernelDispatch(raw_pkt, queue_id, host_pkt_addr, params);
+}
+
+/**
+ * issueKernelDispatch() is the shared tail of the kernel-launch paths. The
+ * dispatch dimensions/addresses have already been decoded into params (from
+ * either an ordinary AQL dispatch packet or an MI455X vendor dispatch packet).
+ * raw_pkt is still needed so the HSA packet processor can retire the packet
+ * from its ring buffer once the kernel completes.
+ */
+void
+GPUCommandProcessor::issueKernelDispatch(void *raw_pkt, uint32_t queue_id,
+                                         Addr host_pkt_addr,
+                                         const HSADispatchParams &params)
+{
+    // The kernel object should be aligned to a 64B boundary, but not
+    // necessarily a cache line boundary.
+    unsigned akc_alignment_granularity = 64;
+    assert(!(params.kernel_object & (akc_alignment_granularity - 1)));
 
     /**
      * Need to use a raw pointer for DmaVirtDevice API. This is deleted
@@ -219,10 +235,10 @@ GPUCommandProcessor::submitDispatchPkt(void *raw_pkt, uint32_t queue_id,
         SETranslatingPortProxy virt_proxy(tc);
 
         DPRINTF(GPUCommandProc, "reading kernel_object using proxy\n");
-        virt_proxy.readBlob(disp_pkt->kernel_object, (uint8_t *)akc,
+        virt_proxy.readBlob(params.kernel_object, (uint8_t *)akc,
                             sizeof(AMDKernelCode));
 
-        dispatchKernelObject(akc, raw_pkt, queue_id, host_pkt_addr);
+        dispatchKernelObject(akc, raw_pkt, queue_id, host_pkt_addr, params);
     } else {
         /**
          * In full system mode, the page table entry may point to a system
@@ -231,7 +247,7 @@ GPUCommandProcessor::submitDispatchPkt(void *raw_pkt, uint32_t queue_id,
          * it is here.
          */
         bool is_system_page = true;
-        Addr phys_addr = disp_pkt->kernel_object;
+        Addr phys_addr = params.kernel_object;
 
         /**
          * Full system currently only supports running on single VMID (one
@@ -248,7 +264,7 @@ GPUCommandProcessor::submitDispatchPkt(void *raw_pkt, uint32_t queue_id,
         DPRINTF(GPUCommandProc,
                 "kernel_object vaddr %#lx paddr %#lx size %d"
                 " s:%d\n",
-                disp_pkt->kernel_object, phys_addr, sizeof(AMDKernelCode),
+                params.kernel_object, phys_addr, sizeof(AMDKernelCode),
                 is_system_page);
 
         /**
@@ -261,11 +277,11 @@ GPUCommandProcessor::submitDispatchPkt(void *raw_pkt, uint32_t queue_id,
 
             auto dma_callback =
                 new DmaVirtCallback<uint32_t>([=, this](const uint32_t &) {
-                    dispatchKernelObject(akc, raw_pkt, queue_id,
-                                         host_pkt_addr);
+                    dispatchKernelObject(akc, raw_pkt, queue_id, host_pkt_addr,
+                                         params);
                 });
 
-            dmaReadVirt(disp_pkt->kernel_object, sizeof(AMDKernelCode),
+            dmaReadVirt(params.kernel_object, sizeof(AMDKernelCode),
                         dma_callback, (void *)akc);
         } else {
             DPRINTF(GPUCommandProc,
@@ -273,7 +289,7 @@ GPUCommandProcessor::submitDispatchPkt(void *raw_pkt, uint32_t queue_id,
 
             // Read from GPU memory manager one cache line at a time to prevent
             // rare cases where the AKC spans two memory pages.
-            ChunkGenerator gen(disp_pkt->kernel_object, sizeof(AMDKernelCode),
+            ChunkGenerator gen(params.kernel_object, sizeof(AMDKernelCode),
                                akc_alignment_granularity);
             for (; !gen.done(); gen.next()) {
                 Addr chunk_addr = gen.addr();
@@ -298,6 +314,7 @@ GPUCommandProcessor::submitDispatchPkt(void *raw_pkt, uint32_t queue_id,
                 dispatchData.queue_id = queue_id;
                 dispatchData.host_pkt_addr = host_pkt_addr;
                 dispatchData.readPkt = readPkt;
+                dispatchData.params = params;
                 kernelDispatchList.push_back(dispatchData);
                 performTimingRead(
                     readPkt,
@@ -310,10 +327,9 @@ GPUCommandProcessor::submitDispatchPkt(void *raw_pkt, uint32_t queue_id,
 void
 GPUCommandProcessor::dispatchKernelObject(AMDKernelCode *akc, void *raw_pkt,
                                           uint32_t queue_id,
-                                          Addr host_pkt_addr)
+                                          Addr host_pkt_addr,
+                                          const HSADispatchParams &params)
 {
-    _hsa_dispatch_packet_t *disp_pkt = (_hsa_dispatch_packet_t *)raw_pkt;
-
     /**
      * If the kernarg_preload_spec_length is non-zero, the CP firmware will
      * append additional bytes to the kernel_code_entry_byte_offset.
@@ -332,7 +348,7 @@ GPUCommandProcessor::dispatchKernelObject(AMDKernelCode *akc, void *raw_pkt,
             akc->kernel_code_entry_byte_offset);
 
     Addr machine_code_addr =
-        (Addr)disp_pkt->kernel_object + akc->kernel_code_entry_byte_offset;
+        (Addr)params.kernel_object + akc->kernel_code_entry_byte_offset;
 
     DPRINTF(GPUCommandProc, "Machine code starts at addr: %#x\n",
             machine_code_addr);
@@ -349,7 +365,7 @@ GPUCommandProcessor::dispatchKernelObject(AMDKernelCode *akc, void *raw_pkt,
      * host memory.  I have no idea what BLIT stands for.
      * */
     bool is_blit_kernel;
-    if (!disp_pkt->completion_signal) {
+    if (!params.completion_signal) {
         kernel_name = "Some kernel";
         is_blit_kernel = false;
     } else {
@@ -361,13 +377,13 @@ GPUCommandProcessor::dispatchKernelObject(AMDKernelCode *akc, void *raw_pkt,
 
     GfxVersion gfxVersion =
         FullSystem ? gpuDevice->getGfxVersion() : driver()->getGfxVersion();
-    HSAQueueEntry *task =
-        new HSAQueueEntry(kernel_name, queue_id, dynamic_task_id, raw_pkt, akc,
-                          host_pkt_addr, machine_code_addr, gfxVersion);
+    HSAQueueEntry *task = new HSAQueueEntry(
+        kernel_name, queue_id, dynamic_task_id, raw_pkt, akc, host_pkt_addr,
+        machine_code_addr, gfxVersion, params);
 
     // The driver expects the start time to be in ns
     Tick start_ts = curTick() / sim_clock::as_int::ns;
-    dispatchStartTime.insert({disp_pkt->completion_signal, start_ts});
+    dispatchStartTime.insert({params.completion_signal, start_ts});
 
     if (is_blit_kernel && emulateBlitKernels) {
         DPRINTF(GPUCommandProc, "Emulating blit kernel (Task ID: %i)\n",
@@ -420,11 +436,10 @@ GPUCommandProcessor::dispatchKernelObject(AMDKernelCode *akc, void *raw_pkt,
             "Task ID: %i Got AQL: wg size (%dx%dx%d), "
             "grid size (%dx%dx%d) kernarg addr: %#x, completion "
             "signal addr:%#x\n",
-            dynamic_task_id, disp_pkt->workgroup_size_x,
-            disp_pkt->workgroup_size_y, disp_pkt->workgroup_size_z,
-            disp_pkt->grid_size_x, disp_pkt->grid_size_y,
-            disp_pkt->grid_size_z, disp_pkt->kernarg_address,
-            disp_pkt->completion_signal);
+            dynamic_task_id, params.workgroup_size_x, params.workgroup_size_y,
+            params.workgroup_size_z, params.grid_size_x, params.grid_size_y,
+            params.grid_size_z, params.kernarg_address,
+            params.completion_signal);
 
     DPRINTF(GPUCommandProc,
             "Extracted code object: %s (num vector regs: %d, "
@@ -681,15 +696,89 @@ void
 GPUCommandProcessor::submitVendorPkt(void *raw_pkt, uint32_t queue_id,
                                      Addr host_pkt_addr)
 {
-    auto vendor_pkt = (_hsa_generic_vendor_pkt *)raw_pkt;
+    auto *vendor_pkt = (hsa_amd_vendor_packet_t *)raw_pkt;
 
+    switch (vendor_pkt->header.amd_format) {
+        case hsa_amd_ext_kernel_dispatch:
+            // MI455X (gfx1250) launches kernels via this cluster-aware vendor
+            // dispatch packet. It does its own completion/finish handling.
+            submitExtDispatchPkt(raw_pkt, queue_id, host_pkt_addr);
+            return;
+        case hsa_amd_escape_to_ib:
+            // Typically an ACQUIRE_MEM PM4 packet invalidating caches before a
+            // code object load. gem5 always does this before a dispatch, so it
+            // is safe to ignore.
+            warn_once("Ignoring HSA AMD vendor packet ESCAPE_TO_IB.\n");
+            break;
+        case hsa_amd_barrier_value:
+            warn_once("Ignoring unimplemented HSA AMD vendor packet "
+                      "BARRIER_VALUE.\n");
+            break;
+        default:
+            warn("Ignoring unknown HSA AMD vendor packet (amd_format %d).\n",
+                 vendor_pkt->header.amd_format);
+            break;
+    }
+
+    // For ignored packets, still send the completion signal if there is one so
+    // the ROCm runtime does not wait forever.
     if (vendor_pkt->completion_signal) {
         sendCompletionSignal(vendor_pkt->completion_signal);
     }
 
-    warn("Ignoring vendor packet\n");
-
     hsaPP->finishPkt(raw_pkt, queue_id);
+}
+
+/**
+ * submitExtDispatchPkt() handles the MI455X vendor-specific (cluster-aware)
+ * kernel dispatch packet. The grid is expressed as
+ * cluster_count * cluster_size * workgroup_size per dimension. For initial
+ * bring-up the cluster dimensions are flattened into a plain grid; cluster
+ * execution semantics are not yet modeled.
+ */
+void
+GPUCommandProcessor::submitExtDispatchPkt(void *raw_pkt, uint32_t queue_id,
+                                          Addr host_pkt_addr)
+{
+    if (shader()->getNumOutstandingInvL2s() > 0) {
+        DPRINTF(GPUCommandProc,
+                "Deferring ext kernel launch due to outstanding L2 "
+                "invalidates\n");
+        shader()->addDeferredDispatch(raw_pkt, queue_id, host_pkt_addr);
+
+        return;
+    }
+
+    auto *disp_pkt = (hsa_amd_ext_kernel_dispatch_t *)raw_pkt;
+
+    HSADispatchParams params;
+    params.workgroup_size_x = disp_pkt->workgroup_size_x;
+    params.workgroup_size_y = disp_pkt->workgroup_size_y;
+    params.workgroup_size_z = disp_pkt->workgroup_size_z;
+    // Flatten clusters into a plain grid for now.
+    params.grid_size_x = (uint64_t)disp_pkt->cluster_count_x *
+                         disp_pkt->cluster_size_x * disp_pkt->workgroup_size_x;
+    params.grid_size_y = (uint64_t)disp_pkt->cluster_count_y *
+                         disp_pkt->cluster_size_y * disp_pkt->workgroup_size_y;
+    params.grid_size_z = (uint64_t)disp_pkt->cluster_count_z *
+                         disp_pkt->cluster_size_z * disp_pkt->workgroup_size_z;
+    params.private_segment_size = disp_pkt->private_segment_size;
+    params.group_segment_size = disp_pkt->group_segment_size;
+    params.kernel_object = disp_pkt->kernel_object;
+    params.kernarg_address = disp_pkt->kernarg_address;
+    params.completion_signal = disp_pkt->completion_signal;
+
+    DPRINTF(GPUCommandProc,
+            "Ext kernel dispatch: wg (%dx%dx%d) clusters (%dx%dx%d) of "
+            "(%dx%dx%d) -> grid (%dx%dx%d)\n",
+            params.workgroup_size_x, params.workgroup_size_y,
+            params.workgroup_size_z, disp_pkt->cluster_count_x,
+            disp_pkt->cluster_count_y, disp_pkt->cluster_count_z,
+            disp_pkt->cluster_size_x, disp_pkt->cluster_size_y,
+            disp_pkt->cluster_size_z, params.grid_size_x, params.grid_size_y,
+            params.grid_size_z);
+
+    issueKernelDispatch(raw_pkt, queue_id, host_pkt_addr, params);
 }
 
 /**
@@ -762,14 +851,14 @@ GPUCommandProcessor::signalWakeupEvent(uint32_t event_id)
 void
 GPUCommandProcessor::readPreload(HSAQueueEntry *task)
 {
-    _hsa_dispatch_packet_t *disp_pkt =
-        (_hsa_dispatch_packet_t *)task->dispPktPtr();
-
     // Data preloaded is copied from the kernarg segment. Preloading starts at
-    // the dword offset specified by kernarg_preload_spec_offset.
+    // the dword offset specified by kernarg_preload_spec_offset. Use the
+    // kernarg address stored on the task (decoded from the launching packet)
+    // rather than re-casting the raw packet, which may be a vendor dispatch
+    // packet with a different layout.
     AMDKernelCode *akc = task->akc();
     Addr preload_addr =
-        (Addr)disp_pkt->kernarg_address + akc->kernarg_preload_spec_offset * 4;
+        task->kernargAddr() + akc->kernarg_preload_spec_offset * 4;
 
     DPRINTF(GPUCommandProc, "Kernarg preload starts at addr: %#x\n",
             preload_addr);
@@ -982,11 +1071,6 @@ GPUCommandProcessor::sanityCheckAKC(AMDKernelCode *akc)
     DPRINTF(GPUInitAbi, "kernarg_preload_spec_offset: %d\n",
             akc->kernarg_preload_spec_offset);
 
-    // Check for features not implemented in gem5
-    fatal_if(akc->wgp_mode, "WGP mode not supported\n");
-    fatal_if(akc->mem_ordered, "Memory ordering control not supported\n");
-    fatal_if(akc->fwd_progress, "Fwd_progress mode not supported\n");
-
     // Warn on features that gem5 will ignore
     warn_if(akc->fp16_ovfl, "FP16 clamp control bit ignored\n");
     warn_if(akc->bulky, "Bulky code object bit ignored\n");
@@ -1013,6 +1097,7 @@ GPUCommandProcessor::setGPUDevice(AMDGPUDevice *gpu_device)
 {
     gpuDevice = gpu_device;
     walker->setDevRequestor(gpuDevice->vramRequestorId());
+    walker->setGPUDevice(gpu_device);
 }
 
 void

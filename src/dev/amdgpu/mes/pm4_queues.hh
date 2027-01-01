@@ -30,10 +30,11 @@
  *
  */
 
-#ifndef __DEV_AMDGPU_PM4_QUEUES_HH__
-#define __DEV_AMDGPU_PM4_QUEUES_HH__
+#ifndef __DEV_AMDGPU_MES_PM4_QUEUES_HH__
+#define __DEV_AMDGPU_MES_PM4_QUEUES_HH__
 
-#include "dev/amdgpu/pm4_defines.hh"
+#include "dev/amdgpu/mes/mes_queue.hh"
+#include "dev/amdgpu/mes/pm4_defines.hh"
 
 namespace gem5
 {
@@ -344,6 +345,7 @@ typedef struct GEM5_PACKED
     uint32_t sdma_engine_id;
     uint32_t sdma_queue_id;
 } SDMAQueueDesc;
+static_assert(sizeof(SDMAQueueDesc) == 512);
 
 /* The Primary Queue has extra attributes, which will be stored separately. */
 typedef struct PrimaryQueue : QueueDesc
@@ -374,7 +376,7 @@ typedef struct PrimaryQueue : QueueDesc
 /**
  * Class defining a PM4 queue.
  */
-class PM4Queue
+class PM4Queue : public MESQueue
 {
     int _id;
 
@@ -659,4 +661,4 @@ class PM4Queue
 
 } // namespace gem5
 
-#endif // __DEV_AMDGPU_PM4_QUEUES_HH__
+#endif // __DEV_AMDGPU_MES_PM4_QUEUES_HH__

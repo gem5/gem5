@@ -57,36 +57,85 @@
 namespace gem5
 {
 
+/**
+ * Dispatch dimensions and addresses for a kernel launch, decoded from the
+ * launching packet. Normal AQL kernel dispatch packets and MI455X
+ * vendor-specific (cluster-aware) kernel dispatch packets store these fields
+ * at different offsets, so the command processor extracts them into this
+ * struct and the dispatch path consumes the struct rather than re-casting the
+ * raw packet. The raw packet pointer is still carried separately because the
+ * HSA packet processor uses it (its address within the AQL ring buffer) to
+ * retire the packet.
+ */
+struct HSADispatchParams
+{
+    uint32_t workgroup_size_x = 0;
+    uint32_t workgroup_size_y = 0;
+    uint32_t workgroup_size_z = 0;
+    uint32_t grid_size_x = 0;
+    uint32_t grid_size_y = 0;
+    uint32_t grid_size_z = 0;
+    uint32_t private_segment_size = 0;
+    uint32_t group_segment_size = 0;
+    Addr kernel_object = 0;
+    Addr kernarg_address = 0;
+    Addr completion_signal = 0;
+};
+
 class HSAQueueEntry
 {
   public:
+    // Decode an ordinary AQL kernel dispatch packet into HSADispatchParams.
+    static HSADispatchParams
+    paramsFromAqlPkt(void *disp_pkt)
+    {
+        auto *pkt = (_hsa_dispatch_packet_t *)disp_pkt;
+        HSADispatchParams params;
+        params.workgroup_size_x = pkt->workgroup_size_x;
+        params.workgroup_size_y = pkt->workgroup_size_y;
+        params.workgroup_size_z = pkt->workgroup_size_z;
+        params.grid_size_x = pkt->grid_size_x;
+        params.grid_size_y = pkt->grid_size_y;
+        params.grid_size_z = pkt->grid_size_z;
+        params.private_segment_size = pkt->private_segment_size;
+        params.group_segment_size = pkt->group_segment_size;
+        params.kernel_object = pkt->kernel_object;
+        params.kernarg_address = pkt->kernarg_address;
+        params.completion_signal = pkt->completion_signal;
+        return params;
+    }
+
+    // Packet-based constructor for ordinary AQL dispatch packets. Delegates to
+    // the params-based constructor below.
     HSAQueueEntry(std::string kernel_name, uint32_t queue_id, int dispatch_id,
                   void *disp_pkt, AMDKernelCode *akc, Addr host_pkt_addr,
                   Addr code_addr, GfxVersion gfx_version)
+        : HSAQueueEntry(kernel_name, queue_id, dispatch_id, disp_pkt, akc,
+                        host_pkt_addr, code_addr, gfx_version,
+                        paramsFromAqlPkt(disp_pkt))
+    {}
+
+    HSAQueueEntry(std::string kernel_name, uint32_t queue_id, int dispatch_id,
+                  void *disp_pkt, AMDKernelCode *akc, Addr host_pkt_addr,
+                  Addr code_addr, GfxVersion gfx_version,
+                  const HSADispatchParams &params)
         : _gfxVersion(gfx_version),
           kernName(kernel_name),
-          _wgSize{
-              {(int)((_hsa_dispatch_packet_t *)disp_pkt)->workgroup_size_x,
-               (int)((_hsa_dispatch_packet_t *)disp_pkt)->workgroup_size_y,
-               (int)((_hsa_dispatch_packet_t *)disp_pkt)->workgroup_size_z}},
-          _gridSize{{(int)((_hsa_dispatch_packet_t *)disp_pkt)->grid_size_x,
-                     (int)((_hsa_dispatch_packet_t *)disp_pkt)->grid_size_y,
-                     (int)((_hsa_dispatch_packet_t *)disp_pkt)->grid_size_z}},
+          _wgSize{{(int)params.workgroup_size_x, (int)params.workgroup_size_y,
+                   (int)params.workgroup_size_z}},
+          _gridSize{{(int)params.grid_size_x, (int)params.grid_size_y,
+                     (int)params.grid_size_z}},
           _queueId(queue_id),
           _dispatchId(dispatch_id),
           dispPkt(disp_pkt),
           _hostDispPktAddr(host_pkt_addr),
-          _completionSignal(
-              ((_hsa_dispatch_packet_t *)disp_pkt)->completion_signal),
+          _completionSignal(params.completion_signal),
           codeAddress(code_addr),
-          kernargAddress(
-              ((_hsa_dispatch_packet_t *)disp_pkt)->kernarg_address),
+          kernargAddress(params.kernarg_address),
           _outstandingInvs(-1),
           _outstandingWbs(0),
-          _ldsSize(
-              (int)((_hsa_dispatch_packet_t *)disp_pkt)->group_segment_size),
-          _privMemPerItem(
-              (int)((_hsa_dispatch_packet_t *)disp_pkt)->private_segment_size),
+          _ldsSize((int)params.group_segment_size),
+          _privMemPerItem((int)params.private_segment_size),
           _contextId(0),
           _wgId{{0, 0, 0}},
           _numWgTotal(1),
@@ -95,10 +144,15 @@ class HSAQueueEntry
           _globalWgId(0),
           dispatchComplete(false)
     {
-        // Set if wave32 and check the ISA is valid.
-        // This will be updated for future gfx12 support
+        // Check the wavefront size matches the ISA. The gfx1250 ISA is always
+        // wave32; the gfx9 family is wave64.
         _isWave32 = akc->enable_wavefront_size32;
-        panic_if(_isWave32, "Wave32 not supported in gfx9");
+        if (gfx_version == GfxVersion::gfx1250) {
+            panic_if(!_isWave32, "gfx1250 kernels must be wave32");
+        } else {
+            panic_if(_isWave32, "Wave32 not supported on gfx version %d",
+                     (int)gfx_version);
+        }
 
         // Use the resource descriptors to determine number of GPRs. This will
         // round up in some cases, however the exact number field in the AMD
@@ -114,6 +168,8 @@ class HSAQueueEntry
             gfx_version == GfxVersion::gfx942 ||
             gfx_version == GfxVersion::gfx950) {
             numVgprs = (akc->granulated_workitem_vgpr_count + 1) * 8;
+        } else if (gfx_version == GfxVersion::gfx1250) {
+            numVgprs = (akc->granulated_workitem_vgpr_count + 1) * 16;
         } else {
             numVgprs = (akc->granulated_workitem_vgpr_count + 1) * 4;
         }
@@ -127,6 +183,9 @@ class HSAQueueEntry
             gfx_version == GfxVersion::gfx942 ||
             gfx_version == GfxVersion::gfx950) {
             numSgprs = ((akc->granulated_wavefront_sgpr_count + 1) * 16) / 2;
+        } else if (gfx_version == GfxVersion::gfx1250) {
+            // GFX12 allocates a fixed 128 SGPRs per wavefront.
+            numSgprs = 128;
         } else {
             panic("Saw unknown gfx version setting up GPR counts\n");
         }

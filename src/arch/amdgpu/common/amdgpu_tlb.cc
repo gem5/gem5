@@ -104,6 +104,7 @@ GpuTLB::GpuTLB(const VegaGPUTLBParams &p)
     // params from the config file.
     if (gpuDevice) {
         gpuDevice->getVM().registerTLB(this);
+        walker->setGPUDevice(gpuDevice);
     }
 }
 
@@ -369,7 +370,7 @@ GpuTLB::issueTLBLookup(PacketPtr pkt)
             assert(entry);
 
             // Set if this is a system request
-            pkt->req->setSystemReq(entry->pte.s);
+            pkt->req->setSystemReq(walker->isSystem(entry->pte));
 
             sender_state->tlbEntry = new VegaTlbEntry(*entry);
         }
@@ -449,10 +450,10 @@ GpuTLB::walkerResponse(VegaTlbEntry &entry, PacketPtr pkt)
 
     Addr virt_page_addr = roundDown(pkt->req->getVaddr(), AMDGPU::PageBytes);
 
-    Addr page_addr = entry.pte.ppn << AMDGPU::PageShift;
+    Addr page_addr = walker->getPPN(entry.pte) << AMDGPU::PageShift;
     Addr paddr = page_addr + (entry.vaddr & mask(entry.logBytes));
     pkt->req->setPaddr(paddr);
-    pkt->req->setSystemReq(entry.pte.s);
+    pkt->req->setSystemReq(walker->isSystem(entry.pte));
 
     GpuTranslationState *sender_state =
         safe_cast<GpuTranslationState *>(pkt->senderState);
@@ -838,7 +839,7 @@ GpuTLB::CpuSidePort::recvFunctional(PacketPtr pkt)
             assert(alignedVaddr == virt_page_addr);
 
             unsigned logBytes;
-            PageTableEntry pte;
+            GenericPTE pte;
 
             // Initialize walker state for VMID
             Addr base = tlb->gpuDevice->getVM().getPageTableBase(1);
@@ -854,11 +855,11 @@ GpuTLB::CpuSidePort::recvFunctional(PacketPtr pkt)
             // PPN is already shifted by fragment so we only shift by native
             // page size. Fragment is still used via logBytes to select lower
             // bits from vaddr.
-            Addr page_addr = pte.ppn << PageShift;
+            Addr page_addr = tlb->walker->getPPN(pte) << PageShift;
             Addr paddr = page_addr + (vaddr & mask(logBytes));
             Addr alignedPaddr = tlb->pageAlign(paddr);
             pkt->req->setPaddr(paddr);
-            pkt->req->setSystemReq(pte.s);
+            pkt->req->setSystemReq(tlb->walker->isSystem(pte));
 
             if (!sender_state->isPrefetch) {
                 assert(paddr);

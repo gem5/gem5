@@ -41,6 +41,24 @@ class AMDGPUDevice;
 
 #define MI200_SMUIO_MCM_CONFIG 0x0024
 
+// MP1 (SMU) public SMN register space. The driver reaches these indirectly
+// through the NBIO PCIE_INDEX/DATA pair, so they arrive at the device as full
+// SMN addresses in the [0x03b00000, 0x03c00000) window rather than as offsets
+// within an MMIO aperture.
+#define AMDGPU_MP1_PUBLIC_BASE 0x03b00000
+#define AMDGPU_MP1_PUBLIC_MASK 0xfff00000
+
+// gfx1250 address for smnMP1_FIRMWARE_FLAGS and fields checked by the driver.
+#define MP1_SMN_FIRMWARE_FLAGS 0x03b10028
+#define MP1_FIRMWARE_FLAGS_INTERRUPTS_ENABLED 0x00000001
+
+// True for any address in the MP1 public SMN window (see above).
+inline bool
+isMp1PublicReg(uint64_t offset)
+{
+    return (offset & AMDGPU_MP1_PUBLIC_MASK) == AMDGPU_MP1_PUBLIC_BASE;
+}
+
 /**
  * Handle MMIO reads/writes to register with "SMU" prefix.
  */

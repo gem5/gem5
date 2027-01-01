@@ -37,7 +37,8 @@
 #include "dev/amdgpu/amdgpu_nbio.hh"
 #include "dev/amdgpu/amdgpu_vm.hh"
 #include "dev/amdgpu/interrupt_handler.hh"
-#include "dev/amdgpu/pm4_packet_processor.hh"
+#include "dev/amdgpu/mes/pm4_packet_processor.hh"
+#include "dev/amdgpu/mes/v12_packet_processor.hh"
 #include "dev/amdgpu/sdma_engine.hh"
 #include "dev/hsa/hw_scheduler.hh"
 #include "gpu-compute/gpu_command_processor.hh"
@@ -98,6 +99,8 @@ AMDGPUDevice::AMDGPUDevice(const AMDGPUDeviceParams &p)
         gfx_version = GfxVersion::gfx942;
     } else if (p.device_name == "MI355X") {
         gfx_version = GfxVersion::gfx950;
+    } else if (p.device_name == "MI455X") {
+        gfx_version = GfxVersion::gfx1250;
     } else {
         panic("Unknown GPU device %s\n", p.device_name);
     }
@@ -114,39 +117,67 @@ AMDGPUDevice::AMDGPUDevice(const AMDGPUDeviceParams &p)
         sdma_id++;
     }
 
-    // Map SDMA MMIO addresses to functions
-    sdmaFunc.insert({0x81, &SDMAEngine::setGfxBaseLo});
-    sdmaFunc.insert({0x82, &SDMAEngine::setGfxBaseHi});
-    sdmaFunc.insert({0x88, &SDMAEngine::setGfxRptrHi});
-    sdmaFunc.insert({0x89, &SDMAEngine::setGfxRptrLo});
-    sdmaFunc.insert({0x92, &SDMAEngine::setGfxDoorbellLo});
-    sdmaFunc.insert({0xab, &SDMAEngine::setGfxDoorbellOffsetLo});
-    sdmaFunc.insert({0x80, &SDMAEngine::setGfxSize});
-    sdmaFunc.insert({0xb2, &SDMAEngine::setGfxWptrLo});
-    sdmaFunc.insert({0xb3, &SDMAEngine::setGfxWptrHi});
+    // Map SDMA MMIO register offsets (dword offsets within each SDMA engine's
+    // MMIO aperture) to the SDMAEngine setter handling them. Each device
+    // family has its own SDMA register layout, so list them explicitly per
+    // device with no shared fall-through.
     if (p.device_name == "Vega10") {
+        // GFX9 gfx queue registers. Main queue, named gfx for legacy reasons.
+        sdmaFunc.insert({0x80, &SDMAEngine::setGfxSize});
+        sdmaFunc.insert({0x81, &SDMAEngine::setGfxBaseLo});
+        sdmaFunc.insert({0x82, &SDMAEngine::setGfxBaseHi});
+        sdmaFunc.insert({0x88, &SDMAEngine::setGfxRptrHi});
+        sdmaFunc.insert({0x89, &SDMAEngine::setGfxRptrLo});
+        sdmaFunc.insert({0x92, &SDMAEngine::setGfxDoorbellLo});
+        sdmaFunc.insert({0xab, &SDMAEngine::setGfxDoorbellOffsetLo});
+        sdmaFunc.insert({0xb2, &SDMAEngine::setGfxWptrLo});
+        sdmaFunc.insert({0xb3, &SDMAEngine::setGfxWptrHi});
+        // Vega10 page queue registers.
+        sdmaFunc.insert({0xe0, &SDMAEngine::setPageSize});
         sdmaFunc.insert({0xe1, &SDMAEngine::setPageBaseLo});
-        sdmaFunc.insert({0xe9, &SDMAEngine::setPageRptrLo});
         sdmaFunc.insert({0xe8, &SDMAEngine::setPageRptrHi});
+        sdmaFunc.insert({0xe9, &SDMAEngine::setPageRptrLo});
         sdmaFunc.insert({0xf2, &SDMAEngine::setPageDoorbellLo});
         sdmaFunc.insert({0x10b, &SDMAEngine::setPageDoorbellOffsetLo});
-        sdmaFunc.insert({0xe0, &SDMAEngine::setPageSize});
         sdmaFunc.insert({0x113, &SDMAEngine::setPageWptrLo});
     } else if (p.device_name == "MI100" || p.device_name == "MI200" ||
                p.device_name == "MI300X" || p.device_name == "MI355X") {
-        sdmaFunc.insert({0xd9, &SDMAEngine::setPageBaseLo});
-        sdmaFunc.insert({0xe1, &SDMAEngine::setPageRptrLo});
-        sdmaFunc.insert({0xe0, &SDMAEngine::setPageRptrHi});
-        sdmaFunc.insert({0xea, &SDMAEngine::setPageDoorbellLo});
+        // GFX9 gfx queue registers (same layout as Vega10).
+        sdmaFunc.insert({0x80, &SDMAEngine::setGfxSize});
+        sdmaFunc.insert({0x81, &SDMAEngine::setGfxBaseLo});
+        sdmaFunc.insert({0x82, &SDMAEngine::setGfxBaseHi});
+        sdmaFunc.insert({0x88, &SDMAEngine::setGfxRptrHi});
+        sdmaFunc.insert({0x89, &SDMAEngine::setGfxRptrLo});
+        sdmaFunc.insert({0x92, &SDMAEngine::setGfxDoorbellLo});
+        sdmaFunc.insert({0xab, &SDMAEngine::setGfxDoorbellOffsetLo});
+        sdmaFunc.insert({0xb2, &SDMAEngine::setGfxWptrLo});
+        sdmaFunc.insert({0xb3, &SDMAEngine::setGfxWptrHi});
+        // MI100/MI200/MI300X/MI355X page queue registers.
         sdmaFunc.insert({0xd8, &SDMAEngine::setPageDoorbellOffsetLo});
+        sdmaFunc.insert({0xd9, &SDMAEngine::setPageBaseLo});
+        sdmaFunc.insert({0xe0, &SDMAEngine::setPageRptrHi});
+        sdmaFunc.insert({0xe1, &SDMAEngine::setPageRptrLo});
+        sdmaFunc.insert({0xea, &SDMAEngine::setPageDoorbellLo});
         sdmaFunc.insert({0x10b, &SDMAEngine::setPageWptrLo});
+    } else if (p.device_name == "MI455X") {
+        // GFX12 (SDMA v7) gfx queue registers.
+        sdmaFunc.insert({0x80, &SDMAEngine::setGfxSize});   // RB_CNTL
+        sdmaFunc.insert({0x81, &SDMAEngine::setGfxBaseLo}); // RB_BASE
+        sdmaFunc.insert({0x82, &SDMAEngine::setGfxBaseHi}); // RB_BASE_HI
+        sdmaFunc.insert({0x85, &SDMAEngine::setGfxWptrLo}); // RB_WPTR
+        sdmaFunc.insert({0x86, &SDMAEngine::setGfxWptrHi}); // RB_WPTR_HI
+        sdmaFunc.insert({0x87, &SDMAEngine::setGfxRptrLo}); // RB_RPTR_ADDR_LO
+        sdmaFunc.insert({0x88, &SDMAEngine::setGfxRptrHi}); // RB_RPTR_ADDR_HI
+        sdmaFunc.insert({0x8f, &SDMAEngine::setGfxDoorbellLo}); // DOORBELL
+        sdmaFunc.insert(
+            {0x91, &SDMAEngine::setGfxDoorbellOffsetLo}); // DB_OFFSET
     } else {
         panic("Unknown GPU device %s\n", p.device_name);
     }
 
     // Setup PM4 packet processors and sanity check IDs
     std::set<int> pm4_ids;
-    for (auto &pm4 : p.pm4_pkt_procs) {
+    for (auto &pm4 : p.mes_pkt_procs) {
         pm4->setGPUDevice(this);
         fatal_if(pm4_ids.count(pm4->getIpId()),
                  "Two PM4s with same IP IDs is not allowed");
@@ -227,6 +258,10 @@ AMDGPUDevice::AMDGPUDevice(const AMDGPUDeviceParams &p)
         setRegVal(MI300X_FB_LOCATION_BASE, mmhubBase >> 24);
         setRegVal(MI300X_FB_LOCATION_TOP, mmhubTop >> 24);
         setRegVal(MI300X_MEM_SIZE_REG, mmio_mem_size);
+    } else if (p.device_name == "MI455X") {
+        setRegVal(MI455X_VM_FB_LOCATION_BASE, mmhubBase >> 24);
+        setRegVal(MI455X_VM_FB_LOCATION_TOP, mmhubTop >> 24);
+        setRegVal(MI455X_RCC_CONFIG_MEMSIZE, mmio_mem_size);
     } else {
         panic("Unknown GPU device %s\n", p.device_name);
     }
@@ -237,7 +272,8 @@ AMDGPUDevice::AMDGPUDevice(const AMDGPUDeviceParams &p)
     bool use_ip_discovery = false;
 
     if (getGfxVersion() == GfxVersion::gfx942 ||
-        getGfxVersion() == GfxVersion::gfx950) {
+        getGfxVersion() == GfxVersion::gfx950 ||
+        getGfxVersion() == GfxVersion::gfx1250) {
         use_ip_discovery = true;
 
         if (p.ipt_binary == "") {
@@ -525,6 +561,14 @@ AMDGPUDevice::readMMIO(PacketPtr pkt, Addr offset)
     DPRINTF(AMDGPUDevice, "Read MMIO %#lx\n", offset);
     mmioReader.readFromTrace(pkt, MMIO_BAR, offset);
 
+    // SMU registers arrive here as bytes addresses via indirect PCI accesses
+    // (PCIE_INDEX/PCIE_DATA registers). They are not in any MMIO aperture.
+    if (isMp1PublicReg(offset)) {
+        DPRINTF(AMDGPUDevice, "MP1 read %#lx\n", offset);
+        smu.readMMIO(pkt, offset);
+        return;
+    }
+
     if (aperture == gpuvm.getMMIORange(NBIO_MMIO_RANGE)) {
         DPRINTF(AMDGPUDevice, "NBIO base\n");
         nbio.readMMIO(pkt, aperture_offset);
@@ -548,8 +592,9 @@ AMDGPUDevice::readMMIO(PacketPtr pkt, Addr offset)
 void
 AMDGPUDevice::writeFrame(PacketPtr pkt, Addr offset)
 {
-    DPRINTF(AMDGPUDevice, "Wrote framebuffer address %#lx (size %d)\n", offset,
-            pkt->getSize());
+    DPRINTF(AMDGPUDevice,
+            "Wrote framebuffer address %#lx (size %d). GART is %#lx\n", offset,
+            pkt->getSize(), gpuvm.gartBase());
 
     for (auto &cu : CP()->shader()->cuList) {
         Addr aligned_addr = offset & ~(gpuMemMgr->getCacheLineSize() - 1);
@@ -669,6 +714,14 @@ AMDGPUDevice::writeMMIO(PacketPtr pkt, Addr offset)
 
     DPRINTF(AMDGPUDevice, "Wrote MMIO %#lx\n", offset);
 
+    // SMU registers arrive here as bytes addresses via indirect PCI accesses
+    // (PCIE_INDEX/PCIE_DATA registers). They are not in any MMIO aperture.
+    if (isMp1PublicReg(offset)) {
+        DPRINTF(AMDGPUDevice, "MP1 write %#lx\n", offset);
+        smu.writeMMIO(pkt, offset);
+        return;
+    }
+
     // Check SDMA functions first, then fallback to MMIO ranges.
     for (int idx = 0; idx < sdmaIds.size(); ++idx) {
         if (sdmaMmios[idx].contains(offset)) {
@@ -710,6 +763,9 @@ AMDGPUDevice::writeMMIO(PacketPtr pkt, Addr offset)
     } else if (aperture == gpuvm.getMMIORange(GFX_MMIO_RANGE)) {
         DPRINTF(AMDGPUDevice, "GFX base\n");
         gfx.writeMMIO(pkt, aperture_offset);
+    } else if (aperture == gpuvm.getMMIORange(MMHUB_MMIO_RANGE)) {
+        DPRINTF(AMDGPUDevice, "MMHUB base\n");
+        gpuvm.writeMMIO(pkt, aperture_offset >> MMHUB_OFFSET_SHIFT);
     } else if (aperture == gpuvm.getMMIORange(SMU_MMIO_RANGE)) {
         DPRINTF(AMDGPUDevice, "SMU base\n");
         smu.writeMMIO(pkt, aperture_offset >> SMU_OFFSET_SHIFT);

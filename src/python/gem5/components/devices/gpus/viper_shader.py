@@ -51,6 +51,7 @@ from m5.objects import (
     ScalarRegisterFile,
     SDMAEngine,
     Shader,
+    V12PacketProcessor,
     VectorRegisterFile,
     VegaGPUTLB,
     VegaPagetableWalker,
@@ -293,7 +294,7 @@ class ViperShader(Shader):
         device.gpu_id = self._shader_id
 
     def _create_pm4s(self, pm4_starts: list[int], pm4_ends: list[int]):
-        """Create PM4 packet processors."""
+        """Create PM4 packet processors (GFX9 and earlier)."""
         num_pm4s = len(pm4_starts)
 
         pm4_procs = [
@@ -308,6 +309,23 @@ class ViperShader(Shader):
             self._cpu_dma_ports.append(pm4_proc.dma)
 
         return pm4_procs
+
+    def _create_v12s(self, pm4_starts: list[int], pm4_ends: list[int]):
+        """Create V12 packet processors (GFX12)."""
+        num_pm4s = len(pm4_starts)
+
+        v12_procs = [
+            V12PacketProcessor(
+                ip_id=i,
+                mmio_range=AddrRange(start=pm4_starts[i], end=pm4_ends[i]),
+            )
+            for i in range(num_pm4s)
+        ]
+
+        for v12_proc in v12_procs:
+            self._cpu_dma_ports.append(v12_proc.dma)
+
+        return v12_procs
 
     def _create_sdmas(self, sdma_bases: list[int], sdma_sizes: list[int]):
         """Create the SDMA engines."""
@@ -379,8 +397,8 @@ class ViperShader(Shader):
         self._device.device_ih.pio = iobus.mem_side_ports
         for sdma in self._device.sdmas:
             sdma.pio = iobus.mem_side_ports
-        for pm4_proc in self._device.pm4_pkt_procs:
-            pm4_proc.pio = iobus.mem_side_ports
+        for mes_proc in self._device.mes_pkt_procs:
+            mes_proc.pio = iobus.mem_side_ports
 
     def set_cpu_pointer(self, cpu: BaseCPU):
         """Set the CPU pointer for the Shader."""

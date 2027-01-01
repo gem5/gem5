@@ -48,4 +48,15 @@
 #define mmIH_RB_WPTR_ADDR_LO 0x0086
 #define mmIH_DOORBELL_RPTR 0x0087
 
+// GFX12 (gfx1250) IH ring registers. The GFX12 IH IP uses different
+// MMIO offsets from GFX9.
+#define MI455X_IH_RB_CNTL 0x0080
+#define MI455X_IH_RB_RPTR 0x0081
+#define MI455X_IH_RB_WPTR 0x0082
+#define MI455X_IH_RB_BASE 0x0083
+#define MI455X_IH_RB_BASE_HI 0x0084
+#define MI455X_IH_RB_WPTR_ADDR_HI 0x0085
+#define MI455X_IH_RB_WPTR_ADDR_LO 0x0086
+#define MI455X_IH_DOORBELL_RPTR 0x0087
+
 #endif // __DEV_AMDGPU_IH_MMIO_HH__

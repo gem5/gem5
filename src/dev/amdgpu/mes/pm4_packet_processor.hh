@@ -30,15 +30,15 @@
  *
  */
 
-#ifndef __DEV_AMDGPU_PM4_PACKET_PROCESSOR__
-#define __DEV_AMDGPU_PM4_PACKET_PROCESSOR__
+#ifndef __DEV_AMDGPU_MES_PM4_PACKET_PROCESSOR__
+#define __DEV_AMDGPU_MES_PM4_PACKET_PROCESSOR__
 
 #include <unordered_map>
 
 #include "dev/amdgpu/amdgpu_device.hh"
-#include "dev/amdgpu/pm4_defines.hh"
-#include "dev/amdgpu/pm4_queues.hh"
-#include "dev/dma_virt_device.hh"
+#include "dev/amdgpu/mes/mes_packet_processor.hh"
+#include "dev/amdgpu/mes/pm4_defines.hh"
+#include "dev/amdgpu/mes/pm4_queues.hh"
 #include "params/PM4PacketProcessor.hh"
 
 namespace gem5
@@ -46,9 +46,8 @@ namespace gem5
 
 class AMDGPUDevice;
 
-class PM4PacketProcessor : public DmaVirtDevice
+class PM4PacketProcessor : public MESPacketProcessor
 {
-    AMDGPUDevice *gpuDevice;
     /* First graphics queue */
     PrimaryQueue pq;
     PM4MapQueues pq_pkt;
@@ -61,9 +60,6 @@ class PM4PacketProcessor : public DmaVirtDevice
     /* A map of PM4 queues based on doorbell offset */
     std::unordered_map<uint32_t, PM4Queue *> queuesMap;
 
-    int _ipId;
-    AddrRange _mmioRange;
-
     bool isSDMAQueue(PM4MapQueues *pkt);
     void mapHostQueue(PM4Queue *q, PM4MapQueues *pkt);
     void mapDeviceQueue(PM4Queue *q, PM4MapQueues *pkt);
@@ -71,7 +67,7 @@ class PM4PacketProcessor : public DmaVirtDevice
 
     /*
      * gem5 uses partial MQD for PM4 queues. It begin 96 dwords from the
-     * start of the full MQD structure. See src/dev/amdgpu/pm4_queues.hh.
+     * start of the full MQD structure. See src/dev/amdgpu/mes/pm4_queues.hh.
      */
     static constexpr int pm4MqdOffset = 96 * sizeof(uint32_t);
 
@@ -83,24 +79,8 @@ class PM4PacketProcessor : public DmaVirtDevice
     /**
      * Inherited methods.
      */
-    Tick
-    write(PacketPtr pkt) override
-    {
-        return 0;
-    }
-    Tick
-    read(PacketPtr pkt) override
-    {
-        return 0;
-    }
-    AddrRangeList getAddrRanges() const override;
     void serialize(CheckpointOut &cp) const override;
     void unserialize(CheckpointIn &cp) override;
-
-    /**
-     * Method for functional translation.
-     */
-    TranslationGenPtr translate(Addr vaddr, Addr size) override;
 
     uint32_t
     getKiqDoorbellOffset()
@@ -113,13 +93,12 @@ class PM4PacketProcessor : public DmaVirtDevice
         return pq.doorbellOffset;
     }
 
-    Addr getGARTAddr(Addr addr) const;
-
     /**
      * Based on an offset communicated through doorbell write, the
      * PM4PacketProcessor identifies which queue needs processing.
      */
-    PM4Queue *getQueue(Addr offset, bool gfx = false);
+    MESQueue *getQueue(Addr offset, bool gfx = false) override;
+
     /**
      * The first graphics queue, the Primary Queueu a.k.a. RB0, needs to be
      * mapped since all queue details are communicated through MMIOs to
@@ -143,7 +122,7 @@ class PM4PacketProcessor : public DmaVirtDevice
      * This method start processing a PM4Queue from the current read pointer
      * to the newly communicated write pointer (i.e., wptrOffset).
      */
-    void process(PM4Queue *q, Addr wptrOffset);
+    void process(MESQueue *q, Addr wptrOffset) override;
 
     /**
      * Update read index on doorbell rings. We use write index, however read
@@ -151,17 +130,23 @@ class PM4PacketProcessor : public DmaVirtDevice
      * previous read index when a queue is remapped. The remapped queue will
      * read from the previous read index rather than reset to zero.
      */
-    void updateReadIndex(Addr offset, uint64_t rd_idx);
+    void updateReadIndex(Addr offset, uint64_t rd_idx) override;
 
     /**
      * This method decodes the next packet in a PM4Queue.
      */
     void decodeNext(PM4Queue *q);
+
     /**
      * This method calls other PM4 packet processing methods based on the
      * header of a PM4 packet.
      */
     void decodeHeader(PM4Queue *q, PM4Header header);
+
+    /**
+     * Id to use to clear interrupt requests.
+     */
+    int getIHClientId();
 
     /* Methods that implement PM4 packets */
     void writeData(PM4Queue *q, PM4WriteData *pkt, PM4Header header);
@@ -188,7 +173,7 @@ class PM4PacketProcessor : public DmaVirtDevice
     void queryStatusDone(PM4Queue *q, PM4QueryStatus *pkt);
 
     /* Methods that implement MMIO regs */
-    void writeMMIO(PacketPtr pkt, Addr mmio_offset);
+    void writeMMIO(PacketPtr pkt, Addr mmio_offset) override;
 
     void setHqdVmid(uint32_t data);
     void setHqdActive(uint32_t data);
@@ -217,19 +202,8 @@ class PM4PacketProcessor : public DmaVirtDevice
     void setRbDoorbellCntrl(uint32_t data);
     void setRbDoorbellRangeLo(uint32_t data);
     void setRbDoorbellRangeHi(uint32_t data);
-
-    int
-    getIpId() const
-    {
-        return _ipId;
-    }
-    AddrRange
-    getMMIORange() const
-    {
-        return _mmioRange;
-    }
 };
 
 } // namespace gem5
 
-#endif //__DEV_AMDGPU_PM4_PACKET_PROCESSOR__
+#endif //__DEV_AMDGPU_MES_PM4_PACKET_PROCESSOR__

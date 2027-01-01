@@ -94,6 +94,7 @@ class GPUCommandProcessor : public DmaVirtDevice
         Addr host_pkt_addr = 0;
         PacketPtr readPkt = nullptr;
         HSAQueueEntry *task = nullptr;
+        HSADispatchParams params;
     };
 
     std::list<struct KernelDispatchData> kernelDispatchList;
@@ -112,11 +113,19 @@ class GPUCommandProcessor : public DmaVirtDevice
                                 Addr host_pkt_addr);
     void submitDispatchPkt(void *raw_pkt, uint32_t queue_id,
                            Addr host_pkt_addr);
+    void submitExtDispatchPkt(void *raw_pkt, uint32_t queue_id,
+                              Addr host_pkt_addr);
+    // Shared tail of the dispatch paths: fetch the code object and launch the
+    // kernel using the already-decoded dispatch params.
+    void issueKernelDispatch(void *raw_pkt, uint32_t queue_id,
+                             Addr host_pkt_addr,
+                             const HSADispatchParams &params);
     void submitVendorPkt(void *raw_pkt, uint32_t queue_id, Addr host_pkt_addr);
     void attachDriver(GPUComputeDriver *driver);
 
     void dispatchKernelObject(AMDKernelCode *akc, void *raw_pkt,
-                              uint32_t queue_id, Addr host_pkt_addr);
+                              uint32_t queue_id, Addr host_pkt_addr,
+                              const HSADispatchParams &params);
     void dispatchPkt(HSAQueueEntry *task);
     void signalWakeupEvent(uint32_t event_id);
 
