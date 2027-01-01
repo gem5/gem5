@@ -101,6 +101,11 @@ m5.stats.prepare()
 # The default port stalls the generator on the fourth request. The
 # selective port must have seen the cold request by now.
 assert system.cpu.resolveStat("numPackets").value == (6 if selective else 4)
+# Both modes complete the warm-up read. Only selective admission lets
+# the hot read return before either outstanding miss completes.
+reads = system.cpu.resolveStat("totalReads").value
+expected = 2 if selective else 1
+assert reads == expected, f"185 ns: expected {expected} reads, got {reads}"
 for stat, expected in (
     ("ReadReq.hits", int(selective)),
     ("ReadReq.mshrHits", int(selective)),

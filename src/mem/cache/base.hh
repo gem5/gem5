@@ -976,7 +976,7 @@ class BaseCache : public ClockedObject
     uint8_t blocked;
 
     /** Charge a continuous blocked interval to the cause that began it. */
-    BlockedCause initialBlockedCause;
+    BlockedCause initialBlockedCause = Blocked_NoMSHRs;
 
     /** Increasing order number assigned to each incoming request. */
     uint64_t order;
@@ -1099,12 +1099,12 @@ class BaseCache : public ClockedObject
         /** The average miss latency for all misses. */
         statistics::Formula overallAvgMissLatency;
 
-        /** The total number of cycles blocked for each blocked cause. */
+        /** Blocked cycles grouped by the cause that began each interval. */
         statistics::Vector blockedCycles;
-        /** The number of times this cache blocked for each blocked cause. */
+        /** Number of blocked intervals grouped by their initial cause. */
         statistics::Vector blockedCauses;
 
-        /** The average number of cycles blocked for each blocked cause. */
+        /** Mean duration of blocked intervals by initial cause. */
         statistics::Formula avgBlocked;
 
         /** Number of blocks written back per thread. */
