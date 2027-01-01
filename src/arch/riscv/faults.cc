@@ -197,7 +197,7 @@ RiscvFault::invoke(ThreadContext *tc, const StaticInstPtr &inst)
                 tc->setMiscReg(MISCREG_VSSTATUS, vsstatus);
 
                 // Paragraph 8.2.2 RISCV Privileged Spec 20211203
-                switch (_code) {
+                switch (isInterrupt() ? static_cast<int>(_code) : -1) {
                     case INT_SOFTWARE_VIRTUAL_SUPER:
                         _code = INT_SOFTWARE_SUPER;
                         break;
