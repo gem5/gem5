@@ -89,6 +89,7 @@
 #include <limits>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "arch/generic/tlb.hh"
 #include "base/intmath.hh"
@@ -114,6 +115,7 @@
 #include "sim/syscall_emul_buf.hh"
 #include "sim/syscall_return.hh"
 #include "sim/system.hh"
+#include "sim/vma.hh"
 
 #if defined(__APPLE__) && defined(__MACH__) && !defined(CMSG_ALIGN)
 #define CMSG_ALIGN(len) (((len) + sizeof(size_t) - 1) & ~(sizeof(size_t) - 1))
@@ -1004,9 +1006,13 @@ getcwdFunc(SyscallDesc *desc, ThreadContext *tc,
         }
     }
 
-    buf.copyOut(SETranslatingPortProxy(tc));
-
-    return (result == -1) ? -errno : result;
+    if (result == -1) {
+        return -errno;
+    }
+    if (!buf.tryCopyOut(SETranslatingPortProxy(tc), result)) {
+        return -EFAULT;
+    }
+    return result;
 }
 
 /// Target lseek() handler
@@ -2102,6 +2108,13 @@ readvFunc(SyscallDesc *desc, ThreadContext *tc,
 }
 
 /// Target writev() handler.
+inline bool
+isRegularFileFD(int sim_fd)
+{
+    struct stat st;
+    return fstat(sim_fd, &st) == 0 && S_ISREG(st.st_mode);
+}
+
 template <class OS>
 SyscallReturn
 writevFunc(SyscallDesc *desc, ThreadContext *tc,
@@ -2119,24 +2132,74 @@ writevFunc(SyscallDesc *desc, ThreadContext *tc,
     }
 
     SETranslatingPortProxy prox(tc);
-    auto hiov = std::make_unique<struct iovec[]>(count);
+    std::vector<typename OS::tgt_iovec> tiovs(count);
     for (typename OS::size_t i = 0; i < count; ++i) {
-        typename OS::tgt_iovec tiov;
-
-        prox.readBlob(tiov_base + i*sizeof(typename OS::tgt_iovec),
-                      &tiov, sizeof(typename OS::tgt_iovec));
-        hiov[i].iov_len = gtoh(tiov.iov_len, OS::byteOrder);
-        hiov[i].iov_base = new char [hiov[i].iov_len];
-        prox.readBlob(gtoh(tiov.iov_base, OS::byteOrder), hiov[i].iov_base,
-                      hiov[i].iov_len);
+        if (!prox.tryReadBlob(tiov_base + i * sizeof(typename OS::tgt_iovec),
+                              &tiovs[i], sizeof(typename OS::tgt_iovec))) {
+            return -EFAULT;
+        }
     }
 
-    int result = writev(sim_fd, hiov.get(), count);
+    const bool reg_file = isRegularFileFD(sim_fd);
+    auto hiov = std::make_unique<struct iovec[]>(count);
+    std::vector<std::unique_ptr<char[]>> buffers(count);
+    typename OS::size_t valid_count = 0;
+    size_t total_bytes = 0;
+    for (typename OS::size_t i = 0; i < count; ++i) {
+        const Addr iov_base = gtoh(tiovs[i].iov_base, OS::byteOrder);
+        const size_t iov_len = gtoh(tiovs[i].iov_len, OS::byteOrder);
+        if (!iov_len) {
+            hiov[valid_count].iov_base = nullptr;
+            hiov[valid_count].iov_len = 0;
+            ++valid_count;
+            continue;
+        }
 
-    for (typename OS::size_t i = 0; i < count; ++i)
-        delete [] (char *)hiov[i].iov_base;
+        size_t copy_len = iov_len;
+        if (reg_file) {
+            copy_len = p->memState->readablePrefix(iov_base, iov_len);
+            if (!copy_len) {
+                if (!total_bytes) {
+                    return -EFAULT;
+                }
+                break;
+            }
+        }
+
+        buffers[valid_count] = std::make_unique<char[]>(copy_len);
+        hiov[valid_count].iov_base = buffers[valid_count].get();
+        hiov[valid_count].iov_len = copy_len;
+        if (!prox.tryReadBlob(iov_base, hiov[valid_count].iov_base,
+                              copy_len)) {
+            if (!reg_file || !total_bytes) {
+                return -EFAULT;
+            }
+            break;
+        }
+        total_bytes += copy_len;
+        ++valid_count;
+        if (copy_len < iov_len) {
+            break;
+        }
+    }
+
+    ssize_t result = writev(sim_fd, hiov.get(), valid_count);
 
     return (result == -1) ? -errno : result;
+}
+
+template <class OS>
+constexpr auto
+getTargetMmapSigbus(int) -> decltype(OS::TGT_MMAP_SIGBUS)
+{
+    return OS::TGT_MMAP_SIGBUS;
+}
+
+template <class OS>
+constexpr int
+getTargetMmapSigbus(...)
+{
+    return 0;
 }
 
 /// Target mmap() handler.
@@ -2187,7 +2250,8 @@ mmapFunc(SyscallDesc *desc, ThreadContext *tc,
 
     length = roundUp(length, page_bytes);
 
-    int sim_fd = -1;
+    std::shared_ptr<MappedFileBacking> backing;
+    int bus_signal = 0;
     if (!(tgt_flags & OS::TGT_MAP_ANONYMOUS)) {
         std::shared_ptr<FDEntry> fdep = (*p->fds)[tgt_fd];
 
@@ -2201,7 +2265,15 @@ mmapFunc(SyscallDesc *desc, ThreadContext *tc,
         auto ffdp = std::dynamic_pointer_cast<FileFDEntry>(fdep);
         if (!ffdp)
             return -EBADF;
-        sim_fd = ffdp->getSimFD();
+
+        int error = 0;
+        backing = ffdp->getMmapBacking(error);
+        if (!backing) {
+            return -error;
+        }
+        if (backing->isRegularFile()) {
+            bus_signal = getTargetMmapSigbus<OS>(0);
+        }
 
         /**
          * Maintain the symbol table for dynamic executables.
@@ -2277,7 +2349,8 @@ mmapFunc(SyscallDesc *desc, ThreadContext *tc,
      * Setup the correct VMA for this region.  The physical pages will be
      * mapped lazily.
      */
-    p->memState->mapRegion(start, length, region_name, sim_fd, offset);
+    p->memState->mapRegion(start, length, region_name, backing, offset,
+                           bus_signal);
 
     return (Addr)start;
 }
@@ -2295,13 +2368,23 @@ pread64Func(SyscallDesc *desc, ThreadContext *tc,
         return -EBADF;
     int sim_fd = ffdp->getSimFD();
 
+    // pread does not advance the file offset. Check only bytes returned.
     BufferArg bufArg(bufPtr, nbytes);
+    const ssize_t bytes_read =
+        pread(sim_fd, bufArg.bufferPtr(), nbytes, offset);
+    if (bytes_read == -1) {
+        return -errno;
+    }
+    if (!bytes_read) {
+        return 0;
+    }
 
-    int bytes_read = pread(sim_fd, bufArg.bufferPtr(), nbytes, offset);
-
-    bufArg.copyOut(SETranslatingPortProxy(tc));
-
-    return (bytes_read == -1) ? -errno : bytes_read;
+    SETranslatingPortProxy proxy(tc);
+    const auto bytes = p->memState->writablePrefix(bufPtr, bytes_read);
+    if (!bytes || !bufArg.tryCopyOut(proxy, bytes)) {
+        return -EFAULT;
+    }
+    return bytes;
 }
 
 template <class OS>
@@ -2317,10 +2400,20 @@ pwrite64Func(SyscallDesc *desc, ThreadContext *tc,
         return -EBADF;
     int sim_fd = ffdp->getSimFD();
 
-    BufferArg bufArg(bufPtr, nbytes);
-    bufArg.copyIn(SETranslatingPortProxy(tc));
+    uint64_t bytes = nbytes;
+    if (nbytes && isRegularFileFD(sim_fd)) {
+        bytes = p->memState->readablePrefix(bufPtr, nbytes);
+        if (!bytes) {
+            return -EFAULT;
+        }
+    }
 
-    int bytes_written = pwrite(sim_fd, bufArg.bufferPtr(), nbytes, offset);
+    BufferArg bufArg(bufPtr, bytes);
+    if (!bufArg.tryCopyIn(SETranslatingPortProxy(tc))) {
+        return -EFAULT;
+    }
+
+    ssize_t bytes_written = pwrite(sim_fd, bufArg.bufferPtr(), bytes, offset);
 
     return (bytes_written == -1) ? -errno : bytes_written;
 }
@@ -3008,20 +3101,51 @@ readFunc(SyscallDesc *desc, ThreadContext *tc,
         return -EBADF;
     int sim_fd = hbfdp->getSimFD();
 
-    struct pollfd pfd;
-    pfd.fd = sim_fd;
-    pfd.events = POLLIN | POLLPRI;
-    if ((poll(&pfd, 1, 0) == 0)
-        && !(hbfdp->getFlags() & OS::TGT_O_NONBLOCK))
+    struct pollfd pfd = {sim_fd, POLLIN | POLLPRI, 0};
+    const int ready = poll(&pfd, 1, 0);
+    if (ready < 0) {
+        return -errno;
+    }
+    if (!ready && !(hbfdp->getFlags() & OS::TGT_O_NONBLOCK)) {
         return SyscallReturn::retry();
+    }
 
-    BufferArg buf_arg(buf_ptr, nbytes);
-    int bytes_read = read(sim_fd, buf_arg.bufferPtr(), nbytes);
+    SETranslatingPortProxy proxy(tc);
+    const auto bytes = p->memState->writablePrefix(buf_ptr, nbytes);
+    BufferArg buf_arg(buf_ptr, bytes);
+    ssize_t bytes_read;
+    if (bytes < nbytes && std::dynamic_pointer_cast<PipeFDEntry>(hbfdp)) {
+        // Let the host pipe decide which whole buffers precede the
+        // fault. A one-byte inaccessible tail models the first bad
+        // guest byte without exposing any guest pointer to the host.
+        iovec iov[] = {{buf_arg.bufferPtr(), static_cast<size_t>(bytes)},
+                       {nullptr, 1}};
+        bytes_read = readv(sim_fd, iov, 2);
+    } else if (!bytes && nbytes) {
+        // A read at EOF does not touch the destination.
+        if (std::dynamic_pointer_cast<FileFDEntry>(hbfdp)) {
+            const off_t pos = lseek(sim_fd, 0, SEEK_CUR);
+            char byte;
+            if (pos >= 0) {
+                const ssize_t n = pread(sim_fd, &byte, 1, pos);
+                if (n <= 0) {
+                    return n == 0 ? 0 : -errno;
+                }
+            }
+        }
+        return -EFAULT;
+    } else {
+        bytes_read = read(sim_fd, buf_arg.bufferPtr(), bytes);
+    }
 
-    if (bytes_read > 0)
-        buf_arg.copyOut(SETranslatingPortProxy(tc));
+    if (bytes_read == -1) {
+        return -errno;
+    }
+    if (bytes_read > 0 && !buf_arg.tryCopyOut(proxy, bytes_read)) {
+        return -EFAULT;
+    }
 
-    return (bytes_read == -1) ? -errno : bytes_read;
+    return bytes_read;
 }
 
 template <class OS>
@@ -3036,8 +3160,18 @@ writeFunc(SyscallDesc *desc, ThreadContext *tc,
         return -EBADF;
     int sim_fd = hbfdp->getSimFD();
 
-    BufferArg buf_arg(buf_ptr, nbytes);
-    buf_arg.copyIn(SETranslatingPortProxy(tc));
+    uint64_t bytes = nbytes;
+    if (nbytes && isRegularFileFD(sim_fd)) {
+        bytes = p->memState->readablePrefix(buf_ptr, nbytes);
+        if (!bytes) {
+            return -EFAULT;
+        }
+    }
+
+    BufferArg buf_arg(buf_ptr, bytes);
+    if (!buf_arg.tryCopyIn(SETranslatingPortProxy(tc))) {
+        return -EFAULT;
+    }
 
     struct pollfd pfd;
     pfd.fd = sim_fd;
@@ -3055,7 +3189,7 @@ writeFunc(SyscallDesc *desc, ThreadContext *tc,
             return SyscallReturn::retry();
     }
 
-    int bytes_written = write(sim_fd, buf_arg.bufferPtr(), nbytes);
+    ssize_t bytes_written = write(sim_fd, buf_arg.bufferPtr(), bytes);
 
     if (bytes_written != -1)
         fsync(sim_fd);
@@ -3466,8 +3600,9 @@ getrandomFunc(SyscallDesc *desc, ThreadContext *tc,
     for (int i = 0; i < count; ++i) {
         buf[i] = se_prng->random<uint8_t>();
     }
-    buf.copyOut(proxy);
-
+    if (count && !buf.tryCopyOut(proxy, count)) {
+        return -EFAULT;
+    }
     return count;
 }
 

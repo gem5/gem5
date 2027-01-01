@@ -78,6 +78,16 @@ class BaseBufferArg
      * copy data into simulator space (read from target memory)
      */
     bool
+    tryCopyIn(const PortProxy &memproxy)
+    {
+        return memproxy.tryReadBlob(addr, bufPtr, size);
+    }
+
+    /**
+     * copy data into simulator space (read from target memory),
+     * requiring the target memory to be accessible.
+     */
+    bool
     copyIn(const PortProxy &memproxy)
     {
         memproxy.readBlob(addr, bufPtr, size);
@@ -92,6 +102,12 @@ class BaseBufferArg
     {
         memproxy.writeBlob(addr, bufPtr, size);
         return true;    // no EFAULT detection for now
+    }
+
+    bool
+    tryCopyOut(const PortProxy &memproxy, uint64_t bytes)
+    {
+        return memproxy.tryWriteBlob(addr, bufPtr, bytes);
     }
 
   protected:
