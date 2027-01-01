@@ -389,6 +389,7 @@ Gicv3Redistributor::write(Addr addr, uint64_t data, size_t size,
     if (GICR_IPRIORITYR.contains(addr)) { // Interrupt Priority Registers
         int first_intid = addr - GICR_IPRIORITYR.start();
 
+        bool changed = false;
         for (int i = 0, int_id = first_intid; i < size; i++, int_id++) {
             uint8_t prio = bits(data, (i + 1) * 8 - 1, (i * 8));
 
@@ -402,21 +403,35 @@ Gicv3Redistributor::write(Addr addr, uint64_t data, size_t size,
                 }
             }
 
-            irqPriority[int_id] = prio;
+            if (irqPriority[int_id] != prio) {
+                irqPriority[int_id] = prio;
+                changed = true;
+            }
             DPRINTF(GIC, "Gicv3Redistributor::write(): "
                     "int_id %d priority %d\n", int_id, irqPriority[int_id]);
         }
 
+        if (changed) {
+            updateDistributor();
+        }
         return;
     }
 
     switch (addr) {
       case GICR_CTLR: {
+          const bool old_enable_lpis = EnableLPIs;
+          const bool old_dpg1s = DPG1S;
+          const bool old_dpg1ns = DPG1NS;
+          const bool old_dpg0 = DPG0;
           // GICR_TYPER.LPIS is 0 so EnableLPIs is RES0
           EnableLPIs = data & GICR_CTLR_ENABLE_LPIS;
           DPG1S = data & GICR_CTLR_DPG1S;
           DPG1NS = data & GICR_CTLR_DPG1NS;
           DPG0 = data & GICR_CTLR_DPG0;
+          if (EnableLPIs != old_enable_lpis || DPG1S != old_dpg1s ||
+              DPG1NS != old_dpg1ns || DPG0 != old_dpg0) {
+              updateDistributor();
+          }
           break;
       }
 
@@ -441,61 +456,88 @@ Gicv3Redistributor::write(Addr addr, uint64_t data, size_t size,
         break;
       }
 
-      case GICR_IGROUPR0: // Interrupt Group Register 0
-        if (!distributor->DS && !is_secure_access) {
-            // RAZ/WI for non-secure accesses
-            return;
-        }
+      case GICR_IGROUPR0: { // Interrupt Group Register 0
+          if (!distributor->DS && !is_secure_access) {
+              // RAZ/WI for non-secure accesses
+              return;
+          }
 
-        for (int int_id = 0; int_id < 8 * size; int_id++) {
-            irqGroup[int_id] = data & (1 << int_id) ? 1 : 0;
-            DPRINTF(GIC, "Gicv3Redistributor::write(): "
-                    "int_id %d group %d\n", int_id, irqGroup[int_id]);
-        }
+          bool changed = false;
+          for (int int_id = 0; int_id < 8 * size; int_id++) {
+              uint8_t new_group = data & (1 << int_id) ? 1 : 0;
+              if (irqGroup[int_id] != new_group) {
+                  irqGroup[int_id] = new_group;
+                  changed = true;
+              }
+              DPRINTF(GIC,
+                      "Gicv3Redistributor::write(): "
+                      "int_id %d group %d\n",
+                      int_id, irqGroup[int_id]);
+          }
 
-        break;
+          if (changed) {
+              updateDistributor();
+          }
+          break;
+      }
 
-      case GICR_ISENABLER0: // Interrupt Set-Enable Register 0
-        for (int int_id = 0; int_id < 8 * size; int_id++) {
-            if (!distributor->DS && !is_secure_access) {
-                // RAZ/WI for non-secure accesses for secure interrupts
-                if (getIntGroup(int_id) != Gicv3::G1NS) {
-                    continue;
-                }
-            }
+      case GICR_ISENABLER0: { // Interrupt Set-Enable Register 0
+          bool changed = false;
+          for (int int_id = 0; int_id < 8 * size; int_id++) {
+              if (!distributor->DS && !is_secure_access) {
+                  // RAZ/WI for non-secure accesses for secure interrupts
+                  if (getIntGroup(int_id) != Gicv3::G1NS) {
+                      continue;
+                  }
+              }
 
-            bool enable = data & (1 << int_id) ? 1 : 0;
+              bool enable = data & (1 << int_id) ? 1 : 0;
 
-            if (enable) {
-                irqEnabled[int_id] = true;
-            }
+              if (enable && !irqEnabled[int_id]) {
+                  irqEnabled[int_id] = true;
+                  changed = true;
+              }
 
-            DPRINTF(GIC, "Gicv3Redistributor::write(): "
-                    "int_id %d enable %i\n", int_id, irqEnabled[int_id]);
-        }
+              DPRINTF(GIC,
+                      "Gicv3Redistributor::write(): "
+                      "int_id %d enable %i\n",
+                      int_id, irqEnabled[int_id]);
+          }
 
-        break;
+          if (changed) {
+              updateDistributor();
+          }
+          break;
+      }
 
-      case GICR_ICENABLER0: // Interrupt Clear-Enable Register 0
-        for (int int_id = 0; int_id < 8 * size; int_id++) {
-            if (!distributor->DS && !is_secure_access) {
-                // RAZ/WI for non-secure accesses for secure interrupts
-                if (getIntGroup(int_id) != Gicv3::G1NS) {
-                    continue;
-                }
-            }
+      case GICR_ICENABLER0: { // Interrupt Clear-Enable Register 0
+          bool changed = false;
+          for (int int_id = 0; int_id < 8 * size; int_id++) {
+              if (!distributor->DS && !is_secure_access) {
+                  // RAZ/WI for non-secure accesses for secure interrupts
+                  if (getIntGroup(int_id) != Gicv3::G1NS) {
+                      continue;
+                  }
+              }
 
-            bool disable = data & (1 << int_id) ? 1 : 0;
+              bool disable = data & (1 << int_id) ? 1 : 0;
 
-            if (disable) {
-                irqEnabled[int_id] = false;
-            }
+              if (disable && irqEnabled[int_id]) {
+                  irqEnabled[int_id] = false;
+                  changed = true;
+              }
 
-            DPRINTF(GIC, "Gicv3Redistributor::write(): "
-                    "int_id %d enable %i\n", int_id, irqEnabled[int_id]);
-        }
+              DPRINTF(GIC,
+                      "Gicv3Redistributor::write(): "
+                      "int_id %d enable %i\n",
+                      int_id, irqEnabled[int_id]);
+          }
 
-        break;
+          if (changed) {
+              updateDistributor();
+          }
+          break;
+      }
 
       case GICR_ISPENDR0: // Interrupt Set-Pending Register 0
         for (int int_id = 0; int_id < 8 * size; int_id++) {
@@ -520,69 +562,92 @@ Gicv3Redistributor::write(Addr addr, uint64_t data, size_t size,
         updateDistributor();
         break;
 
-      case GICR_ICPENDR0:// Interrupt Clear-Pending Register 0
-        for (int int_id = 0; int_id < 8 * size; int_id++) {
-            if (!distributor->DS && !is_secure_access) {
-                // RAZ/WI for non-secure accesses for secure interrupts
-                if (getIntGroup(int_id) != Gicv3::G1NS) {
-                    continue;
-                }
-            }
+      case GICR_ICPENDR0: { // Interrupt Clear-Pending Register 0
+          bool changed = false;
+          for (int int_id = 0; int_id < 8 * size; int_id++) {
+              if (!distributor->DS && !is_secure_access) {
+                  // RAZ/WI for non-secure accesses for secure interrupts
+                  if (getIntGroup(int_id) != Gicv3::G1NS) {
+                      continue;
+                  }
+              }
 
-            bool clear = data & (1 << int_id) ? 1 : 0;
+              bool clear = data & (1 << int_id) ? 1 : 0;
 
-            if (clear && treatAsEdgeTriggered(int_id)) {
-                irqPending[int_id] = false;
-            }
-        }
+              if (clear && treatAsEdgeTriggered(int_id) &&
+                  irqPending[int_id]) {
+                  irqPending[int_id] = false;
+                  changed = true;
+              }
+          }
 
-        break;
+          if (changed) {
+              updateDistributor();
+          }
+          break;
+      }
 
-      case GICR_ISACTIVER0: // Interrupt Set-Active Register 0
-        for (int int_id = 0; int_id < 8 * size; int_id++) {
-            if (!distributor->DS && !is_secure_access) {
-                // RAZ/WI for non-secure accesses for secure interrupts
-                if (getIntGroup(int_id) != Gicv3::G1NS) {
-                    continue;
-                }
-            }
+      case GICR_ISACTIVER0: { // Interrupt Set-Active Register 0
+          bool changed = false;
+          for (int int_id = 0; int_id < 8 * size; int_id++) {
+              if (!distributor->DS && !is_secure_access) {
+                  // RAZ/WI for non-secure accesses for secure interrupts
+                  if (getIntGroup(int_id) != Gicv3::G1NS) {
+                      continue;
+                  }
+              }
 
-            bool activate = data & (1 << int_id) ? 1 : 0;
+              bool activate = data & (1 << int_id) ? 1 : 0;
 
-            if (activate) {
-                if (!irqActive[int_id]) {
-                    DPRINTF(GIC, "Gicv3Redistributor::write(): "
-                            "int_id %d active set\n", int_id);
-                }
+              if (activate) {
+                  if (!irqActive[int_id]) {
+                      DPRINTF(GIC,
+                              "Gicv3Redistributor::write(): "
+                              "int_id %d active set\n",
+                              int_id);
+                      changed = true;
+                  }
 
-                irqActive[int_id] = true;
-            }
-        }
+                  irqActive[int_id] = true;
+              }
+          }
 
-        break;
+          if (changed) {
+              updateDistributor();
+          }
+          break;
+      }
 
-      case GICR_ICACTIVER0: // Interrupt Clear-Active Register 0
-        for (int int_id = 0; int_id < 8 * size; int_id++) {
-            if (!distributor->DS && !is_secure_access) {
-                // RAZ/WI for non-secure accesses for secure interrupts
-                if (getIntGroup(int_id) != Gicv3::G1NS) {
-                    continue;
-                }
-            }
+      case GICR_ICACTIVER0: { // Interrupt Clear-Active Register 0
+          bool changed = false;
+          for (int int_id = 0; int_id < 8 * size; int_id++) {
+              if (!distributor->DS && !is_secure_access) {
+                  // RAZ/WI for non-secure accesses for secure interrupts
+                  if (getIntGroup(int_id) != Gicv3::G1NS) {
+                      continue;
+                  }
+              }
 
-            bool clear = data & (1 << int_id) ? 1 : 0;
+              bool clear = data & (1 << int_id) ? 1 : 0;
 
-            if (clear) {
-                if (irqActive[int_id]) {
-                    DPRINTF(GIC, "Gicv3Redistributor::write(): "
-                            "int_id %d active cleared\n", int_id);
-                }
+              if (clear) {
+                  if (irqActive[int_id]) {
+                      DPRINTF(GIC,
+                              "Gicv3Redistributor::write(): "
+                              "int_id %d active cleared\n",
+                              int_id);
+                      changed = true;
+                  }
 
-                irqActive[int_id] = false;
-            }
-        }
+                  irqActive[int_id] = false;
+              }
+          }
 
-        break;
+          if (changed) {
+              updateDistributor();
+          }
+          break;
+      }
 
       case GICR_ICFGR0: // SGI Configuration Register
         // WI
@@ -611,16 +676,19 @@ Gicv3Redistributor::write(Addr addr, uint64_t data, size_t size,
       }
 
       case GICR_IGRPMODR0: { // Interrupt Group Modifier Register 0
-          if (distributor->DS) {
-              // RAZ/WI if secutiry disabled
+          if (distributor->DS || !is_secure_access) {
+              // RAZ/WI if security disabled or non-secure access
           } else {
+              bool changed = false;
               for (int int_id = 0; int_id < 8 * size; int_id++) {
-                  if (!is_secure_access) {
-                      // RAZ/WI for non-secure accesses
-                      continue;
+                  uint8_t new_grpmod = bits(data, int_id);
+                  if (irqGrpmod[int_id] != new_grpmod) {
+                      irqGrpmod[int_id] = new_grpmod;
+                      changed = true;
                   }
-
-                  irqGrpmod[int_id] = bits(data, int_id);
+              }
+              if (changed) {
+                  updateDistributor();
               }
           }
 
@@ -694,12 +762,16 @@ Gicv3Redistributor::write(Addr addr, uint64_t data, size_t size,
         break;
 
       case GICR_INVLPIR: { // Redistributor Invalidate LPI Register
-          // Do nothing: no caching supported
+          if (EnableLPIs) {
+              updateDistributor();
+          }
           break;
       }
 
       case GICR_INVALLR: { // Redistributor Invalidate All Register
-          // Do nothing: no caching supported
+          if (EnableLPIs) {
+              updateDistributor();
+          }
           break;
       }
 
@@ -727,8 +799,9 @@ Gicv3Redistributor::clearPPInt(uint32_t int_id)
     assert((int_id >= Gicv3::SGI_MAX) &&
            (int_id < Gicv3::SGI_MAX + Gicv3::PPI_MAX));
 
-    if (isLevelSensitive(int_id)) {
+    if (isLevelSensitive(int_id) && irqPending[int_id]) {
         irqPending[int_id] = false;
+        updateDistributor();
     }
 }
 
@@ -826,9 +899,8 @@ Gicv3Redistributor::update()
     }
 
     // Check LPIs
-    if (EnableLPIs) {
-
-        const uint32_t largest_lpi_id = 1 << (lpiIDBits + 1);
+    const uint32_t largest_lpi_id = 1U << (lpiIDBits + 1);
+    if (EnableLPIs && largest_lpi_id > SMALLEST_LPI_ID) {
         const uint32_t number_lpis = largest_lpi_id - SMALLEST_LPI_ID + 1;
         const size_t table_size = largest_lpi_id / 8;
         auto lpi_pending_table = std::make_unique<uint8_t[]>(table_size);
