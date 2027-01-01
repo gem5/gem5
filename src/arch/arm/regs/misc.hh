@@ -12,6 +12,7 @@
  * modified or unmodified, in source code or in binary form.
  *
  * Copyright (c) 2009 The Regents of The University of Michigan
+ * Copyright 2026 Google LLC
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without
@@ -702,6 +703,8 @@ namespace ArmISA
         MISCREG_IC_IVAU_Xt,
         MISCREG_DC_CVAC_Xt,
         MISCREG_DC_CVAU_Xt,
+        MISCREG_DC_CVAP_Xt,
+        MISCREG_DC_CVADP_Xt,
         MISCREG_DC_CIVAC_Xt,
         MISCREG_AT_S1E2R_Xt,
         MISCREG_AT_S1E2W_Xt,
@@ -1192,6 +1195,13 @@ namespace ArmISA
         MISCREG_PIR_EL3,
         MISCREG_PIR_EL12,
 
+        // FEAT_LOR
+        MISCREG_LORSA_EL1,
+        MISCREG_LOREA_EL1,
+        MISCREG_LORN_EL1,
+        MISCREG_LORC_EL1,
+        MISCREG_LORID_EL1,
+
         // NUM_PHYS_MISCREGS specifies the number of actual physical
         // registers, not considering the following pseudo-registers
         // (dummy registers), like MISCREG_UNKNOWN, MISCREG_IMPDEF_UNIMPL.
@@ -1225,6 +1235,7 @@ namespace ArmISA
         // PSTATE
         MISCREG_PAN,
         MISCREG_UAO,
+        MISCREG_SSBS,
 
         // Total number of Misc Registers: Physical + Dummy
         NUM_MISCREGS
@@ -1981,6 +1992,8 @@ struct MiscRegNum32
         "ic_ivau_xt",
         "dc_cvac_xt",
         "dc_cvau_xt",
+        "dc_cvap_xt",
+        "dc_cvadp_xt",
         "dc_civac_xt",
         "at_s1e2r_xt",
         "at_s1e2w_xt",
@@ -2458,6 +2471,13 @@ struct MiscRegNum32
         "pir_el3",
         "pir_el12",
 
+        // FEAT_LOR
+        "lorsa_el1",
+        "lorea_el1",
+        "lorn_el1",
+        "lorc_el1",
+        "lorid_el1",
+
         "num_phys_regs",
 
         // Dummy registers
@@ -2480,6 +2500,7 @@ struct MiscRegNum32
         // PSTATE
         "pan",
         "uao",
+        "ssbs",
     };
 
     static_assert(sizeof(miscRegName) / sizeof(*miscRegName) == NUM_MISCREGS,

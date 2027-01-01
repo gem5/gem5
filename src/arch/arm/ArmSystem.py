@@ -78,10 +78,12 @@ class ArmExtension(ScopedEnum):
         "FEAT_HPDS",
         "FEAT_VMID16",
         "FEAT_RDM",
+        "FEAT_LOR",
         "FEAT_FHM",  # Optional in Armv8.1
         # Armv8.2
         "FEAT_SVE",
         "FEAT_UAO",
+        "FEAT_DPB",
         "FEAT_LVA",  # Optional in Armv8.2
         "FEAT_LPA",  # Optional in Armv8.2
         "FEAT_F32MM",  # Optional in Armv8.2
@@ -116,6 +118,10 @@ class ArmExtension(ScopedEnum):
         "FEAT_RNG",
         "FEAT_RNG_TRAP",
         "FEAT_EVT",
+        "FEAT_DPB2",
+        "FEAT_SB",
+        "FEAT_SSBS",
+        "FEAT_SSBS2",
         # Armv8.6
         "FEAT_FGT",
         "FEAT_AFP",  # Optional in Armv8.6
@@ -250,8 +256,10 @@ class ArmDefaultRelease(Armv8):
         "FEAT_HPDS",
         "FEAT_VMID16",
         "FEAT_RDM",
+        "FEAT_LOR",
         # Armv8.2
         "FEAT_UAO",
+        "FEAT_DPB",
         "FEAT_LVA",
         "FEAT_LPA",
         "FEAT_SVE",
@@ -275,6 +283,10 @@ class ArmDefaultRelease(Armv8):
         # Armv8.5
         "FEAT_FLAGM2",
         "FEAT_EVT",
+        "FEAT_DPB2",
+        "FEAT_SB",
+        "FEAT_SSBS",
+        "FEAT_SSBS2",
         # Armv8.6
         "FEAT_FGT",
         # Armv8.7
@@ -310,6 +322,7 @@ class Armv81(Armv8):
         "FEAT_HPDS",
         "FEAT_VMID16",
         "FEAT_RDM",
+        "FEAT_LOR",
         "FEAT_FHM",
     ]
 
@@ -326,6 +339,7 @@ class Armv81(Armv8):
 class Armv82(Armv81):
     extensions = Armv81.extensions + [
         "FEAT_UAO",
+        "FEAT_DPB",
         "FEAT_LVA",
         "FEAT_LPA",
         "FEAT_SVE",
@@ -383,6 +397,10 @@ class Armv85(Armv84):
         "FEAT_RNG",
         "FEAT_RNG_TRAP",
         "FEAT_EVT",
+        "FEAT_DPB2",
+        "FEAT_SB",
+        "FEAT_SSBS",
+        "FEAT_SSBS2",
     ]
 
     @classmethod

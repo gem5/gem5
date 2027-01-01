@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2024 Arm Limited
+ * Copyright 2026 Google LLC
  * All rights reserved
  *
  * The license below extends only to copyright in the software and shall
@@ -67,6 +68,15 @@ struct MpamAccessor
     static const MiscRegIndex el1 = MISCREG_MPAM1_EL1;
     static const MiscRegIndex el2 = MISCREG_MPAM2_EL2;
     static const MiscRegIndex el3 = MISCREG_MPAM3_EL3;
+};
+
+struct SctlrAccessor
+{
+    using type = SCTLR;
+    static const MiscRegIndex el0 = NUM_MISCREGS;
+    static const MiscRegIndex el1 = MISCREG_SCTLR_EL1;
+    static const MiscRegIndex el2 = MISCREG_SCTLR_EL2;
+    static const MiscRegIndex el3 = MISCREG_SCTLR_EL3;
 };
 
 template <typename RegAccessor>

@@ -1,6 +1,7 @@
 // -*- mode:c++ -*-
 
 // Copyright (c) 2011-2013, 2016-2018, 2020-2021, 2023 Arm Limited
+// Copyright 2026 Google LLC
 // All rights reserved
 //
 // The license below extends only to copyright in the software and shall
@@ -230,6 +231,17 @@ let {{
     header_output += BasicDeclare.subst(dmbIop)
     decoder_output += BasicConstructor64.subst(dmbIop)
     exec_output += BasicExecute.subst(dmbIop)
+
+    sbCode = '''
+        if (!HaveExt(xc->tcBase(), ArmExtension::FEAT_SB)) {
+            return std::make_shared<UndefinedInstruction>(machInst, true);
+        }
+    '''
+    sbIop = ArmInstObjParams("sb", "Sb64", "ArmStaticInst", sbCode,
+                             ['IsSerializeAfter'])
+    header_output += BasicDeclare.subst(sbIop)
+    decoder_output += BasicConstructor64.subst(sbIop)
+    exec_output += BasicExecute.subst(sbIop)
 
     clrexIop = ArmInstObjParams("clrex", "Clrex64", "ArmStaticInst",
                                 "LLSCLock = 0;")
