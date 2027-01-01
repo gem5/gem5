@@ -103,12 +103,10 @@ class Plic(PlicBase):
         cpus = self.system.unproxy(self).cpu
         int_extended = list()
         if self.n_contexts != 0:
-            for cpu in cpus:
-                phandle = int_state.phandle(cpu)
+            for context in range(self.n_contexts):
+                phandle = int_state.phandle(cpus[context // 2])
                 int_extended.append(phandle)
-                int_extended.append(0xB)
-                int_extended.append(phandle)
-                int_extended.append(0x9)
+                int_extended.append(0xB if context % 2 == 0 else 0x9)
         elif self.hart_config != "":
             cpu_id = 0
             phandle = int_state.phandle(cpus[cpu_id])

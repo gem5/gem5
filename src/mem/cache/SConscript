@@ -51,6 +51,10 @@ Source('mshr_queue.cc')
 Source('noncoherent_cache.cc')
 Source('write_queue.cc')
 Source('write_queue_entry.cc')
+Source('write_allocator.cc')
+
+GTest('write_allocator.test', 'write_allocator.test.cc', 'write_allocator.cc',
+      with_tag('gem5 simobject'))
 
 DebugFlag('Cache')
 DebugFlag('CacheComp')

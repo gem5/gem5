@@ -256,9 +256,17 @@ class Plic : public PlicBase
     std::vector<uint32_t> pendingPriority;
     // per-context, per-source pendingPriority * enable
     std::vector<std::vector<uint32_t>> effPriority;
-    // per-context last-claimed id
+    // Per-source device line and gateway state. A gateway cannot forward a
+    // second request until the first one has been completed.
+    std::vector<uint32_t> sourceAsserted;
+    std::vector<uint32_t> inService;
+    // Most recently claimed ID, retained for checkpoint compatibility.
+    // This is not a limit on outstanding claims or completion eligibility.
     std::vector<uint32_t> lastID;
     PlicOutput output;
+
+    /** Clear a pending request without changing the device line state. */
+    void clearPending(int src_id);
 
     /**
      * The function for handling context config from params
@@ -301,6 +309,13 @@ class Plic : public PlicBase
      *   output and threshold
      */
     void updateInt();
+
+  protected:
+    /** Deliver a context's external interrupt state to its CPU. */
+    virtual void setInterrupt(int context_id, bool asserted);
+
+    /** Clear a KVM interrupt immediately after a claim, when applicable. */
+    virtual void clearKvmInterrupt(int context_id);
 };
 
 } // namespace gem5

@@ -62,6 +62,18 @@ files live under `tests/pyunit` and run through `tests/run_pyunit.py` from the
 TestLib suite. Broader regression coverage uses TestLib, whose framework is in
 `ext/testlib` and whose suites are mostly under `tests/gem5`.
 
+For SimObject behavior, use a focused C++ GTest as the standard test style:
+construct the implementation from its generated Params, exercise specific
+operations and edge cases, and assert the results. Derive expected results
+from the documented contract, relevant specification, and observable caller
+requirements. Cover normal behavior, boundaries, state transitions, and
+invalid inputs where applicable. Place `*.test.cc` beside the implementation
+and register it with `GTest(...)` in the local SConscript,
+including `with_tag('gem5 simobject')` when it needs SimObject support.
+Keep focused TestLib simulations for behavior that requires a configured
+system or interactions between SimObjects. If direct construction is
+impractical, document the dependency and use the closest focused test.
+
 TestLib suites are tagged by duration. `quick` is the default and is expected
 for most pull requests. `long` covers heavier daily-style validation and runs
 as part of the `daily-tests.yaml` workflow.

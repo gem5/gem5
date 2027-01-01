@@ -95,6 +95,12 @@ Source('physical.cc')
 Source('shared_memory_server.cc')
 Source('simple_mem.cc')
 Source('snoop_filter.cc')
+GTest('snoop_filter.test', 'snoop_filter.test.cc', 'snoop_filter.cc',
+      'port.cc', 'packet.cc', 'packet_queue.cc', 'protocol/atomic.cc',
+      'protocol/timing.cc', 'protocol/functional.cc', '../sim/port.cc',
+      '../sim/bufval.cc', '../base/statistics.cc', '../base/stats/info.cc',
+      '../base/stats/storage.cc',
+      with_tag('gem5 simobject'))
 Source('stack_dist_calc.cc')
 Source('sys_bridge.cc')
 Source('thread_bridge.cc')
@@ -111,6 +117,11 @@ GTest('backdoor_manager.test', 'backdoor_manager.test.cc',
       'backdoor_manager.cc', with_tag('gem5_trace'))
 GTest('translation_gen.test', 'translation_gen.test.cc')
 GTest('request.test', 'request.test.cc')
+GTest('addr_mapper.test', 'addr_mapper.test.cc', 'addr_mapper.cc',
+      'backdoor_manager.cc', 'port.cc', 'packet.cc',
+      'protocol/atomic.cc', 'protocol/timing.cc',
+      'protocol/functional.cc', '../sim/port.cc', '../sim/bufval.cc',
+      with_tag('gem5 simobject'))
 
 Source('translating_port_proxy.cc')
 Source('se_translating_port_proxy.cc')
@@ -134,6 +145,8 @@ if env['HAVE_DRAMSYS']:
 SimObject('MemChecker.py', sim_objects=['MemChecker', 'MemCheckerMonitor'])
 Source('mem_checker.cc')
 Source('mem_checker_monitor.cc')
+GTest('mem_checker.test', 'mem_checker.test.cc', 'mem_checker.cc',
+      with_tag('gem5 simobject'))
 
 DebugFlag('AddrRanges')
 DebugFlag('BaseXBar')

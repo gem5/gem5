@@ -35,6 +35,21 @@ Source('isa_fake.cc')
 Source('dma_device.cc')
 Source('dma_virt_device.cc')
 
+# PIO tests exercise real packet handling on a clocked device. Resolve
+# these paths here so the tests in each subdirectory share the same files.
+pio_test_sources = [
+    File('io_device.cc'), File('pio_test_support.cc'),
+    File('../base/statistics.cc'), File('../base/stats/info.cc'),
+    File('../mem/packet.cc'), File('../mem/packet_queue.cc'),
+    File('../mem/port.cc'), File('../mem/tport.cc'),
+    File('../mem/protocol/atomic.cc'), File('../mem/protocol/functional.cc'),
+    File('../mem/protocol/timing.cc'), File('../sim/bufval.cc'),
+    File('../sim/clock_domain.cc'), File('../sim/clocked_object.cc'),
+    File('../sim/port.cc'), File('../sim/simobject_stats_test.cc'),
+    File('../sim/voltage_domain.cc'), with_tag('gem5 simobject'),
+]
+Export('pio_test_sources')
+
 DebugFlag('IntPin')
 DebugFlag('IsaFake')
 DebugFlag('DMA')

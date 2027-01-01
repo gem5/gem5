@@ -38,6 +38,7 @@
 #ifndef __MEM_ADDR_MAPPER_HH__
 #define __MEM_ADDR_MAPPER_HH__
 
+#include <optional>
 #include <vector>
 
 #include "mem/backdoor_manager.hh"
@@ -80,6 +81,10 @@ class AddrMapper : public SimObject
      * @return the new address (can be unchanged)
      */
     virtual Addr remapAddr(Addr addr) const = 0;
+
+    /** Map a contiguous half-open range for a memory backdoor request. */
+    virtual std::optional<AddrRange>
+    remapBackdoorRange(const AddrRange &range) const = 0;
 
     /**
      * This function returns a backdoor that fulfills the initiator request,
@@ -304,6 +309,9 @@ class RangeAddrMapper : public AddrMapper
     std::vector<AddrRange> remappedRanges;
 
     Addr remapAddr(Addr addr) const override;
+
+    std::optional<AddrRange>
+    remapBackdoorRange(const AddrRange &range) const override;
 
     MemBackdoorPtr getRevertedBackdoor(MemBackdoorPtr &backdoor,
                                        const AddrRange &range) override;

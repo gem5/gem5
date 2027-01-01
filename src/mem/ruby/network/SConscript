@@ -58,6 +58,18 @@ SimObject('Network.py', sim_objects=['RubyNetwork'])
 Source('BasicLink.cc')
 Source('BasicRouter.cc')
 Source('MessageBuffer.cc')
+GTest('MessageBuffer.test', 'MessageBuffer.test.cc', 'MessageBuffer.cc',
+      '../common/Consumer.cc', '../../port.cc', '../../packet.cc',
+      '../../protocol/timing.cc', '../../protocol/functional.cc',
+      '../../../sim/port.cc', '../../../sim/bufval.cc',
+      '../../../base/random.cc',
+      '../../../base/statistics.cc',
+      '../../../base/stats/info.cc', '../../../base/stats/storage.cc',
+      '../../../sim/clock_domain.cc', '../../../sim/clocked_object.cc',
+      '../../../sim/voltage_domain.cc', '../../../sim/power/power_model.cc',
+      '../../../sim/power_state.cc',
+      '../../../sim/power_domain.cc',
+      with_tag('gem5 simobject'))
 Source('Network.cc')
 Source('RouteProfiler.cc')
 Source('Topology.cc')

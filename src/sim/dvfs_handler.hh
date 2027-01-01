@@ -228,13 +228,17 @@ class DVFSHandler : public SimObject
      */
     struct UpdateEvent : public Event
     {
-        UpdateEvent() : Event(DVFS_Update_Pri), domainIDToSet(0),
-                        perfLevelToSet(0) {}
+        UpdateEvent()
+            : Event(DVFS_Update_Pri),
+              dvfsHandler(nullptr),
+              domainIDToSet(0),
+              perfLevelToSet(0)
+        {}
 
         /**
-         * Static pointer to the single DVFS hander for all the update events
+         * Handler that owns this event and its target domain.
          */
-        static DVFSHandler *dvfsHandler;
+        DVFSHandler *dvfsHandler;
 
         /**
          * ID of the domain that will be changed by the in-flight event

@@ -88,9 +88,13 @@ void
 AddrMapper::recvMemBackdoorReq(const MemBackdoorReq &req,
                                MemBackdoorPtr &backdoor)
 {
-    AddrRange remapped_req_range = AddrRange(remapAddr(req.range().start()),
-                                             remapAddr(req.range().end()));
-    MemBackdoorReq remapped_req(remapped_req_range, req.flags());
+    const auto remapped_range = remapBackdoorRange(req.range());
+    if (!remapped_range) {
+        backdoor = nullptr;
+        return;
+    }
+
+    MemBackdoorReq remapped_req(*remapped_range, req.flags());
     memSidePort.sendMemBackdoorReq(remapped_req, backdoor);
     if (backdoor != nullptr) {
         backdoor = getRevertedBackdoor(backdoor, req.range());
@@ -134,10 +138,10 @@ bool
 AddrMapper::recvTimingReq(PacketPtr pkt)
 {
     Addr orig_addr = pkt->getAddr();
-    bool needsResponse = pkt->needsResponse();
-    bool cacheResponding = pkt->cacheResponding();
+    const bool needs_sender_state =
+        pkt->needsResponse() && !pkt->cacheResponding();
 
-    if (needsResponse && !cacheResponding) {
+    if (needs_sender_state) {
         pkt->pushSenderState(new AddrMapperSenderState(orig_addr));
     }
 
@@ -150,7 +154,7 @@ AddrMapper::recvTimingReq(PacketPtr pkt)
     if (!successful) {
         pkt->setAddr(orig_addr);
 
-        if (needsResponse) {
+        if (needs_sender_state) {
             delete pkt->popSenderState();
         }
     }
@@ -259,11 +263,60 @@ RangeAddrMapper::remapAddr(Addr addr) const
     return addr;
 }
 
+std::optional<AddrRange>
+RangeAddrMapper::remapBackdoorRange(const AddrRange &range) const
+{
+    if (!range.valid() || range.size() == 0 || range.interleaved() ||
+        range.isSparse()) {
+        return std::nullopt;
+    }
+
+    for (size_t i = 0; i < originalRanges.size(); ++i) {
+        const auto &original = originalRanges[i];
+        const auto &remapped = remappedRanges[i];
+        if (!original.contains(range.start())) {
+            continue;
+        }
+        if (original.interleaved() || original.isSparse() ||
+            remapped.interleaved() || remapped.isSparse() ||
+            range.end() > original.end()) {
+            return std::nullopt;
+        }
+
+        // An earlier overlapping range takes precedence for point accesses,
+        // so this range cannot be represented by a single offset mapping.
+        for (size_t previous = 0; previous < i; ++previous) {
+            if (originalRanges[previous].intersects(range)) {
+                return std::nullopt;
+            }
+        }
+
+        const Addr mapped_start =
+            remapped.start() + (range.start() - original.start());
+        return AddrRange(mapped_start, mapped_start + range.size());
+    }
+
+    // Addresses outside every mapped window retain their original address.
+    // A range that only partly overlaps a window cannot be one backdoor.
+    for (const auto &original : originalRanges) {
+        if (original.intersects(range)) {
+            return std::nullopt;
+        }
+    }
+    return range;
+}
+
 MemBackdoorPtr
 RangeAddrMapper::getRevertedBackdoor(MemBackdoorPtr &backdoor,
                                      const AddrRange &range)
 {
-    return backdoorManager.getRevertedBackdoor(backdoor, range);
+    for (const auto &original : originalRanges) {
+        if (original.contains(range.start())) {
+            return backdoorManager.getRevertedBackdoor(backdoor, range);
+        }
+    }
+    // No mapping was applied to a request outside all configured ranges.
+    return backdoor;
 }
 
 AddrRangeList

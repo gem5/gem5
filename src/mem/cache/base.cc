@@ -2789,38 +2789,4 @@ BaseCache::MemSidePort::MemSidePort(const std::string &_name,
 {
 }
 
-void
-WriteAllocator::updateMode(Addr write_addr, unsigned write_size,
-                           Addr blk_addr)
-{
-    // check if we are continuing where the last write ended
-    if (nextAddr == write_addr) {
-        delayCtr[blk_addr] = delayThreshold;
-        // stop if we have already saturated
-        if (mode != WriteMode::NO_ALLOCATE) {
-            byteCount += write_size;
-            // switch to streaming mode if we have passed the lower
-            // threshold
-            if (mode == WriteMode::ALLOCATE &&
-                byteCount > coalesceLimit) {
-                mode = WriteMode::COALESCE;
-                DPRINTF(Cache, "Switched to write coalescing\n");
-            } else if (mode == WriteMode::COALESCE &&
-                       byteCount > noAllocateLimit) {
-                // and continue and switch to non-allocating mode if we
-                // pass the upper threshold
-                mode = WriteMode::NO_ALLOCATE;
-                DPRINTF(Cache, "Switched to write-no-allocate\n");
-            }
-        }
-    } else {
-        // we did not see a write matching the previous one, start
-        // over again
-        byteCount = write_size;
-        mode = WriteMode::ALLOCATE;
-        resetDelay(blk_addr);
-    }
-    nextAddr = write_addr + write_size;
-}
-
 } // namespace gem5
