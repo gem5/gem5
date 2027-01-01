@@ -1,4 +1,5 @@
 // Copyright (c) 2017-2020, 2025 ARM Limited
+// Copyright 2026 Google LLC
 // All rights reserved
 //
 // The license below extends only to copyright in the software and shall
@@ -4941,6 +4942,10 @@ namespace Aarch64
         uint64_t imm;
         uint8_t opc = (uint8_t) bits(machInst, 18, 16);
         uint8_t size = (uint8_t) bits(machInst, 23, 22);
+
+        if (size == 0) {
+            return new Unknown64(machInst);
+        }
 
         switch (opc) {
           case 0x0:   // opc=000

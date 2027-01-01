@@ -1,4 +1,5 @@
 // Copyright (c) 2012-2013, 2020, 2025-2026 Arm Limited
+// Copyright 2026 Google LLC
 // All rights reserved
 //
 // The license below extends only to copyright in the software and shall
@@ -1521,10 +1522,7 @@ namespace Aarch64
         uint8_t index1 = 0, index2 = 0;
 
         if (op) {
-            if (!q || (imm4 & mask(imm5_pos)))
-                return new Unknown64(machInst);
-
-            if (imm5_pos > 3)
+            if (!q || imm5_pos > 3)
                 return new Unknown64(machInst);
 
             index1 = bits(imm5, 4, imm5_pos + 1);  // dst
@@ -1579,23 +1577,23 @@ namespace Aarch64
                 return new Unknown64(machInst);
             }
           case 0x1:
-            switch (imm5) {
-              case 0x1:
+            switch (imm5_pos) {
+              case 0:
                 if (q)
                     return new DupGprWQX<uint8_t>(machInst, vd, vn);
                 else
                     return new DupGprWDX<uint8_t>(machInst, vd, vn);
-              case 0x2:
+              case 1:
                 if (q)
                     return new DupGprWQX<uint16_t>(machInst, vd, vn);
                 else
                     return new DupGprWDX<uint16_t>(machInst, vd, vn);
-              case 0x4:
+              case 2:
                 if (q)
                     return new DupGprWQX<uint32_t>(machInst, vd, vn);
                 else
                     return new DupGprWDX<uint32_t>(machInst, vd, vn);
-              case 0x8:
+              case 3:
                 if (q)
                     return new DupGprXQX<uint64_t>(machInst, vd, vn);
                 else
@@ -1604,7 +1602,10 @@ namespace Aarch64
                 return new Unknown64(machInst);
             }
           case 0x3:
-            index1 = imm5 >> (imm5_pos + 1);
+            if (!q || imm5_pos > 3)
+                return new Unknown64(machInst);
+
+            index1 = bits(imm5, 4, imm5_pos + 1);
             switch (imm5_pos) {
               case 0:
                 return new InsGprWX<uint8_t>(machInst, vd, vn, index1);
@@ -1642,11 +1643,10 @@ namespace Aarch64
                 return new Unknown64(machInst);
             }
           case 0x7:
-            index1 = imm5 >> (imm5_pos + 1);
-
             if ((q && imm5_pos != 3) || (!q && imm5_pos >= 3))
                 return new Unknown64(machInst);
 
+            index1 = bits(imm5, 4, imm5_pos + 1);
             switch (imm5_pos) {
               case 0:
                 return new UmovWX<uint8_t>(machInst, vd, vn, index1);
