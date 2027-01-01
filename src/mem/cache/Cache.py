@@ -182,6 +182,12 @@ class Cache(BaseCache):
     cxx_header = "mem/cache/cache.hh"
     cxx_class = "gem5::Cache"
 
+    selective_mshr_reads = Param.Bool(
+        False,
+        "When only MSHRs are full, admit ordinary read hits and "
+        "reads that can join an outstanding read miss",
+    )
+
 
 class NoncoherentCache(BaseCache):
     type = "NoncoherentCache"

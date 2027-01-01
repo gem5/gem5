@@ -466,6 +466,13 @@ class MSHR : public QueueEntry, public Printable
      */
     bool hasTargets() const { return !targets.empty(); }
 
+    /** A later read would queue behind any deferred targets. */
+    bool
+    hasDeferredTargets() const
+    {
+        return !deferredTargets.empty();
+    }
+
     /**
      * Returns a reference to the first target.
      * @return A pointer to the first target.

@@ -69,7 +69,8 @@ namespace gem5
 
 Cache::Cache(const CacheParams &p)
     : BaseCache(p, p.system->cacheLineSize()),
-      doFastWrites(true)
+      doFastWrites(true),
+      selectiveMshrReads(p.selective_mshr_reads)
 {
     assert(p.tags);
     assert(p.replacement_policy);
@@ -157,6 +158,44 @@ Cache::satisfyRequest(PacketPtr pkt, CacheBlk *blk,
 // Access path: requests coming in from the CPU side
 //
 /////////////////////////////////////////////////////
+
+bool
+Cache::canAcceptWhileBlocked(PacketPtr pkt) const
+{
+    if (!selectiveMshrReads || blocked != (1U << Blocked_NoMSHRs)) {
+        return false;
+    }
+
+    // Limit this experiment to ordinary cacheable reads. A locked
+    // read, for example, can require a new MSHR even on a hit.
+    if (pkt->cmd != MemCmd::ReadReq || pkt->cacheResponding() ||
+        pkt->req->isUncacheable() || pkt->req->isStrictlyOrdered() ||
+        pkt->req->isCacheMaintenance() || pkt->req->isPrefetch()) {
+        return false;
+    }
+
+    // Probe without touching replacement state or counting an access.
+    // The regular request path still performs the timed access.
+    const bool secure = pkt->isSecure();
+    const auto *blk = tags->findBlock({pkt->getAddr(), secure});
+    if (blk) {
+        return blk->isSet(CacheBlk::ReadableBit);
+    }
+
+    // Never allocate another entry. Leave the actual merge and target
+    // accounting to handleTimingReqMiss().
+    auto *mshr = mshrQueue.findMatch(pkt->getBlockAddr(blkSize), secure);
+    if (!mshr || !mshr->hasTargets() || mshr->hasDeferredTargets() ||
+        mshr->getNumTargets() >= numTarget || mshr->needsWritable() ||
+        mshr->isForward || (mshr->inService && mshr->hasPostInvalidate())) {
+        return false;
+    }
+
+    const auto *first = mshr->getTarget()->pkt;
+    return first && first->cmd == MemCmd::ReadReq &&
+           !first->req->isUncacheable() && !first->req->isStrictlyOrdered() &&
+           !first->req->isCacheMaintenance() && !first->req->isPrefetch();
+}
 
 bool
 Cache::access(PacketPtr pkt, CacheBlk *&blk, Cycles &lat,
