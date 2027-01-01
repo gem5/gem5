@@ -29,7 +29,7 @@
  * POSSIBILITY OF SUCH DAMAGE.
  */
 
-#include "arch/amdgpu/vega/insts/instructions.hh"
+#include "arch/amdgpu/common/insts/instructions.hh"
 
 namespace gem5
 {
@@ -37,8 +37,6 @@ namespace gem5
 namespace AMDGPU
 {
 
-namespace VegaISA
-{
 // --- Inst_FLAT__FLAT_LOAD_UBYTE class methods ---
 
 Inst_FLAT__FLAT_LOAD_UBYTE::Inst_FLAT__FLAT_LOAD_UBYTE(InFmt_FLAT *iFmt)
@@ -2947,6 +2945,5 @@ Inst_FLAT__FLAT_LOAD_LDS_DWORDX4::completeAcc(GPUDynInstPtr gpuDynInst)
 {
     ldsComplete<4>(gpuDynInst);
 } // completeAcc
-} // namespace VegaISA
 } // namespace AMDGPU
 } // namespace gem5
