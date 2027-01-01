@@ -751,9 +751,6 @@ Fault
 LSQUnit::checkViolations(typename LoadQueue::iterator& loadIt,
         const DynInstPtr& inst)
 {
-    Addr inst_eff_addr1 = inst->effAddr >> depCheckShift;
-    Addr inst_eff_addr2 = (inst->effAddr + inst->effSize - 1) >> depCheckShift;
-
     /** @todo in theory you only need to check an instruction that has executed
      * however, there isn't a good way in the pipeline at the moment to check
      * all instructions that will execute before the store writes back. Thus,
@@ -766,14 +763,9 @@ LSQUnit::checkViolations(typename LoadQueue::iterator& loadIt,
             continue;
         }
 
-        Addr ld_eff_addr1 = ld_inst->effAddr >> depCheckShift;
-        Addr ld_eff_addr2 =
-            (ld_inst->effAddr + ld_inst->effSize - 1) >> depCheckShift;
-
-        // The effAddr range of a non-contiguous access spans its holes, so
-        // its fragments are also checked
-        if (inst_eff_addr2 >= ld_eff_addr1 && inst_eff_addr1 <= ld_eff_addr2 &&
-            NonContiguousDataRequest::overlaps(inst, ld_inst, depCheckShift)) {
+        // Different virtual mappings can refer to the same physical bytes.
+        if (NonContiguousDataRequest::overlaps(inst, ld_inst, depCheckShift)) {
+            const Addr load_addr = ld_inst->physEffAddr;
             if (inst->isLoad()) {
                 // If this load is to the same block as an external snoop
                 // invalidate that we've observed then the load needs to be
@@ -781,9 +773,10 @@ LSQUnit::checkViolations(typename LoadQueue::iterator& loadIt,
                 if (ld_inst->hitExternalSnoop()) {
                     if (!memDepViolator ||
                             ld_inst->seqNum < memDepViolator->seqNum) {
-                        DPRINTF(LSQUnit, "Detected fault with inst [sn:%lli] "
+                        DPRINTF(LSQUnit,
+                                "Detected fault with inst [sn:%lli] "
                                 "and [sn:%lli] at address %#x\n",
-                                inst->seqNum, ld_inst->seqNum, ld_eff_addr1);
+                                inst->seqNum, ld_inst->seqNum, load_addr);
                         memDepViolator = ld_inst;
 
                         ++stats.memOrderViolation;
@@ -791,16 +784,17 @@ LSQUnit::checkViolations(typename LoadQueue::iterator& loadIt,
                         return std::make_shared<GenericISA::M5PanicFault>(
                             "Detected fault with inst [sn:%lli] and "
                             "[sn:%lli] at address %#x\n",
-                            inst->seqNum, ld_inst->seqNum, ld_eff_addr1);
+                            inst->seqNum, ld_inst->seqNum, load_addr);
                     }
                 }
 
                 // Otherwise, mark the load has a possible load violation and
                 // if we see a snoop before it's commited, we need to squash
                 ld_inst->possibleLoadViolation(true);
-                DPRINTF(LSQUnit, "Found possible load violation at addr: %#x"
+                DPRINTF(LSQUnit,
+                        "Found possible load violation at addr: %#x"
                         " between instructions [sn:%lli] and [sn:%lli]\n",
-                        inst_eff_addr1, inst->seqNum, ld_inst->seqNum);
+                        inst->physEffAddr, inst->seqNum, ld_inst->seqNum);
             } else {
                 // A load/store incorrectly passed this store.
                 // Check if we already have a violator, or if it's newer
@@ -808,9 +802,10 @@ LSQUnit::checkViolations(typename LoadQueue::iterator& loadIt,
                 if (memDepViolator && ld_inst->seqNum > memDepViolator->seqNum)
                     break;
 
-                DPRINTF(LSQUnit, "Detected fault with inst [sn:%lli] and "
+                DPRINTF(LSQUnit,
+                        "Detected fault with inst [sn:%lli] and "
                         "[sn:%lli] at address %#x\n",
-                        inst->seqNum, ld_inst->seqNum, ld_eff_addr1);
+                        inst->seqNum, ld_inst->seqNum, load_addr);
                 memDepViolator = ld_inst;
 
                 ++stats.memOrderViolation;
@@ -818,7 +813,7 @@ LSQUnit::checkViolations(typename LoadQueue::iterator& loadIt,
                 return std::make_shared<GenericISA::M5PanicFault>(
                     "Detected fault with "
                     "inst [sn:%lli] and [sn:%lli] at address %#x\n",
-                    inst->seqNum, ld_inst->seqNum, ld_eff_addr1);
+                    inst->seqNum, ld_inst->seqNum, load_addr);
             }
         }
 
@@ -826,9 +821,6 @@ LSQUnit::checkViolations(typename LoadQueue::iterator& loadIt,
     }
     return NoFault;
 }
-
-
-
 
 Fault
 LSQUnit::executeLoad(const DynInstPtr &inst)
@@ -1713,9 +1705,9 @@ LSQUnit::read(LSQRequest *request, ssize_t load_idx)
 
             // Check if the store data is within the lower and upper bounds of
             // addresses that the request needs.
-            auto req_s = request->mainReq()->getVaddr();
+            auto req_s = load_inst->physEffAddr;
             auto req_e = req_s + request->mainReq()->getSize();
-            auto st_s = store_it->instruction()->effAddr;
+            auto st_s = store_it->instruction()->physEffAddr;
             auto st_e = st_s + store_size;
 
             bool store_has_lower_limit = req_s >= st_s;
@@ -1725,13 +1717,12 @@ LSQUnit::read(LSQRequest *request, ssize_t load_idx)
 
             auto coverage = AddrRangeCoverage::NoAddrRangeCoverage;
 
-            // If either access is non-contiguous, collect the load bytes
-            // that the store fragments provide (the last one wins)
-            const bool non_contig = request->isNonContiguous() ||
-                                    store_it->request()->isNonContiguous();
+            // Split requests can span unrelated physical pages.
+            const bool split =
+                request->isSplit() || store_it->request()->isSplit();
             std::vector<uint8_t> fwd_data;
 
-            if (non_contig) {
+            if (split) {
                 size_t fwd_bytes = NonContiguousDataRequest::forwardedBytes(
                     load_inst, request, store_it->instruction(),
                     store_it->request(),
@@ -1785,23 +1776,20 @@ LSQUnit::read(LSQRequest *request, ssize_t load_idx)
             }
 
             if (coverage == AddrRangeCoverage::FullAddrRangeCoverage) {
-                // Get shift amount for offset into the store's data.
-                int shift_amt = request->mainReq()->getVaddr() -
-                    store_it->instruction()->effAddr;
-
                 // Allocate memory if this is the first time a load is issued.
                 if (!load_inst->memData) {
                     load_inst->memData =
                         new uint8_t[request->mainReq()->getSize()];
                 }
-                if (non_contig) {
+                if (split) {
                     memcpy(load_inst->memData, fwd_data.data(),
                            request->mainReq()->getSize());
                 } else if (store_it->isAllZeros()) {
                     memset(load_inst->memData, 0,
                            request->mainReq()->getSize());
                 } else {
-                    memcpy(load_inst->memData, store_it->data() + shift_amt,
+                    const auto offset = req_s - st_s;
+                    memcpy(load_inst->memData, store_it->data() + offset,
                            request->mainReq()->getSize());
                 }
 
@@ -1865,8 +1853,8 @@ LSQUnit::read(LSQRequest *request, ssize_t load_idx)
                 ++stats.forwLoads;
 
                 return NoFault;
-            } else if (
-                    coverage == AddrRangeCoverage::PartialAddrRangeCoverage) {
+            } else if (coverage ==
+                       AddrRangeCoverage::PartialAddrRangeCoverage) {
                 // If it's already been written back, then don't worry about
                 // stalling on it.
                 if (store_it->completed()) {
