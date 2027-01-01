@@ -163,6 +163,8 @@ class ISA : public BaseISA
 
     ISA(const Params &p);
 
+    void setThreadContext(ThreadContext *_tc) override;
+
     void handleLockedRead(const RequestPtr &req) override;
 
     bool handleLockedWrite(const RequestPtr &req,
