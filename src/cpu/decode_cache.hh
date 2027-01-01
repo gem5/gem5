@@ -29,6 +29,7 @@
 #ifndef __CPU_DECODE_CACHE_HH__
 #define __CPU_DECODE_CACHE_HH__
 
+#include <deque>
 #include <unordered_map>
 
 #include "base/bitfield.hh"
@@ -47,7 +48,7 @@ template <typename EMI>
 using InstMap = std::unordered_map<EMI, StaticInstPtr>;
 
 /// A sparse map from an Addr to a Value, stored in page chunks.
-template<class Value, Addr CacheChunkShift = 12>
+template<class Value, Addr CacheChunkShift = 12, size_t MaxChunks = 4096>
 class AddrMap
 {
   protected:
@@ -70,64 +71,55 @@ class AddrMap
     {
         Value items[CacheChunkBytes];
     };
-    // A map of cache chunks which allows a sparse mapping.
-    typedef typename std::unordered_map<Addr, CacheChunk *> ChunkMap;
-    typedef typename ChunkMap::iterator ChunkIt;
-    // Mini cache of recent lookups.
-    ChunkIt recent[2];
+    static_assert(MaxChunks > 0);
+    using ChunkMap = std::unordered_map<Addr, CacheChunk>;
+    using Chunk = typename ChunkMap::value_type;
+
     ChunkMap chunkMap;
+    std::deque<Addr> insertionOrder;
+    // Pointers to elements remain valid across rehashes.
+    Chunk *recent[2] = {};
 
-    /// Update the mini cache of recent lookups.
-    /// @param recentest The most recent result;
-    void
-    update(ChunkIt recentest)
-    {
-        recent[1] = recent[0];
-        recent[0] = recentest;
-    }
-
-    /// Attempt to find the CacheChunk which goes with a particular
-    /// address. First check the small cache of recent results, then
-    /// actually look in the hash map.
-    /// @param addr The address to look up.
     CacheChunk *
     getChunk(Addr addr)
     {
-        Addr chunk_addr = chunkStart(addr);
+        const Addr key = chunkStart(addr);
+        if (recent[0] && recent[0]->first == key)
+            return &recent[0]->second;
 
-        // Check against recent lookups.
-        if (recent[0] != chunkMap.end()) {
-            if (recent[0]->first == chunk_addr)
-                return recent[0]->second;
-            if (recent[1] != chunkMap.end() &&
-                    recent[1]->first == chunk_addr) {
-                update(recent[1]);
-                // recent[1] has just become recent[0].
-                return recent[0]->second;
+        Chunk *chunk = recent[1];
+        if (!chunk || chunk->first != key) {
+            auto it = chunkMap.find(key);
+            if (it == chunkMap.end()) {
+                // FIFO keeps the hit path independent of eviction policy.
+                if (chunkMap.size() == MaxChunks) {
+                    recent[0] = recent[1] = nullptr;
+                    chunkMap.erase(insertionOrder.front());
+                    insertionOrder.pop_front();
+                }
+                insertionOrder.push_back(key);
+                it = chunkMap.try_emplace(key).first;
             }
+            chunk = &*it;
         }
-
-        // Actually look in the hash_map.
-        ChunkIt it = chunkMap.find(chunk_addr);
-        if (it != chunkMap.end()) {
-            update(it);
-            return it->second;
-        }
-
-        // Didn't find an existing chunk, so add a new one.
-        CacheChunk *newChunk = new CacheChunk;
-        typename ChunkMap::value_type to_insert(chunk_addr, newChunk);
-        update(chunkMap.insert(to_insert).first);
-        return newChunk;
+        recent[1] = recent[0];
+        recent[0] = chunk;
+        return &chunk->second;
     }
 
   public:
-    /// Constructor
-    AddrMap()
+    AddrMap() = default;
+    AddrMap(const AddrMap &) = delete;
+    AddrMap &operator=(const AddrMap &) = delete;
+
+    /// Number of chunks currently allocated.
+    size_t
+    size() const
     {
-        recent[0] = recent[1] = chunkMap.end();
+        return chunkMap.size();
     }
 
+    /// A subsequent lookup may evict the returned entry.
     Value &
     lookup(Addr addr)
     {
