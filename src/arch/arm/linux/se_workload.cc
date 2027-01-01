@@ -122,7 +122,7 @@ unameFunc64(SyscallDesc *desc, ThreadContext *tc, VPtr<Linux::utsname> name)
     strcpy(name->nodename, "gem5");
     strcpy(name->release, process->release.c_str());
     strcpy(name->version, "#1 SMP Sat Dec  1 00:00:00 GMT 2012");
-    strcpy(name->machine, "armv8l");
+    strcpy(name->machine, "aarch64");
 
     return 0;
 }
@@ -566,7 +566,7 @@ class SyscallTable64 : public SyscallDescTable<EmuLinux::SyscallABI64>
                {base + 56, "openat", openatFunc<ArmLinux64>},
                {base + 57, "close", closeFunc},
                {base + 58, "vhangup"},
-               {base + 59, "pipe2"},
+               {base + 59, "pipe2", pipe2Func},
                {base + 60, "quotactl"},
 #if defined(SYS_getdents64)
                {base + 61, "getdents64", getdents64Func},
