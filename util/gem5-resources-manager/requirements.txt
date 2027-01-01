@@ -16,7 +16,7 @@ jsonschema==4.17.3
 Markdown==3.8.1
 MarkupSafe==3.0.4
 mongomock==4.3.0
-packaging==23.1
+packaging==26.4
 pycparser==2.21
 pymongo==4.19.0
 pyrsistent==0.19.3
