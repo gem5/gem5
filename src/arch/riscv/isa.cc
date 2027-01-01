@@ -1082,6 +1082,12 @@ ISA::setMiscReg(RegIndex idx, RegVal val)
                 setMiscRegNoEffect(idx, val);
             }
             break;
+
+            case MISCREG_VSTART: {
+                // The largest element index is VLEN - 1, at SEW=8 and LMUL=8.
+                setMiscRegNoEffect(idx, val & (vlen - 1));
+                break;
+            }
           case MISCREG_VXSAT:
             {
                 setMiscRegNoEffect(idx, val & 0x1);
