@@ -1,5 +1,9 @@
 ## Gerrit Bot
 
+> **Deprecated.** The Gerrit bot and its setup tools may be removed in a
+> future release. The gem5 project now uses
+> [GitHub pull requests](../../CONTRIBUTING.md) for code review.
+
 ### Getting Username and Password
 Gerrit REST API uses the account username and password for the authentication
 purpose. They are necessary to make a request.

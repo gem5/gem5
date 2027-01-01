@@ -36,6 +36,7 @@ to update the gem5 config to point to the resources.json file.
 import argparse
 import hashlib
 import json
+import sys
 from pathlib import Path
 from typing import (
     Dict,
@@ -188,6 +189,11 @@ def download_resources(resources: list[dict], output: TextIO):
 
 
 if __name__ == "__main__":
+    print(
+        "warning: The offline database downloader is deprecated and "
+        "may be removed in a future release.",
+        file=sys.stderr,
+    )
     parser = argparse.ArgumentParser(
         description="Download all the remote gem5 Resources data and files "
         "to be cached and used locally."

@@ -1,5 +1,10 @@
-
 # Offline Database Utility
+
+> **Deprecated.** This downloader may be removed in a future release.
+> [MongoDB retired the Atlas Data API](https://www.mongodb.com/docs/api/)
+> that the downloader uses. The instructions below no longer work with
+> the bundled configuration. gem5 still supports local JSON resource
+> catalogs and local files.
 
 This Python script makes local copies of all the gem5 Resource's external files and data.
 This is useful for cases where an internet connection is not permitted.

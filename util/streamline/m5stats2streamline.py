@@ -69,6 +69,13 @@ import xml.etree.ElementTree as ET
 import zlib
 from configparser import ConfigParser
 
+if __name__ == "__main__":
+    print(
+        "warning: m5stats2streamline.py is deprecated and "
+        "may be removed in a future release.",
+        file=sys.stderr,
+    )
+
 parser = argparse.ArgumentParser(
     formatter_class=argparse.RawDescriptionHelpFormatter,
     description="""
