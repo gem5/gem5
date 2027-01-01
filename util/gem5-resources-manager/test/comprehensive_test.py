@@ -27,9 +27,11 @@
 import copy
 import json
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 import mongomock
+import server
 from api.mongo_client import MongoDBClient
 from bson import json_util
 from server import app
@@ -43,6 +45,11 @@ class TestComprehensive(unittest.TestCase):
     )
     def setUp(self, mock_get_database):
         """This method sets up the test environment."""
+        self.schema = json.loads(
+            (Path(__file__).parent / "refs/schema.json").read_text()
+        )
+        self.enterContext(patch("server.get_schema", return_value=self.schema))
+        self.enterContext(patch.dict(server.databases, clear=True))
         self.ctx = app.app_context()
         self.ctx.push()
         self.app = app
@@ -53,6 +60,9 @@ class TestComprehensive(unittest.TestCase):
             objects = json.loads(f.read(), object_hook=json_util.object_hook)
         self.collection = mock_get_database()
         for obj in objects:
+            # Legacy entries predate the editor's required metadata.
+            for key in self.schema["required"]:
+                obj.setdefault(key, self.schema["properties"][key]["default"])
             self.collection.insert_one(obj)
 
         self.test_client.post(
@@ -72,7 +82,7 @@ class TestComprehensive(unittest.TestCase):
 
     def test_insert_find_update_find(self):
         test_resource = {
-            "category": "diskimage",
+            "category": "disk-image",
             "id": "test-resource",
             "author": ["test-author"],
             "description": "test-description",
@@ -88,7 +98,7 @@ class TestComprehensive(unittest.TestCase):
             ],
             "resource_version": "1.0.0",
         }
-        original_resource = test_resource.copy()
+        original_resource = copy.deepcopy(test_resource)
         test_id = test_resource["id"]
         test_resource_version = test_resource["resource_version"]
         # insert resource
@@ -136,7 +146,7 @@ class TestComprehensive(unittest.TestCase):
 
     def test_find_new_insert(self):
         test_resource = {
-            "category": "diskimage",
+            "category": "disk-image",
             "id": "test-resource",
             "author": ["test-author"],
             "description": "test-description",
@@ -185,7 +195,7 @@ class TestComprehensive(unittest.TestCase):
 
     def test_insert_find_new_version_find_older(self):
         test_resource = {
-            "category": "diskimage",
+            "category": "disk-image",
             "id": "test-resource",
             "author": ["test-author"],
             "description": "test-description",
@@ -261,6 +271,11 @@ class TestComprehensive(unittest.TestCase):
     def test_find_add_new_version_delete_older(self):
         test_resource = {
             "category": "binary",
+            "author": [],
+            "tags": [],
+            "license": "",
+            "source_url": "",
+            "example_usage": "",
             "id": "binary-example",
             "description": "binary-example documentation.",
             "architecture": "ARM",
@@ -328,6 +343,11 @@ class TestComprehensive(unittest.TestCase):
     def test_find_add_new_version_update_older(self):
         test_resource = {
             "category": "binary",
+            "author": [],
+            "tags": [],
+            "license": "",
+            "source_url": "",
+            "example_usage": "",
             "id": "binary-example",
             "description": "binary-example documentation.",
             "architecture": "ARM",
@@ -341,7 +361,7 @@ class TestComprehensive(unittest.TestCase):
             "resource_version": "1.0.0",
             "gem5_versions": ["23.0"],
         }
-        original_resource = test_resource.copy()
+        original_resource = copy.deepcopy(test_resource)
         test_id = test_resource["id"]
         test_resource_version = test_resource["resource_version"]
         # find resource

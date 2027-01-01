@@ -27,49 +27,55 @@
 import json
 import unittest
 from pathlib import Path
+from shutil import copyfile
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from api.json_client import JSONClient
-from bson import json_util
-from server import app
-
-
-def get_json():
-    with open("test/refs/test_json.json") as f:
-        jsonFile = f.read()
-        return json.loads(jsonFile)
-
-
-def mockinit(self, file_path):
-    self.file_path = Path("test/refs/") / file_path
-    with open(self.file_path) as f:
-        self.resources = json.load(f)
+from api.json_client import (
+    JSONClient,
+    validate_catalog,
+)
 
 
 class TestJson(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        with open("./test/refs/resources.json", "rb") as f:
-            jsonFile = f.read()
-            with open("./test/refs/test_json.json", "wb") as f:
-                f.write(jsonFile)
-
-    @classmethod
-    def tearDownClass(cls):
-        Path("./test/refs/test_json.json").unlink()
-
-    @patch.object(JSONClient, "__init__", mockinit)
     def setUp(self):
-        """This method sets up the test environment."""
-        with open("./test/refs/test_json.json", "rb") as f:
-            jsonFile = f.read()
-            self.original_json = json.loads(jsonFile)
-        self.json_client = JSONClient("test_json.json")
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.catalog = Path(folder.name) / "resources.json"
+        copyfile(Path(__file__).parent / "refs/resources.json", self.catalog)
+        self.original_json = json.loads(self.catalog.read_text())
+        self.json_client = JSONClient(self.catalog)
 
-    def tearDown(self):
-        """This method tears down the test environment."""
-        with open("./test/refs/test_json.json", "w") as f:
-            json.dump(self.original_json, f, indent=4)
+    def test_invalid_catalog(self):
+        key = {"id": "test", "resource_version": "1.0.0"}
+        for resources in (
+            {},
+            [1],
+            [{}],
+            [{"id": "test"}],
+            [dict(key, id=" ")],
+            [dict(key, resource_version=1)],
+            [dict(key, resource_version="Latest")],
+            [key, dict(key, description="duplicate")],
+        ):
+            with self.subTest(resources=resources):
+                with self.assertRaises(ValueError):
+                    validate_catalog(resources)
+
+    def test_failed_write_preserves_file_and_memory(self):
+        original = self.catalog.read_bytes()
+        with patch.object(Path, "replace", side_effect=OSError("failed")):
+            with self.assertRaises(OSError):
+                self.json_client.delete_resource(self.original_json[0])
+        self.assertEqual(self.catalog.read_bytes(), original)
+        self.assertEqual(self.json_client.resources, self.original_json)
+        self.assertEqual(list(self.catalog.parent.iterdir()), [self.catalog])
+
+    def test_find_returns_independent_copy(self):
+        query = {"id": "kernel-example"}
+        resource = self.json_client.find_resource(query)
+        resource["gem5_versions"].append("99.9")
+        self.assertNotEqual(self.json_client.find_resource(query), resource)
 
     def test_insertResource(self):
         test_resource = {
@@ -91,7 +97,7 @@ class TestJson(unittest.TestCase):
         }
         response = self.json_client.insert_resource(test_resource)
         self.assertEqual(response, {"status": "Inserted"})
-        json_data = get_json()
+        json_data = json.loads(self.catalog.read_text())
         self.assertNotEqual(json_data, self.original_json)
         self.assertIn(test_resource, json_data)
 
@@ -189,7 +195,7 @@ class TestJson(unittest.TestCase):
             }
         )
         self.assertEqual(response, {"status": "Deleted"})
-        json_data = get_json()
+        json_data = json.loads(self.catalog.read_text())
         self.assertNotEqual(json_data, self.original_json)
         self.assertNotIn(deleted_resource, json_data)
 
@@ -226,6 +232,7 @@ class TestJson(unittest.TestCase):
             "resource_version": "1.0.0",
             "gem5_versions": ["23.0"],
         }
+        updated_resource["description"] = "New description"
         response = self.json_client.update_resource(
             {
                 "original_resource": original_resource,
@@ -233,9 +240,12 @@ class TestJson(unittest.TestCase):
             }
         )
         self.assertEqual(response, {"status": "Updated"})
-        json_data = get_json()
+        json_data = json.loads(self.catalog.read_text())
         self.assertNotEqual(json_data, self.original_json)
-        self.assertIn(updated_resource, json_data)
+        self.assertEqual(
+            json_data[self.original_json.index(original_resource)],
+            updated_resource,
+        )
 
     def test_getVersions(self):
         resource_id = "kernel-example"

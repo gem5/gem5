@@ -21,6 +21,7 @@ pycparser==2.21
 pymongo==4.19.0
 pyrsistent==0.19.3
 python-dotenv==1.0.0
+PyYAML==6.0.3
 requests==2.33.0
 sentinels==1.0.0
 urllib3==2.8.0

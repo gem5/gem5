@@ -1,0 +1,76 @@
+{
+    "type": "object",
+    "properties": {
+        "author": {
+            "default": []
+        },
+        "category": {
+            "default": "disk-image",
+            "enum": [
+                "disk-image",
+                "binary",
+                "simpoint"
+            ]
+        },
+        "description": {
+            "default": ""
+        },
+        "id": {
+            "default": ""
+        },
+        "license": {
+            "default": ""
+        },
+        "source_url": {
+            "default": ""
+        },
+        "tags": {
+            "default": []
+        },
+        "example_usage": {
+            "default": ""
+        },
+        "gem5_versions": {
+            "default": []
+        },
+        "resource_version": {
+            "default": "1.0.0",
+            "type": "string"
+        }
+    },
+    "required": [
+        "author",
+        "category",
+        "description",
+        "id",
+        "license",
+        "source_url",
+        "tags",
+        "example_usage",
+        "gem5_versions",
+        "resource_version"
+    ],
+    "definitions": {
+        "simpoint": {
+            "allOf": [
+                {
+                    "$ref": "#/definitions/intervals"
+                }
+            ]
+        },
+        "intervals": {
+            "properties": {
+                "simpoint_interval": {
+                    "default": 0
+                },
+                "warmup_interval": {
+                    "default": 0
+                }
+            },
+            "required": [
+                "simpoint_interval",
+                "warmup_interval"
+            ]
+        }
+    }
+}

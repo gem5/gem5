@@ -25,25 +25,38 @@
 # (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-"""
-This script  contains helper functions for the scripts in this directory.
-This script requires external packages, please install them by running:
-   pip3 install -r requirements.txt
-"""
+"""Copy resource documents into a new collection in the same database."""
 
-import json
+import argparse
 
-from bson import json_util
+from helper import copy_collection
 from pymongo import MongoClient
+from pymongo.errors import PyMongoError
 
 
-def get_database(uri, db_name, collection_name):
-    client = MongoClient(uri)
-    db = client[db_name]
-    collection = db[collection_name]
-    return collection
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--uri", required=True, help="MongoDB URI")
+    parser.add_argument("--db_name", default="gem5-vision", help="Database")
+    parser.add_argument(
+        "--collection_name", default="resources", help="Source collection"
+    )
+    parser.add_argument(
+        "--new_collection_name",
+        required=True,
+        help="Destination collection (must not already exist)",
+    )
+    args = parser.parse_args()
+    try:
+        with MongoClient(args.uri) as client:
+            copy_collection(
+                client[args.db_name],
+                args.collection_name,
+                args.new_collection_name,
+            )
+    except (PyMongoError, ValueError) as error:
+        parser.error(str(error))
 
 
-def save_to_json(resources, json_file_name):
-    with open(json_file_name, "w") as outfile:
-        json.dump(json.loads(json_util.dumps(resources)), outfile, indent=4)
+if __name__ == "__main__":
+    main()

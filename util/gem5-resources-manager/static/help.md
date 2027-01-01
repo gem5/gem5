@@ -16,7 +16,7 @@ Utilize if the MongoDB connection string is known.
 #### Additional Fields:
   - Collection: Specify collection in MongoDB instance to retrieve
   - Database: Specify database in MongoDB instance to retrieve
-  - Alias: Optional. Provide a display alias to show on editor view instead of URI
+  - Alias: Choose a unique name for this connection.
 
 ### Login: Generate URI
 Provides method to generate MongoDB URI connection string if it is not known or to supply with additional parameters.
@@ -34,32 +34,25 @@ Provides method to generate MongoDB URI connection string if it is not known or 
 #### Additional Fields:
   - Collection: Specify collection in MongoDB instance to retrieve
   - Database: Specify database in MongoDB instance to retrieve
-  - Alias: Optional field to provide a display alias to show on editor view instead of URI
+  - Alias: Choose a unique name for this connection.
 
 ## JSON
-Set up editor view for JSON file. Can Specify a URL to a remote JSON file to be imported
-or select a local JSON file.
 
+Open an existing catalog, upload a JSON array or load a URL. Changes apply
+to the local copy under `database/`. Log out before overwriting a catalog.
+Choose a new filename to keep both versions of the file.
+URL loading requires a trusted HTTPS host configured by the server operator.
 
 ## Editor
-Page containing Monaco VSCode Diff Editor to allow editing of database entries.
 
-### Database Actions:
-Actions that can be performed on database currently in use.
+Enter a resource ID and click **Find**. The editor shows the newest version
+first. Select another version and click **Find** again to load it.
 
-- Search: Search for resource in database with exact Resource ID
-- Version: Dropdown that allows for selection of a particular resource version of resource currently in view
-- Category: Specify category of resource to viewed as defined by schema
-- Undo: Undoes last edit to database
-- Redo: Redoes last undone change to database
-- Show Schema: Sets view for schema of current database (read only)
-- Save Session: Save session in encrypted format to browser localStorage
-- Logout: Removes sessions from list of active sessions
-
-### Editing Actions:
-Actions that can be performed on resource currently in view.
-
-- Add New Resource: Add a new resource to database
-- Add New Version: Insert a new version of current resource
-- Delete: Permanently delete resource
-- Update: Update resource with edits made
+- **Add New Resource** creates a resource for a new ID.
+- **Add New Version** saves a separate record with a new version.
+- **Update** changes the current record without changing its ID or version.
+- **Delete** removes the selected version.
+- **Undo** and **Redo** apply to successful changes in this session.
+- **Show Schema** displays the rules for new or updated records.
+- **Save Session** stores the connection details in the browser.
+- **Logout** closes the editor and clears its undo history.

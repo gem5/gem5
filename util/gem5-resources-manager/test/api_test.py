@@ -27,11 +27,11 @@
 import contextlib
 import json
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 import flask
 import mongomock
-import requests
 import server
 from api.mongo_client import MongoDBClient
 from bson import json_util
@@ -64,6 +64,11 @@ class TestAPI(unittest.TestCase):
     )
     def setUp(self, mock_get_database):
         """This method sets up the test environment."""
+        self.schema = json.loads(
+            (Path(__file__).parent / "refs/schema.json").read_text()
+        )
+        self.enterContext(patch("server.get_schema", return_value=self.schema))
+        self.enterContext(patch.dict(server.databases, clear=True))
         self.ctx = app.app_context()
         self.ctx.push()
         self.app = app
@@ -171,22 +176,7 @@ class TestAPI(unittest.TestCase):
 
         response = self.test_client.get("/categories")
         post_response = self.test_client.post("/categories")
-        categories = [
-            "workload",
-            "disk-image",
-            "binary",
-            "kernel",
-            "checkpoint",
-            "git",
-            "bootloader",
-            "file",
-            "directory",
-            "simpoint",
-            "simpoint-directory",
-            "resource",
-            "looppoint-pinpoint-csv",
-            "looppoint-json",
-        ]
+        categories = self.schema["properties"]["category"]["enum"]
         self.assertEqual(post_response.status_code, 405)
         self.assertEqual(response.status_code, 200)
         returnedData = json.loads(response.data)
@@ -203,16 +193,12 @@ class TestAPI(unittest.TestCase):
         self.assertEqual(post_response.status_code, 405)
         self.assertEqual(response.status_code, 200)
         returnedData = json.loads(response.data)
-        schema = {}
-        schema = requests.get(
-            "https://resources.gem5.org/gem5-resources-schema.json"
-        ).json()
-        self.assertTrue(returnedData == schema)
+        self.assertEqual(returnedData, self.schema)
 
     def test_insert(self):
         """This method tests the insert method of the API."""
         test_resource = {
-            "category": "diskimage",
+            "category": "disk-image",
             "id": "test-resource",
             "author": ["test-author"],
             "description": "test-description",
@@ -243,7 +229,7 @@ class TestAPI(unittest.TestCase):
         test_id = "test-resource"
         test_resource_version = "1.0.0"
         test_resource = {
-            "category": "diskimage",
+            "category": "disk-image",
             "id": "test-resource",
             "author": ["test-author"],
             "description": "test-description",
@@ -281,7 +267,7 @@ class TestAPI(unittest.TestCase):
         """This method tests the find method of the API."""
         test_id = "test-resource"
         test_resource = {
-            "category": "diskimage",
+            "category": "disk-image",
             "id": "test-resource",
             "author": ["test-author"],
             "description": "test-description",
@@ -320,7 +306,7 @@ class TestAPI(unittest.TestCase):
         test_id = "test-resource"
         test_version = "1.0.0"
         test_resource = {
-            "category": "diskimage",
+            "category": "disk-image",
             "id": "test-resource",
             "author": ["test-author"],
             "description": "test-description",
@@ -351,7 +337,7 @@ class TestAPI(unittest.TestCase):
         test_id = "test-resource"
         test_version = "1.0.0"
         test_resource = {
-            "category": "diskimage",
+            "category": "disk-image",
             "id": "test-resource",
             "author": ["test-author"],
             "description": "test-description",
@@ -398,7 +384,7 @@ class TestAPI(unittest.TestCase):
         """This method tests the getResourceVersions method of the API."""
         test_id = "test-resource"
         test_resource = {
-            "category": "diskimage",
+            "category": "disk-image",
             "id": "test-resource",
             "author": ["test-author"],
             "description": "test-description",
@@ -432,7 +418,7 @@ class TestAPI(unittest.TestCase):
         """This method tests the updateResource method of the API."""
         test_id = "test-resource"
         test_resource = {
-            "category": "diskimage",
+            "category": "disk-image",
             "id": "test-resource",
             "author": ["test-author"],
             "description": "test-description",
@@ -615,7 +601,7 @@ class TestAPI(unittest.TestCase):
     def test_invalid_alias(self):
         test_id = "test-resource"
         test_resource = {
-            "category": "diskimage",
+            "category": "disk-image",
             "id": "test-resource",
             "author": ["test-author"],
             "description": "test-description",
@@ -691,6 +677,42 @@ class TestAPI(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json, {"undo": 1, "redo": 1})
 
+    def test_other_browser_cannot_use_mongodb_alias(self):
+        other = app.test_client()
+        self.assertEqual(
+            other.get(
+                "/editor", query_string={"alias": self.alias}
+            ).status_code,
+            404,
+        )
+        for route, payload in (
+            ("/find", {"id": "example"}),
+            ("/versions", {"id": "example"}),
+            ("/checkExists", {"id": "example"}),
+            ("/getRevisionStatus", {}),
+            ("/saveSession", {"password": "guess"}),
+            ("/update", {"resource": {}}),
+            ("/insert", {"resource": {}}),
+            ("/delete", {"resource": {}}),
+            ("/undo", {}),
+            ("/redo", {}),
+            ("/logout", {}),
+        ):
+            with self.subTest(route=route):
+                response = other.post(
+                    route, json={"alias": self.alias, **payload}
+                )
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(
+                    response.json, {"error": "database not found"}
+                )
+        self.assertEqual(
+            self.test_client.post(
+                "/getRevisionStatus", json={"alias": self.alias}
+            ).status_code,
+            200,
+        )
+
     @patch.object(
         MongoDBClient,
         "_get_database",
@@ -698,11 +720,20 @@ class TestAPI(unittest.TestCase):
     )
     def test_save_session_load_session(self, mock_get_database):
         password = "test"
-        expected_session = server.databases["test"].save_session()
+        with self.test_client.session_transaction() as browser_session:
+            key = (browser_session["editor_id"], self.alias)
+        expected_session = server.databases[key].save_session()
         response = self.test_client.post(
             "/saveSession", json={"alias": self.alias, "password": password}
         )
         self.assertEqual(response.status_code, 200)
+
+        self.assertEqual(
+            self.test_client.post(
+                "/logout", json={"alias": self.alias}
+            ).status_code,
+            302,
+        )
 
         response = self.test_client.post(
             "/loadSession",
@@ -714,10 +745,12 @@ class TestAPI(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 302)
         self.assertEqual(
-            expected_session, server.databases[self.alias].save_session()
+            expected_session, server.databases[key].save_session()
         )
 
     def test_logout(self):
         response = self.test_client.post("/logout", json={"alias": self.alias})
         self.assertEqual(response.status_code, 302)
-        self.assertNotIn(self.alias, server.databases)
+        with self.test_client.session_transaction() as browser_session:
+            key = (browser_session["editor_id"], self.alias)
+        self.assertNotIn(key, server.databases)

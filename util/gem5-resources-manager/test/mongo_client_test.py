@@ -26,42 +26,60 @@
 
 import json
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 import mongomock
-from api.mongo_client import MongoDBClient
+from api.mongo_client import (
+    DatabaseConnectionError,
+    MongoDBClient,
+)
 from bson import json_util
-from server import (
-    app,
-    databases,
+from pymongo.errors import (
+    ConnectionFailure,
+    DuplicateKeyError,
 )
 
 
-class TestApi(unittest.TestCase):
-    """This is a test class that tests the API."""
+class TestMongoClient(unittest.TestCase):
+    def setUp(self):
+        self.collection = mongomock.MongoClient().db.collection
+        fixture = Path(__file__).parent / "refs/resources.json"
+        self.collection.insert_many(json_util.loads(fixture.read_text()))
+        with patch.object(
+            MongoDBClient, "_get_database", return_value=self.collection
+        ):
+            self.mongo_client = MongoDBClient(
+                "mongodb://localhost:27017", "test", "test"
+            )
 
-    API_URL = "http://127.0.0.1:5000"
+    def test_connection_failure(self):
+        with patch("api.mongo_client.MongoClient") as connect:
+            connect.side_effect = ConnectionFailure()
+            with self.assertRaises(DatabaseConnectionError):
+                MongoDBClient("mock", "db", "collection")
 
-    @patch.object(
-        MongoDBClient,
-        "_get_database",
-        return_value=mongomock.MongoClient().db.collection,
-    )
-    def setUp(self, mock_get_database):
-        """This method sets up the test environment."""
-        objects = []
-        with open("./test/refs/resources.json", "rb") as f:
-            objects = json.loads(f.read(), object_hook=json_util.object_hook)
-        self.collection = mock_get_database()
-        for obj in objects:
-            self.collection.insert_one(obj)
-        self.mongo_client = MongoDBClient(
-            "mongodb://localhost:27017", "test", "test"
-        )
+    def test_missing_database_closes_client(self):
+        with patch("api.mongo_client.MongoClient") as connect:
+            connect.return_value.list_database_names.return_value = []
+            with self.assertRaises(DatabaseConnectionError):
+                MongoDBClient("mock", "missing", "collection")
+            connect.return_value.close.assert_called_once()
 
-    def tearDown(self):
-        """This method tears down the test environment."""
-        self.collection.drop()
+    def test_insert_reports_only_duplicate_errors_as_duplicates(self):
+        resource = {"id": "test", "resource_version": "1.0.0"}
+        with patch.object(
+            self.collection, "update_one", side_effect=DuplicateKeyError("id")
+        ):
+            self.assertEqual(
+                self.mongo_client.insert_resource(resource),
+                {"status": "Resource already exists"},
+            )
+        with patch.object(
+            self.collection, "update_one", side_effect=ConnectionFailure()
+        ):
+            with self.assertRaises(ConnectionFailure):
+                self.mongo_client.insert_resource(resource)
 
     def test_insertResource(self):
         test_resource = {
@@ -83,8 +101,10 @@ class TestApi(unittest.TestCase):
         }
         ret_value = self.mongo_client.insert_resource(test_resource)
         self.assertEqual(ret_value, {"status": "Inserted"})
+        self.assertNotIn("_id", test_resource)
         self.assertEqual(
-            self.collection.find({"id": "test-resource"})[0], test_resource
+            self.collection.find_one({"id": "test-resource"}, {"_id": 0}),
+            test_resource,
         )
         self.collection.delete_one({"id": "test-resource"})
 
@@ -106,7 +126,7 @@ class TestApi(unittest.TestCase):
             ],
             "resource_version": "1.0.0",
         }
-        self.collection.insert_one(test_resource)
+        self.collection.insert_one(test_resource.copy())
         ret_value = self.mongo_client.insert_resource(test_resource)
         self.assertEqual(ret_value, {"status": "Resource already exists"})
 
