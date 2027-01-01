@@ -779,7 +779,7 @@ decode QUADRANT default Unknown::unknown() {
                 0x1: VlIndexOp::vluxei8_v({{
                     Vd_vu[vdElemIdx] = Mem_vc.as<vu>()[0];
                 }}, {{
-                    EA = Rs1 + Vs2_ub[vs2ElemIdx];
+                    EA = Rs1 + Vs2_ub[vs2ElemIdx] + offset;
                 }}, inst_flags=SimdIndexedLoadOp);
                 0x2: decode NF {
                     format VlStrideOp {
@@ -812,7 +812,7 @@ decode QUADRANT default Unknown::unknown() {
                 0x3: VlIndexOp::vloxei8_v({{
                     Vd_vu[vdElemIdx] = Mem_vc.as<vu>()[0];
                 }}, {{
-                    EA = Rs1 + Vs2_ub[vs2ElemIdx];
+                    EA = Rs1 + Vs2_ub[vs2ElemIdx] + offset;
                 }}, inst_flags=SimdIndexedLoadOp);
             }
             0x5: decode MOP {
@@ -962,7 +962,7 @@ decode QUADRANT default Unknown::unknown() {
                 0x1: VlIndexOp::vluxei16_v({{
                     Vd_vu[vdElemIdx] = Mem_vc.as<vu>()[0];
                 }}, {{
-                    EA = Rs1 + Vs2_uh[vs2ElemIdx];
+                    EA = Rs1 + Vs2_uh[vs2ElemIdx] + offset;
                 }}, inst_flags=SimdIndexedLoadOp);
                 0x2: decode NF {
                     format VlStrideOp {
@@ -995,7 +995,7 @@ decode QUADRANT default Unknown::unknown() {
                 0x3: VlIndexOp::vloxei16_v({{
                     Vd_vu[vdElemIdx] = Mem_vc.as<vu>()[0];
                 }}, {{
-                    EA = Rs1 + Vs2_uh[vs2ElemIdx];
+                    EA = Rs1 + Vs2_uh[vs2ElemIdx] + offset;
                 }}, inst_flags=SimdIndexedLoadOp);
             }
             0x6: decode MOP {
@@ -1145,7 +1145,7 @@ decode QUADRANT default Unknown::unknown() {
                 0x1: VlIndexOp::vluxei32_v({{
                     Vd_vu[vdElemIdx] = Mem_vc.as<vu>()[0];
                 }}, {{
-                    EA = Rs1 + Vs2_uw[vs2ElemIdx];
+                    EA = Rs1 + Vs2_uw[vs2ElemIdx] + offset;
                 }}, inst_flags=SimdIndexedLoadOp);
                 0x2: decode NF {
                     format VlStrideOp {
@@ -1178,7 +1178,7 @@ decode QUADRANT default Unknown::unknown() {
                 0x3: VlIndexOp::vloxei32_v({{
                     Vd_vu[vdElemIdx] = Mem_vc.as<vu>()[0];
                 }}, {{
-                    EA = Rs1 + Vs2_uw[vs2ElemIdx];
+                    EA = Rs1 + Vs2_uw[vs2ElemIdx] + offset;
                 }}, inst_flags=SimdIndexedLoadOp);
             }
             0x7: decode MOP {
@@ -1328,7 +1328,7 @@ decode QUADRANT default Unknown::unknown() {
                 0x1: VlIndexOp::vluxei64_v({{
                     Vd_vu[vdElemIdx] = Mem_vc.as<vu>()[0];
                 }}, {{
-                    EA = Rs1 + Vs2_ud[vs2ElemIdx];
+                    EA = Rs1 + Vs2_ud[vs2ElemIdx] + offset;
                 }}, inst_flags=SimdIndexedLoadOp);
                 0x2: decode NF {
                     format VlStrideOp {
@@ -1361,7 +1361,7 @@ decode QUADRANT default Unknown::unknown() {
                 0x3: VlIndexOp::vloxei64_v({{
                     Vd_vu[vdElemIdx] = Mem_vc.as<vu>()[0];
                 }}, {{
-                    EA = Rs1 + Vs2_ud[vs2ElemIdx];
+                    EA = Rs1 + Vs2_ud[vs2ElemIdx] + offset;
                 }}, inst_flags=SimdIndexedLoadOp);
             }
         }
@@ -1849,7 +1849,7 @@ decode QUADRANT default Unknown::unknown() {
                 0x1: VsIndexOp::vsuxei8_v({{
                     Mem_vc.as<vu>()[0] = Vs3_vu[vs3ElemIdx];
                 }}, {{
-                    EA = Rs1 + Vs2_ub[vs2ElemIdx];
+                    EA = Rs1 + Vs2_ub[vs2ElemIdx] + offset;
                 }}, inst_flags=SimdIndexedStoreOp);
                 0x2: decode NF {
                     format VsStrideOp {
@@ -1882,7 +1882,7 @@ decode QUADRANT default Unknown::unknown() {
                 0x3: VsIndexOp::vsoxei8_v({{
                     Mem_vc.as<vu>()[0] = Vs3_vu[vs3ElemIdx];
                 }}, {{
-                    EA = Rs1 + Vs2_ub[vs2ElemIdx];
+                    EA = Rs1 + Vs2_ub[vs2ElemIdx] + offset;
                 }}, inst_flags=SimdIndexedStoreOp);
             }
             0x5: decode MOP {
@@ -1919,7 +1919,7 @@ decode QUADRANT default Unknown::unknown() {
                 0x1: VsIndexOp::vsuxei16_v({{
                     Mem_vc.as<vu>()[0] = Vs3_vu[vs3ElemIdx];
                 }}, {{
-                    EA = Rs1 + Vs2_uh[vs2ElemIdx];
+                    EA = Rs1 + Vs2_uh[vs2ElemIdx] + offset;
                 }}, inst_flags=SimdIndexedStoreOp);
                 0x2: decode NF {
                     format VsStrideOp{
@@ -1952,7 +1952,7 @@ decode QUADRANT default Unknown::unknown() {
                 0x3: VsIndexOp::vsoxei16_v({{
                     Mem_vc.as<vu>()[0] = Vs3_vu[vs3ElemIdx];
                 }}, {{
-                    EA = Rs1 + Vs2_uh[vs2ElemIdx];
+                    EA = Rs1 + Vs2_uh[vs2ElemIdx] + offset;
                 }}, inst_flags=SimdIndexedStoreOp);
             }
             0x6: decode MOP {
@@ -1989,7 +1989,7 @@ decode QUADRANT default Unknown::unknown() {
                 0x1: VsIndexOp::vsuxei32_v({{
                     Mem_vc.as<vu>()[0] = Vs3_vu[vs3ElemIdx];
                 }}, {{
-                    EA = Rs1 + Vs2_uw[vs2ElemIdx];
+                    EA = Rs1 + Vs2_uw[vs2ElemIdx] + offset;
                 }}, inst_flags=SimdIndexedStoreOp);
                 0x2: decode NF {
                     format VsStrideOp {
@@ -2022,7 +2022,7 @@ decode QUADRANT default Unknown::unknown() {
                 0x3: VsIndexOp::vsoxei32_v({{
                     Mem_vc.as<vu>()[0] = Vs3_vu[vs3ElemIdx];
                 }}, {{
-                    EA = Rs1 + Vs2_uw[vs2ElemIdx];
+                    EA = Rs1 + Vs2_uw[vs2ElemIdx] + offset;
                 }}, inst_flags=SimdIndexedStoreOp);
             }
             0x7: decode MOP {
@@ -2059,7 +2059,7 @@ decode QUADRANT default Unknown::unknown() {
                 0x1: VsIndexOp::vsuxei64_v({{
                     Mem_vc.as<vu>()[0] = Vs3_vu[vs3ElemIdx];
                 }}, {{
-                    EA = Rs1 + Vs2_ud[vs2ElemIdx];
+                    EA = Rs1 + Vs2_ud[vs2ElemIdx] + offset;
                 }}, inst_flags=SimdIndexedStoreOp);
                 0x2: decode NF {
                     format VsStrideOp {
@@ -2092,7 +2092,7 @@ decode QUADRANT default Unknown::unknown() {
                 0x3: VsIndexOp::vsoxei64_v({{
                     Mem_vc.as<vu>()[0] = Vs3_vu[vs3ElemIdx];
                 }}, {{
-                    EA = Rs1 + Vs2_ud[vs2ElemIdx];
+                    EA = Rs1 + Vs2_ud[vs2ElemIdx] + offset;
                 }}, inst_flags=SimdIndexedStoreOp);
             }
         }

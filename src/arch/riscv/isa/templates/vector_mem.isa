@@ -943,10 +943,14 @@ template<typename ElemType>
     const uint32_t num_pinvd_microops = ceil((float) this->vl / vd_vlmax);
     const uint32_t num_vregs = RiscvISA::NumVecStandardRegs;
     const uint32_t num_tmp_vregs = RiscvISA::NumVecInternalRegs;
+    const uint32_t nf = machInst.nf + 1;
+    const uint32_t vd_emul = get_emul(vd_eewb * 8, vd_eewb * 8,
+        getVflmul(_machInst.vtype8.vlmul), false);
 
     if (num_cpyvs_microops > num_tmp_vregs ||
         machInst.vs2 + num_cpyvs_microops > num_vregs ||
-        machInst.vd + num_pinvd_microops > num_vregs ||
+        nf * vd_emul > 8 ||
+        machInst.vd + nf * vd_emul > num_vregs ||
         (!machInst.vm && machInst.vd == 0)) {
         microop = new VectorNopMicroInst(
             _machInst,
@@ -969,12 +973,15 @@ template<typename ElemType>
         microop = new VCpyVsMicroInst(machInst, i, machInst.vs2, elen, vlen);
         this->microops.push_back(microop);
     }
-    for (uint32_t i = 0; i < num_pinvd_microops; i++) {
-        uint32_t vdNumElems = (vl >= vd_vlmax*(i+1)) ? vd_vlmax:vl-vd_vlmax*i;
+    for (uint32_t fn = 0; fn < nf; fn++) {
+        for (uint32_t i = 0; i < num_pinvd_microops; i++) {
+            uint32_t vdNumElems =
+                (vl >= vd_vlmax*(i+1)) ? vd_vlmax:vl-vd_vlmax*i;
 
-        microop = new VPinVdMicroInst(machInst, i, i, vdNumElems, vd_eewb,
-            elen, vlen);
-        this->microops.push_back(microop);
+            microop = new VPinVdMicroInst(machInst, fn * vd_emul + i, i,
+                vdNumElems, vd_eewb, elen, vlen);
+            this->microops.push_back(microop);
+        }
     }
 
     for (uint32_t i = 0; micro_vl > 0; i++) {
@@ -983,12 +990,13 @@ template<typename ElemType>
             uint32_t vs2RegIdx = i / vs2_split_num;
             uint32_t vdElemIdx = j + micro_vlmax * (i % vd_split_num);
             uint32_t vs2ElemIdx = j + micro_vlmax * (i % vs2_split_num);
-            microop = new %(class_name)sMicro<ElemType>(machInst, vdRegIdx,
-                                                        vdElemIdx, vs2RegIdx,
-                                                        vs2ElemIdx, elen,
-                                                        vlen);
-            microop->setFlag(IsLoad);
-            this->microops.push_back(microop);
+            for (uint32_t fn = 0; fn < nf; fn++) {
+                microop = new %(class_name)sMicro<ElemType>(
+                    machInst, vdRegIdx, vdElemIdx, vs2RegIdx, vs2ElemIdx,
+                    fn * vd_emul, fn * vd_eewb, elen, vlen);
+                microop->setFlag(IsLoad);
+                this->microops.push_back(microop);
+            }
         }
         remaining_vl -= micro_vlmax;
         micro_vl = std::min(remaining_vl, micro_vlmax);
@@ -1016,8 +1024,8 @@ private:
 public:
     %(class_name)s(ExtMachInst _machInst,
         uint32_t _vdRegIdx, uint32_t _vdElemIdx,
-        uint32_t _vs2RegIdx, uint32_t _vs2ElemIdx,
-        uint32_t _elen, uint32_t _vlen);
+        uint32_t _vs2RegIdx, uint32_t _vs2ElemIdx, uint32_t _segIdx,
+        uint32_t _offset, uint32_t _elen, uint32_t _vlen);
 
     Fault execute(ExecContext *, trace::InstRecord *) const override;
     Fault initiateAcc(ExecContext *, trace::InstRecord *) const override;
@@ -1033,14 +1041,17 @@ def template VlIndexMicroConstructor {{
 template<typename ElemType>
 %(class_name)s<ElemType>::%(class_name)s(
     ExtMachInst _machInst,uint32_t _vdRegIdx, uint32_t _vdElemIdx,
-    uint32_t _vs2RegIdx, uint32_t _vs2ElemIdx, uint32_t _elen, uint32_t _vlen)
+    uint32_t _vs2RegIdx, uint32_t _vs2ElemIdx, uint32_t _segIdx,
+    uint32_t _offset, uint32_t _elen, uint32_t _vlen)
   : %(base_class)s("%(mnemonic)s", _machInst, %(op_class)s, _vdRegIdx,
-                   _vdElemIdx, _vs2RegIdx, _vs2ElemIdx, _elen, _vlen)
+                   _vdElemIdx, _vs2RegIdx, _vs2ElemIdx, _offset,
+                   _elen, _vlen)
 {
     %(set_reg_idx_arr)s;
     _numSrcRegs = 0;
     _numDestRegs = 0;
-    setDestRegIdx(_numDestRegs++, vecRegClass[_machInst.vd + _vdRegIdx]);
+    setDestRegIdx(_numDestRegs++,
+        vecRegClass[_machInst.vd + _segIdx + _vdRegIdx]);
     _numTypedDestRegs[VecRegClass]++;
     setSrcRegIdx(_numSrcRegs++, intRegClass[_machInst.rs1]);
     setSrcRegIdx(_numSrcRegs++, vecRegClass[VecMemInternalReg0 + _vs2RegIdx]);
@@ -1198,6 +1209,23 @@ template<typename ElemType>
     int32_t remaining_vl = this->vl;
     int32_t micro_vl = std::min(remaining_vl, micro_vlmax);
     StaticInstPtr microop;
+    const uint32_t num_vregs = RiscvISA::NumVecStandardRegs;
+    const uint32_t nf = machInst.nf + 1;
+    const uint32_t vs3_emul = get_emul(vs3_eewb * 8, vs3_eewb * 8,
+        getVflmul(_machInst.vtype8.vlmul), false);
+
+    if (nf * vs3_emul > 8 || machInst.vs3 + nf * vs3_emul > num_vregs) {
+        microop = new VectorNopMicroInst(
+            _machInst,
+            std::make_shared<IllegalInstFault>(
+                "Illegal indexed store vector register group", machInst));
+        this->microops.push_back(microop);
+        this->microops.front()->setFlag(IsFirstMicroop);
+        this->microops.back()->setFlag(IsLastMicroop);
+        this->setDelayedCommitExceptLast();
+        this->flags[IsVector] = true;
+        return;
+    }
 
     if (micro_vl == 0) {
         microop = new VectorNopMicroInst(_machInst);
@@ -1209,12 +1237,15 @@ template<typename ElemType>
             uint32_t vs2RegIdx = i / vs2_split_num;
             uint32_t vs3ElemIdx = j + micro_vlmax * (i % vs3_split_num);
             uint32_t vs2ElemIdx = j + micro_vlmax * (i % vs2_split_num);
-            microop = new %(class_name)sMicro<ElemType>(machInst, vs3RegIdx,
-                                                        vs3ElemIdx, vs2RegIdx,
-                                                        vs2ElemIdx, elen,
-                                                        vlen);
-            microop->setFlag(IsStore);
-            this->microops.push_back(microop);
+            // Finish each segment before the next one, since ordered stores
+            // must write overlapping segments in element order.
+            for (uint32_t fn = 0; fn < nf; fn++) {
+                microop = new %(class_name)sMicro<ElemType>(
+                    machInst, vs3RegIdx, vs3ElemIdx, vs2RegIdx, vs2ElemIdx,
+                    fn * vs3_emul, fn * vs3_eewb, elen, vlen);
+                microop->setFlag(IsStore);
+                this->microops.push_back(microop);
+            }
         }
         remaining_vl -= micro_vlmax;
         micro_vl = std::min(remaining_vl, micro_vlmax);
@@ -1242,7 +1273,8 @@ private:
 public:
     %(class_name)s(ExtMachInst _machInst, uint32_t _vs3RegIdx,
                    uint32_t _vs3ElemIdx, uint32_t _vs2RegIdx,
-                   uint32_t _vs2ElemIdx, uint32_t _elen, uint32_t _vlen);
+                   uint32_t _vs2ElemIdx, uint32_t _segIdx, uint32_t _offset,
+                   uint32_t _elen, uint32_t _vlen);
 
     Fault execute(ExecContext *, trace::InstRecord *) const override;
     Fault initiateAcc(ExecContext *, trace::InstRecord *) const override;
@@ -1261,9 +1293,11 @@ template<typename ElemType>
                                          uint32_t _vs3ElemIdx,
                                          uint32_t _vs2RegIdx,
                                          uint32_t _vs2ElemIdx,
+                                         uint32_t _segIdx, uint32_t _offset,
                                          uint32_t _elen, uint32_t _vlen)
   : %(base_class)s("%(mnemonic)s", _machInst, %(op_class)s, _vs3RegIdx,
-                   _vs3ElemIdx, _vs2RegIdx, _vs2ElemIdx, _elen, _vlen)
+                   _vs3ElemIdx, _vs2RegIdx, _vs2ElemIdx, _offset,
+                   _elen, _vlen)
 {
     %(set_reg_idx_arr)s;
     _numSrcRegs = 0;
@@ -1271,7 +1305,8 @@ template<typename ElemType>
     setSrcRegIdx(_numSrcRegs++, intRegClass[_machInst.rs1]);
     setSrcRegIdx(_numSrcRegs++, vecRegClass[_machInst.vs2 + _vs2RegIdx]);
     // We treat agnostic as undistrubed
-    setSrcRegIdx(_numSrcRegs++, vecRegClass[_machInst.vs3 + _vs3RegIdx]);
+    setSrcRegIdx(_numSrcRegs++,
+        vecRegClass[_machInst.vs3 + _segIdx + _vs3RegIdx]);
     if (!_machInst.vm) {
         setSrcRegIdx(_numSrcRegs++, vecRegClass[0]);
     }

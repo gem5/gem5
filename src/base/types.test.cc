@@ -130,7 +130,7 @@ TEST(CyclesTest, OutStream)
  */
 TEST(MicroPCTest, CheckMicroPCRomBit)
 {
-    EXPECT_EQ((1 << 15), MicroPCRomBit);
+    EXPECT_EQ((1U << 31), MicroPCRomBit);
 }
 
 TEST(MicroPCTest, RomMicroPCTest)
@@ -140,7 +140,7 @@ TEST(MicroPCTest, RomMicroPCTest)
 
 TEST(MicroPCTest, NormalMicroPCTest)
 {
-    EXPECT_EQ((1 << 8), normalMicroPC((1 << 8) + MicroPCRomBit));
+    EXPECT_EQ((1U << 8), normalMicroPC((1 << 8) + MicroPCRomBit));
 }
 
 TEST(MicroPCTest, IsRomMicroPCTest)

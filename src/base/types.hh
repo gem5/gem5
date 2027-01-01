@@ -146,9 +146,9 @@ class Cycles
  */
 typedef uint64_t Addr;
 
-typedef uint16_t MicroPC;
+typedef uint32_t MicroPC;
 
-static const MicroPC MicroPCRomBit = 1 << (sizeof(MicroPC) * 8 - 1);
+static const MicroPC MicroPCRomBit = MicroPC(1) << (sizeof(MicroPC) * 8 - 1);
 
 static inline MicroPC
 romMicroPC(MicroPC upc)
