@@ -43,6 +43,7 @@
 
 #include "arch/generic/decoder.hh"
 #include "base/compiler.hh"
+#include "base/logging.hh"
 #include "cpu/exetrace.hh"
 #include "cpu/utils.hh"
 #include "debug/Config.hh"
@@ -624,7 +625,6 @@ TimingSimpleCPU::initiateMemAMO(Addr addr, unsigned size,
 
     Fault fault;
     const Addr pc = thread->pcState().instAddr();
-    unsigned block_size = cacheLineSize();
     BaseMMU::Mode mode = BaseMMU::Write;
 
     if (traceData)
@@ -637,19 +637,6 @@ TimingSimpleCPU::initiateMemAMO(Addr addr, unsigned size,
     assert(req->hasAtomicOpFunctor());
 
     req->taskId(taskId());
-
-    Addr split_addr = roundDown(addr + size - 1, block_size);
-
-    // AMO requests that access across a cache line boundary are not
-    // allowed since the cache does not guarantee AMO ops to be executed
-    // atomically in two cache lines
-    // For ISAs such as x86 that requires AMO operations to work on
-    // accesses that cross cache-line boundaries, the cache needs to be
-    // modified to support locking both cache lines to guarantee the
-    // atomicity.
-    if (split_addr > addr) {
-        panic("AMO requests should not access across a cache line boundary\n");
-    }
 
     _status = DTBWaitResponse;
 
@@ -732,6 +719,14 @@ TimingSimpleCPU::finishTranslation(WholeTranslationState *state)
         translationFault(fault);
     } else {
         if (!state->isSplit) {
+            if (state->mainReq->isAtomic() &&
+                !state->mainReq->getFlags().isSet(Request::NO_ACCESS) &&
+                transferNeedsBurst(state->mainReq->getPaddr(),
+                                   state->mainReq->getSize(),
+                                   cacheLineSize())) {
+                panic("AMO requests should not access across a cache line "
+                      "boundary\n");
+            }
             sendData(state->mainReq, state->data, state->res,
                      state->mode == BaseMMU::Read);
         } else {
