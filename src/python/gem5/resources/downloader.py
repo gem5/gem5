@@ -685,6 +685,13 @@ def get_resource(
         is_tar_archive = bool(resource_json.get("is_tar_archive", False))
         run_tar_extract = untar and is_tar_archive
 
+        if run_tar_extract and not hasattr(tarfile, "data_filter"):
+            raise RuntimeError(
+                f"Cannot unpack resource '{resource_name}' because Python "
+                "lacks tarfile.data_filter. Install the latest Python "
+                "security updates and try again."
+            )
+
         # Sparse materialization only applies to the logical disk image. If
         # archive extraction was disabled, preserve the packaged bytes using
         # the existing dense path. Tar archives also retain dense extraction
@@ -796,29 +803,11 @@ def get_resource(
                     f"('{download_dest}')"
                 )
             unpack_to = download_dest[: -len(tar_extension)]
+
+            # Check each member against the filesystem as it changes,
+            # including links extracted earlier in the archive.
             with tarfile.open(download_dest) as f:
-
-                def is_within_directory(directory, target):
-                    abs_directory = os.path.abspath(directory)
-                    abs_target = os.path.abspath(target)
-
-                    prefix = os.path.commonprefix([abs_directory, abs_target])
-
-                    return prefix == abs_directory
-
-                def safe_extract(
-                    tar, path=".", members=None, *, numeric_owner=False
-                ):
-                    for member in tar.getmembers():
-                        member_path = os.path.join(path, member.name)
-                        if not is_within_directory(path, member_path):
-                            raise Exception(
-                                "Attempted Path Traversal in Tar File"
-                            )
-
-                    tar.extractall(path, members, numeric_owner=numeric_owner)
-
-                safe_extract(f, unpack_to)
+                f.extractall(unpack_to, filter="data")
             os.remove(download_dest)
 
 
