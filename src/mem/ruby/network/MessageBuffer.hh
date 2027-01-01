@@ -92,14 +92,19 @@ class MessageBuffer : public SimObject
     Tick readyTime() const;
 
     void
-    delayHead(Tick current_time, Tick delta, bool ruby_is_random,
-              bool ruby_warmup)
+    delayHead(Tick current_time, Tick delta, bool ruby_warmup)
     {
-        MsgPtr m = m_prio_heap.front();
-        std::pop_heap(m_prio_heap.begin(), m_prio_heap.end(),
-                      std::greater<MsgPtr>());
-        m_prio_heap.pop_back();
-        enqueue(m, current_time, delta, ruby_is_random, ruby_warmup);
+        // Count time spent waiting as recycle() resets the enqueue time
+        m_prio_heap.front()->updateDelayedTicks(current_time);
+        // Retry the blocked head at current_time + delta. It may not remain at
+        // the head of the queue and unblocked messages that arrive earlier may
+        // bypass it.
+        recycle(current_time, delta);
+
+        if (!ruby_warmup) {
+            m_last_arrival_time =
+                std::max(m_last_arrival_time, current_time + delta);
+        }
     }
 
     bool areNSlotsAvailable(unsigned int n, Tick curTime);
