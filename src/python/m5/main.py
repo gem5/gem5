@@ -602,6 +602,10 @@ def main():
     if not options.allow_remote_connections:
         m5.listenersLoopbackOnly()
 
+    from m5.objects import Workload
+
+    Workload.remote_gdb_port = options.remote_gdb_port
+
     for when in options.debug_break:
         debug.schedBreak(int(when))
 
