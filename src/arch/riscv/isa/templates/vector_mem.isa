@@ -969,17 +969,21 @@ template<typename ElemType>
         microop = new VCpyVsMicroInst(machInst, i, machInst.vs2, elen, vlen);
         this->microops.push_back(microop);
     }
-    for (uint32_t i = 0; i < num_pinvd_microops; i++) {
-        uint32_t vdNumElems = (vl >= vd_vlmax*(i+1)) ? vd_vlmax:vl-vd_vlmax*i;
-
-        microop = new VPinVdMicroInst(machInst, i, i, vdNumElems, vd_eewb,
-            elen, vlen);
-        this->microops.push_back(microop);
-    }
-
     for (uint32_t i = 0; micro_vl > 0; i++) {
+        const uint32_t vdRegIdx = i / vd_split_num;
+
+        // Pin each destination register just before its first load, as
+        // for strided loads, so that a fault in an earlier register also
+        // squashes this pin.
+        if (i % vd_split_num == 0) {
+            const uint32_t vdNumElems =
+                std::min<uint32_t>(remaining_vl, vd_vlmax);
+            microop = new VPinVdMicroInst(machInst, vdRegIdx, vdRegIdx,
+                                          vdNumElems, vd_eewb, elen, vlen);
+            this->microops.push_back(microop);
+        }
+
         for (uint32_t j = 0; j < micro_vl; ++j) {
-            uint32_t vdRegIdx = i / vd_split_num;
             uint32_t vs2RegIdx = i / vs2_split_num;
             uint32_t vdElemIdx = j + micro_vlmax * (i % vd_split_num);
             uint32_t vs2ElemIdx = j + micro_vlmax * (i % vs2_split_num);
