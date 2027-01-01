@@ -1043,6 +1043,50 @@ LSQ::pushRequest(const DynInstPtr &inst, LSQRequest *request, bool isLoad,
     return inst->getFault();
 }
 
+Fault
+LSQ::pushRequest(const DynInstPtr &inst, bool is_load,
+                 const MultiFragmentRequest &multi, const uint8_t *data)
+{
+    panic_if(!multi.valid(), "invalid O3 multi-fragment request");
+    panic_if(!is_load && !data,
+             "O3 multi-fragment store requires source data");
+
+    ThreadID tid = cpu->contextToThread(inst->contextId());
+    LSQRequest *request = nullptr;
+    if (inst->translationStarted()) {
+        request = inst->savedRequest;
+        assert(request);
+    } else {
+        request = new MultiDataRequest(thread[tid].get(), inst, is_load, multi,
+                                       data);
+        inst->setRequest();
+        request->taskId(cpu->taskId());
+        inst->getFault() = NoFault;
+        request->initiateTranslation();
+    }
+
+    if (request->isTranslationComplete()) {
+        if (request->isMemAccessRequired()) {
+            inst->effAddr = request->getVaddr();
+            inst->effSize = multi.dataSize;
+            inst->effAddrValid(true);
+            Fault fault = is_load ? read(request, inst->lqIdx)
+                                  : write(request, nullptr, inst->sqIdx);
+            if (fault != NoFault) {
+                inst->getFault() = fault;
+            }
+        } else {
+            inst->setMemAccPredicate(false);
+        }
+    }
+
+    if (inst->traceData) {
+        inst->traceData->setMem(multi.fragments.front().addr, multi.dataSize,
+                                multi.flags);
+    }
+    return inst->getFault();
+}
+
 void
 SingleDataRequest::finish(const Fault &fault, const RequestPtr &request,
                           gem5::ThreadContext *tc, BaseMMU::Mode mode)
@@ -1569,6 +1613,262 @@ SplitDataRequest::handleLocalAccess(gem5::ThreadContext *thread,
         delete pkt;
     }
     return delay;
+}
+
+MultiDataRequest::MultiDataRequest(LSQUnit *port, const DynInstPtr &inst,
+                                   bool is_load,
+                                   const MultiFragmentRequest &request,
+                                   const uint8_t *data)
+    : LSQRequest(port, inst, is_load, request.fragments.front().addr,
+                 request.dataSize, request.flags, nullptr, nullptr),
+      _multi(request)
+{
+    flags.set(Flag::IsSplit);
+    if (data) {
+        _initialData.assign(data, data + request.dataSize);
+    } else {
+        _initialData.resize(request.dataSize, 0);
+    }
+}
+
+MultiDataRequest::~MultiDataRequest()
+{
+    delete _mainPacket;
+}
+
+void
+MultiDataRequest::markAsStaleTranslation()
+{
+    if (!isComplete() && !flags.isSet(Flag::Discarded) &&
+        flags.isSet(Flag::TranslationStarted)) {
+        _hasStaleTranslation = true;
+    }
+}
+
+void
+MultiDataRequest::initiateTranslation()
+{
+    assert(_reqs.empty());
+    const unsigned line_size = _port.cacheLineSize();
+    assert(isPowerOf2(line_size));
+
+    _mainReq = std::make_shared<Request>(
+        _multi.fragments.front().addr, _multi.dataSize, _multi.flags,
+        _inst->requestorId(), _inst->pcState().instAddr(), _inst->contextId());
+    _mainReq->setPaddr(0);
+
+    for (unsigned fragment_idx = 0; fragment_idx < _multi.fragments.size();
+         ++fragment_idx) {
+        const auto &fragment = _multi.fragments[fragment_idx];
+        Addr addr = fragment.addr;
+        unsigned remaining = fragment.size;
+        size_t offset = fragment.dataOffset;
+        while (remaining) {
+            const unsigned line_left = line_size - (addr & (line_size - 1));
+            const unsigned size = std::min(remaining, line_left);
+            addReq(addr, size, std::vector<bool>(size, true));
+            _dataOffsets.push_back(offset);
+            _fragmentIndices.push_back(fragment_idx);
+            if (fragment.addressFault != NoFault) {
+                break;
+            }
+            addr += size;
+            offset += size;
+            remaining -= size;
+        }
+        if (fragment.addressFault != NoFault) {
+            break;
+        }
+    }
+
+    assert(!_reqs.empty());
+    assert(_reqs.size() == _dataOffsets.size());
+    for (auto &req : _reqs) {
+        req->setReqInstSeqNum(_inst->seqNum);
+        req->taskId(_taskId);
+    }
+
+    _inst->translationStarted(true);
+    setState(State::Translation);
+    flags.set(Flag::TranslationStarted);
+    _inst->savedRequest = this;
+    numInTranslationFragments = 0;
+    numTranslatedFragments = 0;
+    _fault.resize(_reqs.size());
+    for (unsigned i = 0; i < _reqs.size(); ++i) {
+        const Fault fault = _multi.fragments[_fragmentIndices[i]].addressFault;
+        if (fault == NoFault) {
+            sendFragmentToTranslation(i);
+        } else {
+            ++numInTranslationFragments;
+            finish(fault, _reqs[i], _inst->thread->getTC(),
+                   isLoad() ? BaseMMU::Read : BaseMMU::Write);
+        }
+    }
+}
+
+void
+MultiDataRequest::finish(const Fault &fault, const RequestPtr &req,
+                         gem5::ThreadContext *tc, BaseMMU::Mode mode)
+{
+    unsigned idx = 0;
+    while (idx < _reqs.size() && _reqs[idx] != req) {
+        ++idx;
+    }
+    assert(idx < _reqs.size());
+    _fault[idx] = fault;
+    --numInTranslationFragments;
+    ++numTranslatedFragments;
+    if (fault == NoFault) {
+        _mainReq->setFlags(req->getFlags());
+    }
+    if (numTranslatedFragments != _reqs.size()) {
+        return;
+    }
+
+    if (_inst->isSquashed()) {
+        squashTranslation();
+        return;
+    }
+
+    _inst->strictlyOrdered(_mainReq->isStrictlyOrdered());
+    flags.set(Flag::TranslationFinished);
+    _inst->translationCompleted(true);
+
+    unsigned first_fault = 0;
+    while (first_fault < _fault.size() && _fault[first_fault] == NoFault) {
+        ++first_fault;
+    }
+    if (first_fault == _fault.size()) {
+        _inst->fault = NoFault;
+        setState(State::Request);
+    } else {
+        _faultFragment = _fragmentIndices[first_fault];
+        _inst->fault = _fault[first_fault];
+        if (_faultFragment > 0) {
+            setState(State::PartialFault);
+        } else {
+            setState(State::Fault);
+        }
+        _inst->setMultiFragmentFault(_initialData.data(), _initialData.size(),
+                                     _faultFragment, _fault[first_fault]);
+    }
+    if (first_fault > 0) {
+        _inst->physEffAddr = _reqs.front()->getPaddr();
+        _inst->memReqFlags = _mainReq->getFlags();
+    }
+}
+
+void
+MultiDataRequest::buildPackets()
+{
+    if (!_packets.empty()) {
+        return;
+    }
+
+    if (isLoad()) {
+        if (!_initialData.empty()) {
+            std::memcpy(_inst->memData, _initialData.data(), _multi.dataSize);
+        } else {
+            std::memset(_inst->memData, 0, _multi.dataSize);
+        }
+        _mainPacket = Packet::createRead(_mainReq);
+        _mainPacket->dataStatic(_inst->memData);
+    } else {
+        _mainPacket = Packet::createWrite(_mainReq);
+        _mainPacket->dataStatic(_initialData.data());
+    }
+    _mainPacket->senderState = this;
+
+    for (unsigned i = 0; i < _reqs.size(); ++i) {
+        if (_fault[i] != NoFault) {
+            break;
+        }
+        PacketPtr pkt = isLoad() ? Packet::createRead(_reqs[i])
+                                 : Packet::createWrite(_reqs[i]);
+        if (isLoad()) {
+            pkt->dataStatic(_inst->memData + _dataOffsets[i]);
+        } else {
+            auto *bytes = new uint8_t[_reqs[i]->getSize()];
+            std::memcpy(bytes, _initialData.data() + _dataOffsets[i],
+                        _reqs[i]->getSize());
+            pkt->dataDynamic(bytes);
+        }
+        pkt->senderState = this;
+        _packets.push_back(pkt);
+    }
+    assert(!_packets.empty());
+}
+
+void
+MultiDataRequest::sendPacketToCache()
+{
+    while (
+        numReceivedPackets + _numOutstandingPackets < _packets.size() &&
+        lsqUnit()->trySendPacket(
+            isLoad(), _packets[numReceivedPackets + _numOutstandingPackets])) {
+        ++_numOutstandingPackets;
+    }
+}
+
+bool
+MultiDataRequest::recvTimingResp(PacketPtr pkt)
+{
+    const auto it = std::find(_packets.begin(), _packets.end(), pkt);
+    assert(it != _packets.end());
+    const unsigned idx = std::distance(_packets.begin(), it);
+    DPRINTF(LSQ,
+            "MultiDataResponse sn=%llu idx=%u fragment=%u "
+            "offset=%llu addr=%#x size=%u first=%#x\n",
+            _inst->seqNum, idx, _fragmentIndices[idx],
+            static_cast<unsigned long long>(_dataOffsets[idx]), pkt->getAddr(),
+            pkt->getSize(),
+            pkt->getSize() ? pkt->getConstPtr<uint8_t>()[0] : 0);
+    ++numReceivedPackets;
+    if (numReceivedPackets == _packets.size()) {
+        flags.set(Flag::Complete);
+        if (isPartialFault()) {
+            if (isLoad()) {
+                _inst->setMultiFragmentFault(_inst->memData, _multi.dataSize,
+                                             _faultFragment, _inst->fault);
+            }
+        } else if (!isLoad()) {
+            _inst->completeAcc(_mainPacket);
+        }
+        _port.completeDataAccess(_mainPacket);
+    }
+    _hasStaleTranslation = false;
+    return true;
+}
+
+Cycles
+MultiDataRequest::handleLocalAccess(gem5::ThreadContext *thread, PacketPtr pkt)
+{
+    return pkt->req->localAccessor(thread, pkt);
+}
+
+bool
+MultiDataRequest::isCacheBlockHit(Addr block_addr, Addr cache_block_mask)
+{
+    for (const auto &req : _reqs) {
+        if (req->hasPaddr() &&
+            (req->getPaddr() & cache_block_mask) == block_addr) {
+            return true;
+        }
+    }
+    return false;
+}
+
+RequestPtr
+MultiDataRequest::mainReq()
+{
+    return _mainReq;
+}
+
+PacketPtr
+MultiDataRequest::mainPacket()
+{
+    return _mainPacket;
 }
 
 bool

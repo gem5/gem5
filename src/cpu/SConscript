@@ -40,6 +40,8 @@
 
 Import('*')
 
+GTest('multi_fragment.test', 'multi_fragment.test.cc')
+
 DebugFlag('Activity')
 DebugFlag('Commit')
 DebugFlag('Context')

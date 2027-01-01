@@ -140,15 +140,39 @@
                 default: Inst::PHMINPOSUW(Vdq, Wdq);
             }
             // STTILECFG: VEX.128.66.0F38.W0 49 !(11):000:bbb
+            // TILELOADDT1: VEX.128.66.0F38.W0 4B !(11):rrr:100
             0x49: decode VEX_PRESENT {
                 0x1: decode VEX_L {
                     0x0: decode MODRM_MOD {
                         0x3: Inst::UD2();
                         default: decode MODRM_REG {
-                            0x0: AmxStTileCfgInst::sttilecfg(
-                                IsStore, IsNonSpeculative);
+                            0x0: AmxStTileCfgInst::sttilecfg(IsStore);
                             default: Inst::UD2();
                         }
+                    }
+                    default: Inst::UD2();
+                }
+                default: Inst::UD2();
+            }
+            0x4B: decode VEX_PRESENT {
+                0x1: decode VEX_L {
+                    0x0: decode MODRM_MOD {
+                        0x3: Inst::UD2();
+                        default: AmxTileLoadT1Inst::tileloaddt1(IsLoad);
+                    }
+                    default: Inst::UD2();
+                }
+                default: Inst::UD2();
+            }
+            // TDPBUSD: VEX.128.66.0F38.W0 5E 11:rrr:bbb
+            0x5E: decode VEX_PRESENT {
+                0x1: decode VEX_L {
+                    0x0: decode MODRM_MOD {
+                        0x3: AmxInst::tdpbusd({{
+                            fault = amxTdpb(xc, this, machInst,
+                                            AmxTdpbKind::Usd);
+                        }});
+                        default: Inst::UD2();
                     }
                     default: Inst::UD2();
                 }
@@ -161,6 +185,7 @@
                 0xF0: crc32_Gd_Eb();
                 0xF1: crc32_Gd_Ev();
                 // TILEZERO: VEX.128.F2.0F38.W0 49 11:rrr:000
+                // TILELOADD: VEX.128.F2.0F38.W0 4B !(11):rrr:100
                 0x49: decode VEX_PRESENT {
                     0x1: decode VEX_L {
                         0x0: decode MODRM_MOD {
@@ -169,9 +194,9 @@
                                     fault = amxRequireEnabled(xc->tcBase());
                                     if (fault == NoFault) {
                                         fault = amxTileZero(
-                                            xc->tcBase(), machInst);
+                                            xc, this, machInst);
                                     }
-                                }}, IsNonSpeculative, IsSerializeAfter);
+                                }});
                                 default: Inst::UD2();
                             }
                             default: Inst::UD2();
@@ -180,9 +205,76 @@
                     }
                     default: Inst::UD2();
                 }
+                0x4B: decode VEX_PRESENT {
+                    0x1: decode VEX_L {
+                        0x0: decode MODRM_MOD {
+                            0x3: Inst::UD2();
+                            default: AmxTileLoadInst::tileloadd(IsLoad);
+                        }
+                        default: Inst::UD2();
+                    }
+                    default: Inst::UD2();
+                }
+                // TDPBSSD: VEX.128.F2.0F38.W0 5E 11:rrr:bbb
+                0x5E: decode VEX_PRESENT {
+                    0x1: decode VEX_L {
+                        0x0: decode MODRM_MOD {
+                            0x3: AmxInst::tdpbssd({{
+                                fault = amxTdpb(xc, this, machInst,
+                                                AmxTdpbKind::Ssd);
+                            }});
+                            default: Inst::UD2();
+                        }
+                        default: Inst::UD2();
+                    }
+                    default: Inst::UD2();
+                }
                 default: Inst::UD2();
             }
-            default: decode OPCODE_OP {
+            default: decode LEGACY_REP {
+                1: decode OPCODE_OP {
+                    // TDPBF16PS: VEX.128.F3.0F38.W0 5C 11:rrr:bbb
+                    0x5C: decode VEX_PRESENT {
+                        0x1: decode VEX_L {
+                            0x0: decode MODRM_MOD {
+                                0x3: AmxInst::tdpbf16ps({{
+                                    fault = amxTdpb(xc, this, machInst,
+                                                    AmxTdpbKind::Bf16);
+                                }});
+                                default: Inst::UD2();
+                            }
+                            default: Inst::UD2();
+                        }
+                        default: Inst::UD2();
+                    }
+                    // TILESTORED: VEX.128.F3.0F38.W0 4B !(11):rrr:100
+                    0x4B: decode VEX_PRESENT {
+                        0x1: decode VEX_L {
+                            0x0: decode MODRM_MOD {
+                                0x3: Inst::UD2();
+                                default: AmxTileStoreInst::tilestored(IsStore);
+                            }
+                            default: Inst::UD2();
+                        }
+                        default: Inst::UD2();
+                    }
+                    // TDPBSUD: VEX.128.F3.0F38.W0 5E 11:rrr:bbb
+                    0x5E: decode VEX_PRESENT {
+                        0x1: decode VEX_L {
+                            0x0: decode MODRM_MOD {
+                                0x3: AmxInst::tdpbsud({{
+                                    fault = amxTdpb(xc, this, machInst,
+                                                    AmxTdpbKind::Sud);
+                                }});
+                                default: Inst::UD2();
+                            }
+                            default: Inst::UD2();
+                        }
+                        default: Inst::UD2();
+                    }
+                    default: Inst::UD2();
+                }
+                default: decode OPCODE_OP {
                 0x00: pshufb_Pq_Qq();
                 0x01: phaddw_Pq_Qq();
                 0x02: phaddd_Pq_Qq();
@@ -209,22 +301,20 @@
                                             xc->tcBase());
                                         if (fault == NoFault) {
                                             fault = amxCheckEncoding(
-                                                machInst, false);
+                                                machInst, false, false,
+                                                false);
                                         }
                                         if (fault == NoFault) {
-                                            amxTileRelease(
-                                                xc->tcBase());
+                                            amxTileRelease(xc->tcBase());
+                                            amxZeroAllTiles(xc, this);
                                         }
-                                    }}, IsNonSpeculative,
-                                        IsSerializeAfter);
+                                    }});
                                     default: Inst::UD2();
                                 }
                                 default: Inst::UD2();
                             }
                             default: decode MODRM_REG {
-                                0x0: AmxLdTileCfgInst::ldtilecfg(
-                                    IsLoad, IsNonSpeculative,
-                                    IsSerializeAfter);
+                                0x0: AmxLdTileCfgInst::ldtilecfg(IsLoad);
                                 default: Inst::UD2();
                             }
                         }
@@ -232,7 +322,22 @@
                     }
                     default: Inst::UD2();
                 }
+                // TDPBUUD: VEX.128.NP.0F38.W0 5E 11:rrr:bbb
+                0x5E: decode VEX_PRESENT {
+                    0x1: decode VEX_L {
+                        0x0: decode MODRM_MOD {
+                            0x3: AmxInst::tdpbuud({{
+                                fault = amxTdpb(xc, this, machInst,
+                                                AmxTdpbKind::Uud);
+                            }});
+                            default: Inst::UD2();
+                        }
+                        default: Inst::UD2();
+                    }
+                    default: Inst::UD2();
+                }
                 default: Inst::UD2();
+            }
             }
         }
     }

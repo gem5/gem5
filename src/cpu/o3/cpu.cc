@@ -70,6 +70,13 @@ struct BaseCPUParams;
 namespace o3
 {
 
+void
+CPU::releaseFaultingStore(const DynInstPtr &inst)
+{
+    InstSeqNum seq_num = inst->seqNum;
+    iew.ldstQueue.commitStores(seq_num, inst->threadNumber);
+}
+
 CPU::CPU(const BaseO3CPUParams &params)
     : BaseCPU(params),
       mmu(params.mmu),

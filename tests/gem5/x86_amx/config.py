@@ -42,6 +42,8 @@ from gem5.simulate.simulator import Simulator
 parser = argparse.ArgumentParser()
 parser.add_argument("--binary", required=True)
 parser.add_argument("--cpu", choices=("atomic", "timing", "o3"), required=True)
+parser.add_argument("--save", type=Path)
+parser.add_argument("--restore", type=Path)
 args = parser.parse_args()
 board = SimpleBoard(
     clk_freq="3GHz",
@@ -61,6 +63,13 @@ board = SimpleBoard(
 for core in board.get_processor().get_cores():
     core.core.isa[0].enable_amx = True
 board.set_se_binary_workload(
-    BinaryResource(local_path=str(Path(args.binary).resolve()))
+    BinaryResource(local_path=str(Path(args.binary).resolve())),
+    checkpoint=args.restore,
 )
-Simulator(board=board).run()
+sim = Simulator(board=board)
+if args.save:
+    # Stop after the first of the two dot products in matrix_probe.
+    sim.schedule_max_insts(10)
+sim.run()
+if args.save:
+    sim.save_checkpoint(args.save)

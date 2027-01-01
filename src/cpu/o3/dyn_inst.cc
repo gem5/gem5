@@ -65,6 +65,7 @@
 #include "debug/DynInst.hh"
 #include "debug/IQ.hh"
 #include "debug/O3PipeView.hh"
+#include "mem/packet.hh"
 #include "mem/request.hh"
 
 namespace gem5
@@ -422,6 +423,46 @@ DynInst::completeAcc(PacketPtr pkt)
 }
 
 void
+DynInst::setMultiFragmentFault(const uint8_t *data, size_t size,
+                               unsigned fragment, const Fault &fault_)
+{
+    assert(data);
+    multiFragmentFaultData.assign(data, data + size);
+    multiFragmentFaultIndex = fragment;
+    multiFragmentFault = fault_;
+    multiFragmentFaultPending = true;
+}
+
+void
+DynInst::publishMultiFragmentFault()
+{
+    if (!multiFragmentFaultPending) {
+        return;
+    }
+
+    RequestPtr req = std::make_shared<Request>(
+        0, multiFragmentFaultData.size(), Request::Flags(0), requestorId(),
+        pcState().instAddr(), contextId());
+    PacketPtr pkt = Packet::createRead(req);
+    pkt->dataStatic(multiFragmentFaultData.data());
+
+    const Fault published = staticInst->completeAccFault(
+        pkt, multiFragmentFaultIndex, multiFragmentFault, this, traceData);
+    assert(published == multiFragmentFault);
+
+    // A faulting renamed destination is discarded during squash.  AMX tile
+    // loads are restartable and architecturally retain the completed prefix,
+    // so publish that aggregate value into the committed mapping now.
+    if (isLoad() && staticInst->numDestRegs() > 0) {
+        tcBase()->setReg(staticInst->destRegIdx(0),
+                         multiFragmentFaultData.data());
+    }
+
+    delete pkt;
+    multiFragmentFaultPending = false;
+}
+
+void
 DynInst::trap(const Fault &fault)
 {
     cpu->trap(fault, threadNumber, staticInst);
@@ -435,6 +476,14 @@ DynInst::initiateMemRead(Addr addr, unsigned size, Request::Flags flags,
     return cpu->buildRequest(dynamic_cast<DynInstPtr::PtrType>(this),
                              /* ld */ true, nullptr, size, addr, flags,
                              nullptr, nullptr, byte_enable);
+}
+
+Fault
+DynInst::initiateMemReadFragments(const MultiFragmentRequest &request,
+                                  const uint8_t *initial_data)
+{
+    return cpu->pushRequest(dynamic_cast<DynInstPtr::PtrType>(this), true,
+                            request, initial_data);
 }
 
 Fault
@@ -455,6 +504,14 @@ DynInst::writeMem(uint8_t *data, unsigned size, Addr addr,
     return cpu->buildRequest(dynamic_cast<DynInstPtr::PtrType>(this),
                              /* st */ false, data, size, addr, flags, res,
                              nullptr, byte_enable);
+}
+
+Fault
+DynInst::writeMemFragments(const uint8_t *data,
+                           const MultiFragmentRequest &request)
+{
+    return cpu->pushRequest(dynamic_cast<DynInstPtr::PtrType>(this), false,
+                            request, data);
 }
 
 Fault

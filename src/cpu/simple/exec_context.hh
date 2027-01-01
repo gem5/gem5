@@ -311,6 +311,13 @@ class SimpleExecContext : public ExecContext
     }
 
     Fault
+    initiateMemReadFragments(const MultiFragmentRequest &request,
+                             const uint8_t *initial_data) override
+    {
+        return cpu->initiateMemReadFragments(request, initial_data);
+    }
+
+    Fault
     writeMem(uint8_t *data, unsigned int size, Addr addr,
              Request::Flags flags, uint64_t *res,
              const std::vector<bool>& byte_enable)
@@ -319,6 +326,13 @@ class SimpleExecContext : public ExecContext
         assert(byte_enable.size() == size);
         return cpu->writeMem(data, size, addr, flags, res,
             byte_enable);
+    }
+
+    Fault
+    writeMemFragments(const uint8_t *data,
+                      const MultiFragmentRequest &request) override
+    {
+        return cpu->writeMemFragments(data, request);
     }
 
     Fault

@@ -55,6 +55,7 @@
 #include "base/statistics.hh"
 #include "base/types.hh"
 #include "cpu/inst_seq.hh"
+#include "cpu/multi_fragment.hh"
 #include "cpu/o3/lsq_segments.hh"
 #include "cpu/op_class.hh"
 #include "cpu/utils.hh"
@@ -456,7 +457,7 @@ class LSQRequest : public BaseMMU::Translation, public Packet::SenderState
     isPartialFault()
     { return _state == State::PartialFault; }
 
-    bool
+    virtual bool
     isMemAccessRequired()
     { return (_state == State::Request || (isPartialFault() && isLoad())); }
 
@@ -720,6 +721,59 @@ class NonContiguousDataRequest : public SplitDataRequest
     name() const
     {
         return "NonContiguousDataRequest";
+    }
+};
+
+/**
+ * An ordered, non-contiguous access represented by one LSQ entry.  Physical
+ * packets may split a logical fragment at cache-line boundaries, while
+ * dataOffset retains the ISA-visible aggregate-buffer layout.
+ */
+class MultiDataRequest : public LSQRequest
+{
+  private:
+    MultiFragmentRequest _multi;
+    std::vector<size_t> _dataOffsets;
+    std::vector<unsigned> _fragmentIndices;
+    std::vector<uint8_t> _initialData;
+    uint32_t numReceivedPackets = 0;
+    unsigned _faultFragment = 0;
+    RequestPtr _mainReq;
+    PacketPtr _mainPacket = nullptr;
+
+  public:
+    MultiDataRequest(LSQUnit *port, const DynInstPtr &inst, bool is_load,
+                     const MultiFragmentRequest &request, const uint8_t *data);
+    ~MultiDataRequest() override;
+
+    void markAsStaleTranslation() override;
+    void initiateTranslation() override;
+    void finish(const Fault &fault, const RequestPtr &req,
+                gem5::ThreadContext *tc, BaseMMU::Mode mode) override;
+    bool recvTimingResp(PacketPtr pkt) override;
+    void sendPacketToCache() override;
+    void buildPackets() override;
+    Cycles handleLocalAccess(gem5::ThreadContext *thread,
+                             PacketPtr pkt) override;
+    bool isCacheBlockHit(Addr blockAddr, Addr cacheBlockMask) override;
+    RequestPtr mainReq() override;
+    PacketPtr mainPacket() override;
+    std::string
+    name() const override
+    {
+        return "MultiDataRequest";
+    }
+
+    bool
+    isMemAccessRequired() override
+    {
+        return _state == State::Request || _state == State::PartialFault;
+    }
+
+    unsigned
+    faultFragment() const
+    {
+        return _faultFragment;
     }
 };
 
@@ -1037,6 +1091,10 @@ class LSQ
                        const std::vector<unsigned int> &sizes,
                        Request::Flags flags, uint64_t *res,
                        const std::vector<bool> &byte_enable);
+
+    Fault pushRequest(const DynInstPtr &inst, bool is_load,
+                      const MultiFragmentRequest &request,
+                      const uint8_t *data);
 
     /** The CPU pointer. */
     CPU *cpu;

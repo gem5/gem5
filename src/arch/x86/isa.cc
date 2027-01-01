@@ -33,6 +33,7 @@
 #include "arch/x86/regs/ccr.hh"
 #include "arch/x86/regs/float.hh"
 #include "arch/x86/regs/int.hh"
+#include "arch/x86/regs/mat.hh"
 #include "arch/x86/regs/misc.hh"
 #include "base/compiler.hh"
 #include "cpu/base.hh"
@@ -153,9 +154,7 @@ namespace
 RegClass vecRegClass(VecRegClass, VecRegClassName, 1, debug::IntRegs);
 RegClass vecElemClass(VecElemClass, VecElemClassName, 2, debug::IntRegs);
 RegClass vecPredRegClass(VecPredRegClass, VecPredRegClassName, 1,
-        debug::IntRegs);
-RegClass matRegClass(MatRegClass, MatRegClassName, 0, debug::MatRegs);
-
+                         debug::IntRegs);
 } // anonymous namespace
 
 ISA::ISA(const X86ISAParams &p)
@@ -218,6 +217,13 @@ ISA::copyRegsFrom(ThreadContext *src)
     //copy condition-code regs
     for (auto &id: ccRegClass)
         tc->setReg(id, src->getReg(id));
+    // Matrix registers are variable-width architectural state and therefore
+    // are not covered by the scalar getReg() overloads above.
+    MatRegContainer mat;
+    for (auto &id : matRegClass) {
+        src->getReg(id, &mat);
+        tc->setReg(id, &mat);
+    }
     copyMiscRegs(src, tc);
     tc->pcState(src->pcState());
     amxState.copyArchStateFrom(getAmxState(src));
