@@ -53,6 +53,8 @@ if env['CONF']['BUILD_GPU']:
     SimObject('VIPERCoalescer.py', sim_objects=['VIPERCoalescer'])
     SimObject('VIPERSequencer.py', sim_objects=['VIPERSequencer'])
 
+GTest('LineTransitionHistory.test', 'LineTransitionHistory.test.cc')
+
 Source('CacheRecorder.cc')
 Source('DMASequencer.cc')
 if env['CONF']['BUILD_GPU']:
