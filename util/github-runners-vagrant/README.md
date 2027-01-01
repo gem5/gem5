@@ -19,11 +19,27 @@ registration uses the existing PAT. The guest service reads it from the
 root-only `/etc/gem5-runner.env`; the controller removes it from the environment
 before starting the runner. Never publish this file or package it in a box.
 
-If `gem5-resource-cache` exists beside `Vagrantfile`, it is shared at
-`/gem5-resource-cache` using the existing 9p configuration. Installation records
-the actual mount tag in a guest systemd mount unit, loads its virtio transport
-early, and orders the mount before the runner,
-so ordinary guest reboots do not depend on Vagrant remounting the cache over SSH.
+There are two separate resource stores. The historical `gem5-resource-cache`
+directory remains the writable source cache, shared at `/gem5-resource-cache`.
+The trusted publisher copies and verifies approved files into
+`gem5-protected-resources`; this second store is exported read-only by QEMU at
+`/mnt/gem5-resource-master`. A guest mount flag alone does not provide that
+protection.
+
+The [protected-cache tools](loupe-resource-cache/README.md) maintain immutable
+generations and per-job writable overlays. Runner container hooks route ordinary
+gem5 resource requests and TestLib's resource directory into each job's view.
+This needs no gem5 code or GitHub workflow changes. Large approved disk images
+remain pinned independently of Daily or Weekly test selection; private misses
+and modifications are removed after the job.
+
+When the protected store exists, provisioning requires a private enrollment
+payload for each configured runner under
+`loupe-resource-cache/control/enrollment/NAME.json`. Missing or publicly readable
+payloads stop configuration before a runner can start without the protected
+cache. The public installer preserves an existing drain and orders the protected
+mount before the runner. Certificates, tokens and guest host-key enrollment
+remain trusted host administration; they are not public repository contents.
 
 Optional `runner-settings.json` overrides individual machines. For example:
 
@@ -47,21 +63,71 @@ JSON field does not migrate an existing disk or update its guest kernel.
 
 ### Current Loupe deployment
 
-As of October 6, 2026, Loupe has 13 runners: `loupe-1` through `loupe-12`
-and `loupe-14`. Set `HOSTNAME = "loupe"` and
-`RUNNER_IDS = (1..12).to_a + [14]` in the private deployment configuration.
-The explicit list preserves retired `loupe-13` and its stored recovery state;
-adding a runner does not require reusing that ID. The public template starts
-with an empty list so it does not create VMs until configured.
+As of December 16, 2026, Loupe has 11 runner VMs. The public template
+starts with an empty list. The private Vagrantfile selects these VMs:
+
+```ruby
+HOSTNAME = "loupe"
+RUNNER_IDS = [1, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13]
+```
+
+Using the full range from 1 to 13 would include the retired `loupe-2`
+and `loupe-11`. Their disks and recovery state are preserved separately.
+The current `loupe-13` was renamed from `loupe-14` and still uses its
+original disk. Check the libvirt disk source before working on a VM.
 
 [`runner-settings.loupe.json`](runner-settings.loupe.json) records the deployed
-settings without credentials. Use it as `runner-settings.json` when setting up
-an equivalent deployment. All runners have four vCPUs, 32 GiB of RAM and
-128 GiB root disks. Runners 6, 8, 9 and 10 use the `loupe-ssd` pool with
-`disk_cache: "none"`; the other nine use the HDD-backed `default` pool. The
-settings select the prebuilt `gem5/runner-ubuntu2204` box version `2026.9.8.2`
-for new VMs. Existing guests retain their original disks and kernels; changing
-the selected box does not rebuild them. No extra runner labels are configured.
+settings without credentials. All eleven runners accept jobs and have four
+vCPUs and 32 GiB of RAM each. Runners 8, 9 and 10 have 168 GiB roots in the
+`loupe-ssd` pool with `disk_cache: "none"`. The other eight have 256 GiB
+roots on HDD in the `default` pool and use the host page cache. Runner 6
+sets `disk_cache: "writeback"` explicitly so the provider also sets
+`discard: "unmap"`. The other seven HDD guests use the default cache mode.
+
+The settings select version `2026.9.8.2` of the prebuilt
+`gem5/runner-ubuntu2204` box for new VMs. Changing the box does not
+rebuild existing guests. No extra runner labels are configured.
+
+### Root-disk capacity
+
+Weekly stdlib testing builds multiple ISA configurations in one workspace.
+The December 5 run exhausted a runner's 128 GiB virtual root disk while the
+host-backed resource store still had space. The December 17 migration put
+three 168 GiB disks on SSD, for a combined maximum virtual size of 504 GiB.
+The original disks are on HDD. The rollback records are under
+`/runners/backups/ssd-eleven-20261217T1446Z`.
+
+The provider default is still 256 GiB. **Do not recreate the three SSD
+guests with this default.** Their combined maximum size would exceed the
+available space. Verify the backing filesystem budget and actual libvirt
+volumes before any provisioning or resize. Changing a pool setting does
+not move an existing disk. Never copy a disk while QEMU has it open.
+For live moves, use libvirt `blockcopy`, wait for mirroring, pivot and
+verify the live and persistent domain XML before archiving the detached
+original. Records from the earlier December 6 disk expansion remain under
+`/runners/backups/disk-expansion-20261206`.
+
+Measure guest free space and containerd storage directly when budgeting.
+Docker's image-inspection size can exclude unpacked storage: on the failed
+runner the retained-size log reported 19.5 GB, while containerd occupied
+44.5 GB after cleanup. The image-size cap is not a physical disk-usage cap.
+
+For the deployed ext4-on-LVM layout, save the partition table, LVM metadata
+and domain XML before expanding. Use `virsh blockresize` for the running VM,
+then run these commands inside that guest:
+
+```sh
+sudo growpart /dev/vda 3
+sudo pvresize /dev/vda3
+sudo lvextend -l +100%FREE /dev/ubuntu-vg/ubuntu-lv
+sudo resize2fs /dev/ubuntu-vg/ubuntu-lv
+```
+
+Check the actual layout and available host capacity first; these commands are
+specific to Loupe's single-root-volume layout. Verify the virtual disk, LVM,
+mounted filesystem, boot ID, runner service and current worker afterward.
+Online growth does not require a VM reboot or runner-service restart. Never
+shrink an active disk or use `qemu-img resize` on an image opened by QEMU.
 
 ### Free-page reporting
 
@@ -72,9 +138,9 @@ the guest retains its full RAM allocation. Vagrant-libvirt 0.12.2 uses QEMU
 arguments for this option; existing Loupe domains also have the native libvirt
 `freePageReporting="on"` attribute on their virtio balloon.
 
-All 13 Loupe guests negotiated reporting after activation and passed Docker,
-cache mount and runner-service checks. Existing VMs need activation at a job
-boundary: save the setting, drain the runner, confirm there are no remaining
+During the original rollout, all 13 guests negotiated reporting and passed
+Docker, cache mount and runner-service checks. To activate reporting on
+an existing VM, save the setting, drain the runner, confirm there are no remaining
 workers, listeners, simulations or containers, gracefully shut down the VM,
 and start the same domain. Verify the negotiated virtio feature, Docker and
 cache mount before clearing the drain and starting the runner service. Never
@@ -103,10 +169,15 @@ sudo systemctl status gem5-runner.service
 ```
 
 Health gates check Docker access **as the runner user**, free bytes and inodes,
-container execution, bidirectional workspace bind mounts, and the shared cache.
-After three failed health attempts, failures persist `~/runner-state/quarantine` and stop registration. After fixing
-the reported issue, run `./runner-health.sh`, remove that marker, and start the
-service. Do not repeatedly restart a quarantined runner without fixing it.
+bidirectional workspace bind mounts, and the shared cache. The local health
+container attaches to Docker's default `bridge` network, just as the QEMU
+setup action does. This catches a missing `docker0` even when `docker info`
+succeeds. The probe makes no external requests.
+
+After three failed checks, the controller creates `~/runner-state/quarantine`
+and stops registration. After fixing the reported issue, run
+`./runner-health.sh`, remove that marker, and start the service. Do not
+repeatedly restart a quarantined runner without fixing it.
 
 To drain:
 
@@ -148,14 +219,26 @@ insufficient: the old cleanup script can remove the new image after a job.
 
 ## Cleanup and image retention
 
-After a job, the controller deletes `_work`, removes the dedicated VM's
-containers and unused volumes/networks, and limits Docker builder cache to
-4 GB. It retains `ghcr.io/gem5/*` images and the small health image, subject to a
-32 GiB conservative image-size cap and 20 GiB free-space floor. Shared layers
-are counted repeatedly, so the cap errs toward freeing space. Oldest-created
-images are evicted first when a limit is exceeded. Other images are removed.
-This deliberately avoids an age filter that would repeatedly delete an old but
-frequently pulled image. Recent diagnostic logs are retained for seven days.
+After a job and after confirming no Worker remains, the controller removes all
+of the dedicated VM's containers, unmounts private resource views and releases
+their host generation leases, then deletes `_work`. Startup performs the same
+recovery before registration when the protected-cache helper is installed.
+An existing drain or quarantine prevents startup cleanup. A busy unmount or an
+uncertain lease release stops cleanup and preserves recovery state.
+
+The controller also removes unused volumes/networks and limits Docker builder
+cache to 4 GB. It retains `ghcr.io/gem5/*` images and the small health image,
+subject to a 32 GiB total of Docker image-inspection sizes and a 20 GiB actual
+free-space floor. Shared layers are counted repeatedly, but that size metric
+can exclude unpacked containerd storage; it is not a physical disk-usage cap.
+Cleanup evicts the oldest gem5 images first, saving
+`ghcr.io/gem5/ubuntu-26.04_all-dependencies:latest` for last because most
+CI jobs use it. Only the health image is exempt from eviction. Other images
+are removed. Recent diagnostic logs are retained for seven days.
+
+The [shared image cache](loupe-resource-cache/README.md#docker-image-cache)
+also supplies missing layers from the host through the read-only resource
+export. GHCR still resolves tags and supplies objects the host lacks.
 
 The environment settings `RUNNER_IMAGE_CACHE_GIB`, `RUNNER_MIN_FREE_GIB`, and
 `HEALTH_IMAGE` can override these defaults. Job containers continue pulling their
@@ -283,6 +366,8 @@ storage.
 
 On Linux, `python3 test_runner.py -v` tests failure gates, cleanup bounds,
 credential environment removal, duplicate-loop protection, and migration drain
-recovery without making Docker or GitHub writes. Also run ShellCheck on the
+recovery without making Docker or GitHub writes. `ruby test_vagrant.rb` renders
+both cache branches through a probe DSL and checks export, credential-upload
+and original-backup ordering without invoking Vagrant. Also run ShellCheck on the
 shell scripts and `ruby -c` on both Vagrantfiles. Real Docker, mount, reboot,
 packaging, and fresh-box tests are still required for a deployment.

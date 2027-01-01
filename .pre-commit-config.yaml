@@ -56,6 +56,8 @@ repos:
       rev: v6.0.0
       hooks:
           - id: trailing-whitespace
+            # Preserve the exact maintained upstream-source patch artifact.
+            exclude: ^util/github-runners-vagrant/loupe-resource-cache/container-hooks\.patch$
           - id: end-of-file-fixer
           - id: check-json
           - id: check-yaml

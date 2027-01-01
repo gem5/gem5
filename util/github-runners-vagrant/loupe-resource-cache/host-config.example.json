@@ -1,0 +1,8 @@
+{
+    "store": "/runners/gem5-protected-resources",
+    "control": "/runners/loupe-resource-cache/control",
+    "source_cache": "/runners/gem5-resource-cache",
+    "bind": "127.0.0.1",
+    "port": 8444,
+    "guest_port": 18444
+}
