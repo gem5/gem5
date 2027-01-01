@@ -38,12 +38,14 @@ from m5.objects import (
     MemCtrl,
     PMAChecker,
     RiscvBareMetal,
+    RiscvMmioVirtIO,
     RiscvRTC,
     RiscvSemihosting,
     RiscvSystem,
     Root,
     SrcClockDomain,
     SystemXBar,
+    VirtIORng,
     VoltageDomain,
 )
 from m5.objects.RiscvCPU import (
@@ -53,6 +55,8 @@ from m5.objects.RiscvCPU import (
     RiscvTimingSimpleCPU,
 )
 from m5.util.convert import toMemorySize
+
+from gem5.resources.resource import obtain_resource
 
 cpu_types = {
     "atomic": RiscvAtomicSimpleCPU,
@@ -64,7 +68,8 @@ cpu_types = {
 parser = argparse.ArgumentParser(
     description="Run a RISC-V bare-metal unit-test binary."
 )
-parser.add_argument("binary", help="The bare-metal RISC-V binary to run.")
+parser.add_argument("binary", help="Local binary path or resource ID.")
+parser.add_argument("--resource-version", help="Fetch this resource version.")
 parser.add_argument(
     "--mem-size",
     default="128MiB",
@@ -91,9 +96,15 @@ system.mem_ranges = [
     )
 ]
 
+binary = args.binary
+if args.resource_version:
+    binary = obtain_resource(
+        args.binary, resource_version=args.resource_version
+    ).get_local_path()
+
 system.workload = RiscvBareMetal(
-    bootloader=args.binary,
-    semihosting=RiscvSemihosting(cmd_line=args.binary),
+    bootloader=binary,
+    semihosting=RiscvSemihosting(cmd_line=binary),
 )
 
 system.iobus = IOXBar()
@@ -105,6 +116,11 @@ system.system_port = system.membus.cpu_side_ports
 system.platform = HiFive()
 system.platform.rtc = RiscvRTC(frequency="100MHz")
 system.platform.clint.int_pin = system.platform.rtc.int_pin
+# VirtIO RNG on PLIC source 8, so tests have a second PLIC interrupt
+# source besides the UART.
+system.platform.rng = RiscvMmioVirtIO(
+    vio=VirtIORng(), interrupt_id=0x8, pio_size=4096, pio_addr=0x10007000
+)
 system.platform.pci_host.internal_connect()
 system.platform.pci_host.connect_upper_bus(system.iobus, True)
 system.platform.attachOnChipIO(system.membus)

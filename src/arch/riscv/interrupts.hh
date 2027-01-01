@@ -59,15 +59,33 @@ namespace RiscvISA {
 class Interrupts : public BaseInterrupts
 {
   private:
+    // Software-writable pending bits, plus pending bits driven by
+    // devices other than the external interrupt controller
     std::bitset<NumInterruptTypes> ip;
     std::bitset<NumInterruptTypes> ie;
 
     // added for H-extension
     std::bitset<NumInterruptTypes> hvip;
 
+    // Supervisor external interrupt signal from the external interrupt
+    // controller (e.g. PLIC). mip.SEIP is the logical-OR of this signal
+    // and the software-writable SEIP bit in ip.
+    bool externalSeip;
+
     std::vector<gem5::IntSinkPin<Interrupts>*> localInterruptPins;
   protected:
     int nmi_cause;
+
+    // Pending bits from all sources: ip, hvip and the external SEIP signal
+    std::bitset<NumInterruptTypes>
+    pendingBits() const
+    {
+        std::bitset<NumInterruptTypes> pending = ip | hvip;
+        if (externalSeip) {
+            pending[INT_EXT_SUPER] = true;
+        }
+        return pending;
+    }
 
   public:
     using Params = RiscvInterruptsParams;
@@ -82,8 +100,10 @@ class Interrupts : public BaseInterrupts
         return tc->readMiscReg(MISCREG_NMIP) & tc->readMiscReg(MISCREG_NMIE);
     }
 
-    bool checkInterrupt(int num) const {
-        return (ip[num] || hvip[num]) && ie[num];
+    bool
+    checkInterrupt(int num) const
+    {
+        return pendingBits()[num] && ie[num];
     }
 
     bool checkInterrupts() const override
@@ -94,7 +114,7 @@ class Interrupts : public BaseInterrupts
             return false;
         }
         return checkNonMaskableInterrupt() ||
-               ((ip | hvip) & ie & globalMask()).any();
+               (pendingBits() & ie & globalMask()).any();
     }
 
     Fault getInterrupt() override;
@@ -113,13 +133,27 @@ class Interrupts : public BaseInterrupts
 
     bool isWakeUp() const override
     {
-        return checkNonMaskableInterrupt() || ((ip | hvip) & ie).any();
+        return checkNonMaskableInterrupt() || (pendingBits() & ie).any();
     }
 
-    uint64_t readIP() const { return (uint64_t)ip.to_ulong() | readHVIP(); }
+    // Value of mip: pending bits from all sources, including the
+    // external SEIP signal
+    uint64_t
+    readIP() const
+    {
+        return (uint64_t)pendingBits().to_ulong();
+    }
+    // mip without the external SEIP signal, which is the base for writes
+    // to mip and its aliases
+    uint64_t
+    readSoftwareIP() const
+    {
+        return (uint64_t)ip.to_ulong() | readHVIP();
+    }
     uint64_t readIE() const { return (uint64_t)ie.to_ulong(); }
     uint64_t readHVIP() const { return (uint64_t)hvip.to_ulong(); }
 
+    // Set the software-writable pending bits
     void setIP(const uint64_t& val) { ip = val; }
     void setIE(const uint64_t& val) { ie = val; }
     void setHVIP(const uint64_t& val) { hvip = val; }

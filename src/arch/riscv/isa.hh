@@ -235,6 +235,20 @@ class ISA : public BaseISA
     RegVal backdoorReadCSRAllBits(ExecContext *xc, uint64_t csr);
     RegVal readCSR(ExecContext *xc, uint64_t csr);
     void writeCSR(ExecContext *xc, uint64_t csr, RegVal writeData);
+
+    /**
+     * mip without the external SEIP signal, which is the base for writes
+     * to mip and its aliases. readMiscReg(MISCREG_IP) also includes the
+     * external SEIP signal.
+     */
+    RegVal readSoftwareIP() const;
+
+    /**
+     * Base value for the read-modify-write of CSRRS/CSRRC. Per the
+     * privileged spec, only the software-writable mip.SEIP bit
+     * participates, not the external interrupt controller signal.
+     */
+    RegVal csrRMWBase(uint64_t csr, RegVal read_val) const;
 };
 
 // V-bit utilities (H-extension)
