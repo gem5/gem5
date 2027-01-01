@@ -660,9 +660,8 @@ class NonContiguousDataRequest : public SplitDataRequest
     Addr _spanEnd;
 
     /**
-     * The fragments accessed by inst through req: those of req if it is a
-     * NonContiguousDataRequest, otherwise the single fragment
-     * [inst->effAddr, inst->effAddr + inst->effSize).
+     * Translated physical ranges and their offsets in the data buffer.
+     * Split accesses need a separate range for each sub-request.
      */
     static std::vector<Fragment> fragments(const DynInstPtr &inst,
                                            const LSQRequest *req);
@@ -694,10 +693,7 @@ class NonContiguousDataRequest : public SplitDataRequest
 
     /**
      * Whether the memory accesses of instructions a and b overlap when
-     * compared at 2^shift-byte granularity. An instruction whose
-     * savedRequest is a NonContiguousDataRequest accesses the fragments of
-     * that request, any other one accesses
-     * [effAddr, effAddr + effSize).
+     * compared by physical address at 2^shift-byte granularity.
      */
     static bool overlaps(const DynInstPtr &a, const DynInstPtr &b,
                          unsigned shift);
