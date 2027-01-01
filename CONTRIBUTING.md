@@ -87,9 +87,13 @@ git switch -c new-feature
 
 ### C/CPP
 
-Different tasks will require the project to be modified in different ways.
-Though, in all cases, our style-guide must be adhered to. The full C/C++ style
-guide is outlined [here](/documentation/general_docs/development/coding_style).
+The [C/C++ coding style guide][style-guide] includes
+[Emacs and Vim settings][editor-settings] for gem5 contributors.
+
+[style-guide]:
+  https://www.gem5.org/documentation/general_docs/development/coding_style/
+[editor-settings]:
+  https://www.gem5.org/documentation/general_docs/development/coding_style/#editor-settings
 
 As a high-level overview:
 
