@@ -477,11 +477,14 @@ Wavefront::initRegState(HSAQueueEntry *task, int wgSizeInWorkItems)
                      * because the scratch space will be divided amongst all
                      * waves in the kernel. to get the global ID we multiply
                      * the WGID by the WG size, then add the WFID of the wave
-                     * within its WG.
+                     * within its WG. The number of waves in a WG is rounded
+                     * up: a WG smaller than one wavefront still occupies a
+                     * whole wave, and truncating wgSz / 64 to zero would
+                     * give every wave of every such WG the same offset.
                      */
                     computeUnit->srf[simdId]->write(
                         physSgprIdx,
-                        1024 * (wgId * (wgSz / 64) + wfId) *
+                        1024 * (wgId * divCeil(wgSz, 64) + wfId) *
                             task->amdQueue.compute_tmpring_size_wavesize);
 
                     ++regInitIdx;
@@ -490,7 +493,7 @@ Wavefront::initRegState(HSAQueueEntry *task, int wgSizeInWorkItems)
                             "Setting Private Seg Offset: s[%d] = %x\n",
                             computeUnit->cu_id, simdId, wfSlotId, wfDynId,
                             physSgprIdx,
-                            1024 * (wgId * (wgSz / 64) + wfId) *
+                            1024 * (wgId * divCeil(wgSz, 64) + wfId) *
                                 task->amdQueue.compute_tmpring_size_wavesize);
                     break;
                 case WorkgroupInfo:
