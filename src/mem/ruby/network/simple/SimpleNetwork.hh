@@ -106,7 +106,7 @@ class SimpleNetwork : public Network
     SimpleNetwork& operator=(const SimpleNetwork& obj);
 
     std::unordered_map<int, Switch*> m_switches;
-    std::vector<MessageBuffer*> m_int_link_buffers;
+    std::vector<MessageBuffer *> m_link_buffers;
     const int m_buffer_size;
     const int m_endpoint_bandwidth;
 

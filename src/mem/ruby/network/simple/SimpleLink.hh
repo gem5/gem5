@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021 ARM Limited
+ * Copyright (c) 2021, 2026 Arm Limited
  * All rights reserved.
  *
  * The license below extends only to copyright in the software and shall
@@ -65,6 +65,7 @@ class SimpleExtLink : public BasicExtLink
     void print(std::ostream& out) const;
 
     int m_bw_multiplier;
+    std::vector<MessageBuffer *> m_port_buffers;
 };
 
 inline std::ostream&
@@ -85,7 +86,8 @@ class SimpleIntLink : public BasicIntLink
     void print(std::ostream& out) const;
 
     int m_bw_multiplier;
-    const std::vector<MessageBuffer*> m_buffers;
+    const std::vector<MessageBuffer *> m_link_buffers;
+    const std::vector<MessageBuffer *> m_port_buffers;
 };
 
 inline std::ostream&

@@ -109,21 +109,22 @@ Throttle::Throttle(int sID, RubySystem *rs, NodeID node, Cycles link_latency,
 }
 
 void
-Throttle::addLinks(const std::vector<MessageBuffer*>& in_vec,
-                   const std::vector<MessageBuffer*>& out_vec)
+Throttle::addLinks(const std::vector<VNetBuffers> &in_vec,
+                   const std::vector<VNetBuffers> &out_vec)
 {
     assert(in_vec.size() == out_vec.size());
 
     for (int vnet = 0; vnet < in_vec.size(); ++vnet) {
-        MessageBuffer *in_ptr = in_vec[vnet];
-        MessageBuffer *out_ptr = out_vec[vnet];
-
         m_units_remaining.emplace_back(getChannelCnt(vnet),0);
-        m_in.push_back(in_ptr);
-        m_out.push_back(out_ptr);
+        m_in.push_back(in_vec[vnet]);
+        m_out.push_back(out_vec[vnet]);
 
-        // Set consumer
-        in_ptr->setConsumer(this);
+        // Set consumer and description
+        assert(in_vec[vnet].size() == getChannelCnt(vnet));
+        for (int i = 0; i < in_vec[vnet].size(); ++i) {
+            assert(in_vec[vnet][i] != nullptr);
+            in_vec[vnet][i]->setConsumer(this);
+        }
     }
 
     m_vnets = in_vec.size();
@@ -282,17 +283,17 @@ Throttle::wakeup()
     if (iteration_direction) {
         for (int vnet = 0; vnet < m_vnets; ++vnet) {
             for (int channel = 0; channel < getChannelCnt(vnet); ++channel) {
-                operateVnet(vnet, channel, bw_remaining,
-                            bw_saturated, output_blocked,
-                            m_in[vnet], m_out[vnet]);
+                operateVnet(vnet, channel, bw_remaining, bw_saturated,
+                            output_blocked, m_in[vnet][channel],
+                            m_out[vnet][channel]);
             }
         }
     } else {
         for (int vnet = m_vnets-1; vnet >= 0; --vnet) {
             for (int channel = 0; channel < getChannelCnt(vnet); ++channel) {
-                operateVnet(vnet, channel, bw_remaining,
-                            bw_saturated, output_blocked,
-                            m_in[vnet], m_out[vnet]);
+                operateVnet(vnet, channel, bw_remaining, bw_saturated,
+                            output_blocked, m_in[vnet][channel],
+                            m_out[vnet][channel]);
             }
         }
     }

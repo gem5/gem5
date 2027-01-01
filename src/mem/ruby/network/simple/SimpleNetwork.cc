@@ -46,6 +46,7 @@
 #include <numeric>
 
 #include "base/cast.hh"
+#include "debug/RubyNetwork.hh"
 #include "mem/ruby/common/NetDest.hh"
 #include "mem/ruby/network/MessageBuffer.hh"
 #include "mem/ruby/network/simple/SimpleLink.hh"
@@ -73,22 +74,29 @@ SimpleNetwork::SimpleNetwork(const Params &p)
         m_switches[id] = s;
     }
 
-    const std::vector<int> &physical_vnets_channels =
-        p.physical_vnets_channels;
-    const std::vector<int> &physical_vnets_bandwidth =
-        p.physical_vnets_bandwidth;
-    bool physical_vnets = physical_vnets_channels.size() > 0;
-    int vnets = p.number_of_virtual_networks;
+    const auto &int_channels = p.physical_vnets_int_channels;
+    const auto &ext_channels = p.physical_vnets_ext_channels;
+    const auto &bandwidth = p.physical_vnets_bandwidth;
 
-    fatal_if(physical_vnets && (physical_vnets_channels.size() != vnets),
-        "physical_vnets_channels must provide channel count for all vnets");
+    const bool physical_int = !int_channels.empty();
+    const bool physical_ext = !ext_channels.empty();
+    const int vnets = p.number_of_virtual_networks;
 
-    fatal_if(!physical_vnets && (physical_vnets_bandwidth.size() != 0),
-        "physical_vnets_bandwidth also requires physical_vnets_channels");
+    fatal_if(physical_int && int_channels.size() != vnets,
+             "physical_vnets_int_channels must provide a channel count for "
+             "all vnets");
 
-    fatal_if((physical_vnets_bandwidth.size() != vnets) &&
-             (physical_vnets_bandwidth.size() != 0),
-        "physical_vnets_bandwidth must provide BW for all vnets");
+    fatal_if(physical_ext && ext_channels.size() != vnets,
+             "physical_vnets_ext_channels must provide a channel count for "
+             "all vnets");
+
+    fatal_if(
+        !bandwidth.empty() && !physical_int && !physical_ext,
+        "physical_vnets_bandwidth requires physical_vnets_int_channels or "
+        "physical_vnets_ext_channels");
+
+    fatal_if(!bandwidth.empty() && bandwidth.size() != vnets,
+             "physical_vnets_bandwidth must provide bandwidth for all vnets");
 
     if (p.trace_routes) {
         routeProfiler.enable();
@@ -108,6 +116,23 @@ SimpleNetwork::init()
     m_topology_ptr->createLinks(this);
 }
 
+namespace
+{
+
+std::string
+_genRoutingString(const std::vector<NetDest> &routing_table_entry)
+{
+    std::stringstream ss;
+    ss << "{";
+    for (unsigned i = 0; i < routing_table_entry.size(); ++i) {
+        ss << i << ":" << routing_table_entry[i] << ",";
+    }
+    ss << "}";
+    return ss.str();
+}
+
+} // anonymous namespace
+
 // From a switch to an endpoint node
 void
 SimpleNetwork::makeExtOutLink(SwitchID src, NodeID global_dest,
@@ -120,6 +145,9 @@ SimpleNetwork::makeExtOutLink(SwitchID src, NodeID global_dest,
 
     SimpleExtLink *simple_link = safe_cast<SimpleExtLink*>(link);
 
+    DPRINTF(RubyNetwork, "makeExtOutLink switch[%d] -> %d:%d rte=%s\n", src,
+            global_dest, local_dest, _genRoutingString(routing_table_entry));
+
     // some destinations don't use all vnets, but Switch requires the size
     // output buffer list to match the number of vnets
     int num_vnets = params().number_of_virtual_networks;
@@ -127,11 +155,13 @@ SimpleNetwork::makeExtOutLink(SwitchID src, NodeID global_dest,
                 "SimpleNetwork::makeExtOutLink");
     m_fromNetQueues[local_dest].resize(num_vnets, nullptr);
 
-    m_switches[src]->addOutPort(simple_link->name(),
-                                m_fromNetQueues[local_dest],
-                                routing_table_entry[0],
-                                simple_link->m_latency, 0,
-                                simple_link->m_bw_multiplier, true);
+    m_switches[src]->addExtOutPort(simple_link, m_fromNetQueues[local_dest],
+                                   routing_table_entry[0]);
+
+    // Maitain a global list of buffers (used for functional accesses only)
+    m_link_buffers.insert(m_link_buffers.end(),
+                          simple_link->m_port_buffers.begin(),
+                          simple_link->m_port_buffers.end());
 }
 
 // From an endpoint node to a switch
@@ -141,7 +171,26 @@ SimpleNetwork::makeExtInLink(NodeID global_src, SwitchID dest, BasicLink* link,
 {
     NodeID local_src = getLocalNodeID(global_src);
     assert(local_src < m_nodes);
-    m_switches[dest]->addInPort(m_toNetQueues[local_src]);
+
+    SimpleExtLink *simple_link = safe_cast<SimpleExtLink *>(link);
+
+    DPRINTF(RubyNetwork, "makeExtInLink %d:%d -> switch[%d] rte=%s\n",
+            global_src, local_src, dest,
+            _genRoutingString(routing_table_entry));
+
+    // some destinations don't use all vnets, but Switch requires the size
+    // output buffer list to match the number of vnets
+    while (m_toNetQueues[local_src].size() <
+           params().number_of_virtual_networks) {
+        m_toNetQueues[local_src].push_back(nullptr);
+    }
+
+    m_switches[dest]->addExtInPort(simple_link, m_toNetQueues[local_src]);
+
+    // Maitain a global list of buffers (used for functional accesses only)
+    m_link_buffers.insert(m_link_buffers.end(),
+                          simple_link->m_port_buffers.begin(),
+                          simple_link->m_port_buffers.end());
 }
 
 // From a switch to a switch
@@ -154,22 +203,26 @@ SimpleNetwork::makeInternalLink(SwitchID src, SwitchID dest, BasicLink* link,
     // Connect it to the two switches
     SimpleIntLink *simple_link = safe_cast<SimpleIntLink*>(link);
 
-    m_switches[dest]->addInPort(simple_link->m_buffers);
-    m_switches[src]->addOutPort(simple_link->name(),
-                                simple_link->m_buffers, routing_table_entry[0],
-                                simple_link->m_latency,
-                                simple_link->m_weight,
-                                simple_link->m_bw_multiplier,
-                                false,
-                                dst_inport);
+    DPRINTF(RubyNetwork,
+            "makeInternalLink switch[%d]:%s -> switch[%d]:%s rte=%s\n", src,
+            src_outport, dest, dst_inport,
+            _genRoutingString(routing_table_entry));
 
-    for (auto buffer : simple_link->m_buffers) {
+    m_switches[dest]->addIntInPort(simple_link, dst_inport);
+    m_switches[src]->addIntOutPort(simple_link, routing_table_entry[0],
+                                   dst_inport, src_outport);
+
+    for (auto buffer : simple_link->m_link_buffers) {
         buffer->setIntLink(simple_link);
     }
 
     // Maitain a global list of buffers (used for functional accesses only)
-    m_int_link_buffers.insert(m_int_link_buffers.end(),
-            simple_link->m_buffers.begin(), simple_link->m_buffers.end());
+    m_link_buffers.insert(m_link_buffers.end(),
+                          simple_link->m_link_buffers.begin(),
+                          simple_link->m_link_buffers.end());
+    m_link_buffers.insert(m_link_buffers.end(),
+                          simple_link->m_port_buffers.begin(),
+                          simple_link->m_port_buffers.end());
 }
 
 void
@@ -186,15 +239,11 @@ SimpleNetwork::print(std::ostream& out) const
 bool
 SimpleNetwork::functionalRead(Packet *pkt)
 {
-    for (auto& it : m_switches) {
-        if (it.second->functionalRead(pkt))
+    for (unsigned int i = 0; i < m_link_buffers.size(); ++i) {
+        if (m_link_buffers[i]->functionalRead(pkt)) {
             return true;
+        }
     }
-    for (unsigned int i = 0; i < m_int_link_buffers.size(); ++i) {
-        if (m_int_link_buffers[i]->functionalRead(pkt))
-            return true;
-    }
-
     return false;
 }
 
@@ -202,13 +251,10 @@ bool
 SimpleNetwork::functionalRead(Packet *pkt, WriteMask &mask)
 {
     bool read = false;
-    for (auto& it : m_switches) {
-        if (it.second->functionalRead(pkt, mask))
+    for (unsigned int i = 0; i < m_link_buffers.size(); ++i) {
+        if (m_link_buffers[i]->functionalRead(pkt, mask)) {
             read = true;
-    }
-    for (unsigned int i = 0; i < m_int_link_buffers.size(); ++i) {
-        if (m_int_link_buffers[i]->functionalRead(pkt, mask))
-            read = true;
+        }
     }
     return read;
 }
@@ -217,13 +263,8 @@ uint32_t
 SimpleNetwork::functionalWrite(Packet *pkt)
 {
     uint32_t num_functional_writes = 0;
-
-    for (auto& it : m_switches) {
-        num_functional_writes += it.second->functionalWrite(pkt);
-    }
-
-    for (unsigned int i = 0; i < m_int_link_buffers.size(); ++i) {
-        num_functional_writes += m_int_link_buffers[i]->functionalWrite(pkt);
+    for (unsigned int i = 0; i < m_link_buffers.size(); ++i) {
+        num_functional_writes += m_link_buffers[i]->functionalWrite(pkt);
     }
     return num_functional_writes;
 }

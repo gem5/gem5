@@ -154,10 +154,14 @@ def setup_network_parameters(ruby_system, noc_params):
     # Link bandwidth.
     ctrl_link_width = noc_params.cntrl_msg_size
     data_link_width = noc_params.cntrl_msg_size + noc_params.data_width
-    req_channels = noc_params.req_int_channels
-    snp_channels = noc_params.snp_int_channels
-    rsp_channels = noc_params.rsp_int_channels
-    dat_channels = noc_params.dat_int_channels
+    req_int_channels = noc_params.req_int_channels
+    snp_int_channels = noc_params.snp_int_channels
+    rsp_int_channels = noc_params.rsp_int_channels
+    dat_int_channels = noc_params.dat_int_channels
+    req_ext_channels = noc_params.req_ext_channels
+    snp_ext_channels = noc_params.snp_ext_channels
+    rsp_ext_channels = noc_params.rsp_ext_channels
+    dat_ext_channels = noc_params.dat_ext_channels
 
     if noc_params.network == "garnet":
         # later passed on to Garnet's init functions
@@ -167,11 +171,17 @@ def setup_network_parameters(ruby_system, noc_params):
         network.buffer_size = noc_params.router_buffer_size
 
         # Use separate physical channels per vnet in simple network
-        network.physical_vnets_channels = [
-            req_channels,
-            snp_channels,
-            rsp_channels,
-            dat_channels,
+        network.physical_vnets_int_channels = [
+            req_int_channels,
+            snp_int_channels,
+            rsp_int_channels,
+            dat_int_channels,
+        ]
+        network.physical_vnets_ext_channels = [
+            req_ext_channels,
+            snp_ext_channels,
+            rsp_ext_channels,
+            dat_ext_channels,
         ]
         network.physical_vnets_bandwidth = [
             ctrl_link_width,
@@ -179,6 +189,7 @@ def setup_network_parameters(ruby_system, noc_params):
             ctrl_link_width,
             data_link_width,
         ]
+
     return noc_params
 
 
