@@ -246,6 +246,10 @@ Queued::notify(const CacheAccessProbeArg &acc, const PrefetchInfo &pfi)
             DPRINTF(HWPrefetch, "Ignoring page crossing prefetch.\n");
         }
     }
+
+    if (pfq.empty() && !pfqMissingTranslation.empty()) {
+        processMissingTranslations(queueSize);
+    }
 }
 
 PacketPtr
@@ -346,10 +350,14 @@ Queued::translationComplete(DeferredPacket *dp, bool failed)
             DPRINTF(HWPrefetch, "Dropping redundant in "
                     "cache/MSHR prefetch addr:%#x\n", target_paddr);
         } else {
+            const bool was_empty = pfq.empty();
             Tick pf_time = curTick() + clockPeriod() * latency;
             it->createPkt(target_paddr, blkSize, requestorId, tagPrefetch,
                           pf_time);
             addToQueue(pfq, *it);
+            if (was_empty) {
+                notifyPrefetchReady();
+            }
         }
     } else {
         DPRINTF(HWPrefetch, "%s Translation of vaddr %#x failed, dropping "
