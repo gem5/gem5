@@ -274,7 +274,7 @@ divLoopTop:
 # One byte version of signed division
 #
 
-divcode += """
+idivcode = """
 def macroop IDIV_B_%(suffix)s
 {
     # Negate dividend
@@ -351,7 +351,7 @@ divLoopTop:
 # Signed division
 #
 
-divcode += """
+idivcode += """
 def macroop IDIV_%(suffix)s
 {
     # Negate dividend
@@ -427,5 +427,12 @@ divLoopTop:
 """
 
 microcode += divcode % {"suffix": "R", "readOp1": "", "op1": "reg"}
-microcode += divcode % {"suffix": "M", "readOp1": sibRel % "t2", "op1": "t2"}
-microcode += divcode % {"suffix": "P", "readOp1": pcRel % "t2", "op1": "t2"}
+microcode += divcode % {"suffix": "M", "readOp1": sibRel % "t8", "op1": "t8"}
+microcode += divcode % {"suffix": "P", "readOp1": pcRel % "t8", "op1": "t8"}
+
+# idiv needs the divisor after it has written the remainder to ah or rdx, so
+# it keeps it in t8, also if it is a register.
+regCopy = "mov t8, t8, reg"
+microcode += idivcode % {"suffix": "R", "readOp1": regCopy, "op1": "t8"}
+microcode += idivcode % {"suffix": "M", "readOp1": sibRel % "t8", "op1": "t8"}
+microcode += idivcode % {"suffix": "P", "readOp1": pcRel % "t8", "op1": "t8"}
