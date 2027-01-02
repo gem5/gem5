@@ -1740,12 +1740,9 @@ let {{
 
     class Popcnt(BasicRegOp):
         code = 'DestReg = merge(DestReg, dest, popCount(PSrcReg1), dataSize);'
+        big_code = 'DestReg = popCount(PSrcReg1) & mask(dataSize * 8);'
         flag_code = '''
-            ccFlagBits = ccFlagBits & ~(X86ISA::SFBit | X86ISA::AFBit |
-                    X86ISA::ZFBit | X86ISA::PFBit);
-            if (findZero(dataSize * 8, SrcReg1)) {
-                ccFlagBits = ccFlagBits | X86ISA::ZFBit;
-            }
-            cfofBits = cfofBits & ~(X86ISA::OFBit | X86ISA::CFBit);
+            ccFlagBits = (PSrcReg1 == 0) ? X86ISA::ZFBit : 0;
+            cfofBits = 0;
         '''
 }};
