@@ -707,15 +707,44 @@ let {{
                 PredezfBit = PredezfBit & ~(ext & EZFBit);
         '''
 
+    # Unload the quotient of div, which has to fit the operand size. A 64 bit
+    # quotient that doesn't has already overflowed in the steps before.
     class Divq(RdRegOp):
         code = '''
-            if (Quotient != signedPick(Quotient, 0, dataSize)) {
+            if (Quotient > mask(dataSize * 8)) {
                 fault = std::make_shared<DivideError>();
             } else {
                 DestReg = merge(SrcReg1, dest, Quotient, dataSize);
             }
         '''
-        big_code = 'DestReg = Quotient & mask(dataSize * 8);'
+        big_code = '''
+            if (Quotient > mask(dataSize * 8)) {
+                fault = std::make_shared<DivideError>();
+            } else {
+                DestReg = Quotient & mask(dataSize * 8);
+            }
+        '''
+
+    # The same for idiv, which divides the magnitudes. The sign bit of op2
+    # says that the quotient is negative, and its magnitude may then be one
+    # larger.
+    class Divqs(BasicRegOp):
+        code = '''
+            if (Quotient > mask(dataSize * 8 - 1) +
+                    bits(op2, dataSize * 8 - 1)) {
+                fault = std::make_shared<DivideError>();
+            } else {
+                DestReg = merge(SrcReg1, dest, Quotient, dataSize);
+            }
+        '''
+        big_code = '''
+            if (Quotient > mask(dataSize * 8 - 1) +
+                    bits(op2, dataSize * 8 - 1)) {
+                fault = std::make_shared<DivideError>();
+            } else {
+                DestReg = Quotient & mask(dataSize * 8);
+            }
+        '''
 
     class Divr(RdRegOp):
         code = 'DestReg = merge(SrcReg1, dest, Remainder, dataSize);'
