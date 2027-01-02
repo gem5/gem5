@@ -93,7 +93,7 @@ class L2Cache(Cache):
 
 
 class MySimpleMemory(SimpleMemory):
-    latency = "1ns"
+    pass
 
 
 valid_cpu = {
@@ -108,6 +108,9 @@ parser = argparse.ArgumentParser()
 parser.add_argument("binary", type=str)
 parser.add_argument("--cpu")
 parser.add_argument("--mem", choices=valid_mem.keys(), default="SimpleMemory")
+parser.add_argument("--mem-latency", default="1ns")
+parser.add_argument("--fetch-lines", type=int, default=1)
+parser.add_argument("--l1i-mshrs", type=int, default=16)
 
 args = parser.parse_args()
 
@@ -136,11 +139,12 @@ system.cpu.branchPred = BranchPredictor(
 system.cpu.decoupledFrontEnd = True
 system.cpu.fetchBufferSize = 16
 system.cpu.fetchTargetWidth = 32
+system.cpu.fetchLineBufferEntries = args.fetch_lines
 system.cpu.minInstSize = (
     4 if "Arm" in args.cpu else 2 if "Riscv" in args.cpu else 1
 )
 
-system.cpu.l1i = L1ICache()
+system.cpu.l1i = L1ICache(mshrs=args.l1i_mshrs)
 system.cpu.l1i.prefetcher = FetchDirectedPrefetcher(
     use_virtual_addresses=True,
     cpu=system.cpu,
@@ -167,6 +171,8 @@ if args.cpu == "X86DerivO3CPU":
     system.cpu.interrupts[0].int_responder = system.membus.mem_side_ports
 
 system.mem_ctrl = valid_mem[args.mem]()
+if args.mem == "SimpleMemory":
+    system.mem_ctrl.latency = args.mem_latency
 system.mem_ctrl.range = system.mem_ranges[0]
 system.mem_ctrl.port = system.membus.mem_side_ports
 system.system_port = system.membus.cpu_side_ports
@@ -183,3 +189,10 @@ exit_event = m5.simulate()
 
 if exit_event.getCause() != "exiting with last active thread context":
     exit(1)
+
+# Every cycle counts once, idle or not. The counter includes the first one.
+cycles = system.cpu.resolveStat("numCycles")
+cycles.prepare()
+simulated = m5.curTick() // m5.ticks.fromSeconds(1e-9)
+if cycles.total > simulated + 1:
+    m5.fatal(f"{cycles.total} cycles counted, {simulated} simulated")

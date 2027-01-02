@@ -520,6 +520,12 @@ Fetch::isDrained() const
         }
     }
 
+    // The cache has refused a request and is going to call recvReqRetry(),
+    // also if the request has been squashed since.
+    if (cacheBlocked) {
+        return false;
+    }
+
     /* The pipeline might start up again in the middle of the drain
      * cycle if the finish translation event is scheduled, so make
      * sure that's not the case.
@@ -736,14 +742,19 @@ Fetch::finishTranslation(const Fault &fault, const RequestPtr &mem_req)
 
     assert(!cpu->switchedOut());
 
-    // Wake up CPU if it was idle
-    cpu->wakeCPU();
-
     auto &lb = lineBuffer[tid];
     auto it = std::find_if(
         lb.begin(), lb.end(), [&mem_req](const LineBufferEntry &e) {
             return e.req == mem_req && e.state == LineEntryState::Translating;
         });
+
+    // Wake up CPU if it was idle. Not for a lookahead request: no stage
+    // waits for it, and it is issued in a tick in which possibly no stage is
+    // active. Waking the CPU then would count the cycles it was idle again
+    // and run this tick a second time.
+    if (it == lb.end() || it->isDemand) {
+        cpu->wakeCPU();
+    }
 
     if (it == lb.end() || fetchStatus[tid] == TrapPending ||
         (it->isDemand && fetchStatus[tid] != ItlbWait)) {
@@ -1561,6 +1572,14 @@ Fetch::fetch(bool &status_change)
                     if ((num_ft < maxFTPerCycle) &&
                         (num_taken < maxTakenPredPerCycle)) {
                         curFT = ftq->readHead(tid);
+                        // The next fetch target may not contain the PC. On
+                        // x86 it can start inside the last instruction and
+                        // end there, if the BTB knows a branch at one of
+                        // its bytes. Then stop for this cycle. The next one
+                        // starts by checking the PC and resteers the BAC.
+                        if (curFT && !curFT->inRange(this_pc.instAddr())) {
+                            curFT = nullptr;
+                        }
                     }
                 } else {
                     // Poping the head FT was not successful. The BPU predicted
@@ -1662,6 +1681,10 @@ Fetch::recvReqRetry()
         // Access has been squashed since it was sent out.  Just clear
         // the cache being blocked.
         cacheBlocked = false;
+        // A drain may have waited for this only, with the CPU asleep.
+        if (cpu->isDraining()) {
+            cpu->wakeCPU();
+        }
     }
 }
 
