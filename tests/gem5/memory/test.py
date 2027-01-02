@@ -72,6 +72,17 @@ for name, params in simple_mem_params:
     )  # This tests for validity as well as performance
 
 gem5_verify_config(
+    name="queued-pf-page-cross",
+    verifiers=(),
+    config=joinpath(getcwd(), "queued-pf-page-cross.py"),
+    config_args=[
+        joinpath(config.base_dir, "tests/test-progs/hello/bin/x86/linux/hello")
+    ],
+    valid_isas=(constants.all_compiled_tag,),
+    length=constants.quick_tag,
+)
+
+gem5_verify_config(
     name="memtest",
     verifiers=(),  # No need for verfiers this will return non-zero on fail
     config=joinpath(getcwd(), "memtest-run.py"),
