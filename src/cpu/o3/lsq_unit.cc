@@ -1705,10 +1705,13 @@ LSQUnit::read(LSQRequest *request, ssize_t load_idx)
 
         // Cache maintenance instructions go down via the store
         // path but they carry no data and they shouldn't be
-        // considered for forwarding
+        // considered for forwarding. The same holds for stores that only
+        // check whether an address can be written (NO_ACCESS).
         if (store_size != 0 && !store_it->instruction()->strictlyOrdered() &&
             !(store_it->request()->mainReq() &&
-              store_it->request()->mainReq()->isCacheMaintenance())) {
+              (store_it->request()->mainReq()->isCacheMaintenance() ||
+               store_it->request()->mainReq()->getFlags().isSet(
+                   Request::NO_ACCESS)))) {
             assert(store_it->instruction()->effAddrValid());
 
             // Check if the store data is within the lower and upper bounds of
