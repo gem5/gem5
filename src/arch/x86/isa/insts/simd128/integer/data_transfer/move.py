@@ -69,8 +69,8 @@ def macroop MOVQ2DQ_XMM_MMX {
 };
 
 def macroop MOVDQA_XMM_XMM {
-    movfp xmml, xmmlm
-    movfp xmmh, xmmhm
+    movfp xmml, xmmlm, dataSize=8
+    movfp xmmh, xmmhm, dataSize=8
 };
 
 def macroop MOVDQA_XMM_M {
@@ -96,8 +96,8 @@ def macroop MOVDQA_P_XMM {
 };
 
 def macroop MOVDQU_XMM_XMM {
-    movfp xmml, xmmlm
-    movfp xmmh, xmmhm
+    movfp xmml, xmmlm, dataSize=8
+    movfp xmmh, xmmhm, dataSize=8
 };
 
 def macroop MOVDQU_XMM_M {
