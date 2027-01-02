@@ -224,16 +224,23 @@ MemDepUnit::insert(const DynInstPtr &inst)
         producing_stores.insert(std::end(producing_stores),
                                 std::begin(loadBarrierSNs),
                                 std::end(loadBarrierSNs));
-    } else if ((inst->isStore() || inst->isAtomic()) && hasStoreBarrier()) {
+    }
+    if ((inst->isStore() || inst->isAtomic()) && hasStoreBarrier()) {
         DPRINTF(MemDepUnit, "%d store barriers in flight\n",
                 storeBarrierSNs.size());
-        producing_stores.insert(std::end(producing_stores),
-                                std::begin(storeBarrierSNs),
-                                std::end(storeBarrierSNs));
-    } else {
-        InstSeqNum dep = depPred.checkInst(inst->pcState().instAddr());
-        if (dep != 0)
-            producing_stores.push_back(dep);
+        // A full fence belongs to both sets. An atomic must wait for
+        // it only once.
+        for (const auto sn : storeBarrierSNs) {
+            if (!inst->isAtomic() || !loadBarrierSNs.count(sn)) {
+                producing_stores.push_back(sn);
+            }
+        }
+    }
+
+    InstSeqNum dep = depPred.checkInst(inst->pcState().instAddr());
+    if (dep != 0 && std::find(producing_stores.begin(), producing_stores.end(),
+                              dep) == producing_stores.end()) {
+        producing_stores.push_back(dep);
     }
 
     std::vector<MemDepEntryPtr> store_entries;
