@@ -205,6 +205,11 @@ def operands {{
                 read_predicate='(ext & X86ISA::CfofMask) '
                 '!= X86ISA::CfofMask && (ext & X86ISA::CfofMask) != 0',
                 write_predicate='(ext & X86ISA::CfofMask) != 0'),
+        # Shifts and rotates keep CF and OF if the count is zero, so they
+        # read them whenever they write them.
+        'ShiftcfofBits': CCRegPred('X86ISA::cc_reg::Cfof', 61,
+                read_predicate='(ext & X86ISA::CfofMask) != 0',
+                write_predicate='(ext & X86ISA::CfofMask) != 0'),
         'PreddfBit':     CCRegPred('X86ISA::cc_reg::Df', 62,
                 read_predicate='false',
                 write_predicate='(ext & X86ISA::DFBit) != 0'),
