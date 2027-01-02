@@ -59,7 +59,7 @@ def macroop POP_P {
 
     rdip t7
     ld t1, ss, [1, t0, rsp], addressSize=ssz
-    cda seg, sib, disp
+    cda seg, riprel, disp
     addi rsp, rsp, dsz, dataSize=ssz
     st t1, seg, riprel, disp
 };
