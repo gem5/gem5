@@ -274,7 +274,7 @@ divLoopTop:
 # One byte version of signed division
 #
 
-divcode += """
+idivcode = """
 def macroop IDIV_B_%(suffix)s
 {
     # Negate dividend
@@ -284,6 +284,10 @@ def macroop IDIV_B_%(suffix)s
     sub t2, t2, t4
 
     %(readOp1)s
+
+    # Do the signs of the dividend and the divisor differ? ah is overwritten
+    # by the remainder below.
+    xor t9, ah, %(op1)s, dataSize=1
 
     #Find the sign of the divisor
     slli t0, %(op1)s, 1, flags=(ECF,), dataSize=1
@@ -315,7 +319,7 @@ divLoopTop:
     br label("divLoopTop"), flags=(nCEZF,)
 
     #Unload the answer
-    divq t5, dataSize=1
+    divqs t5, t5, t9, dataSize=1
     divr t6, dataSize=1
 
     # Fix up signs. The sign of the dividend is still lying around in ECF.
@@ -351,7 +355,7 @@ divLoopTop:
 # Signed division
 #
 
-divcode += """
+idivcode += """
 def macroop IDIV_%(suffix)s
 {
     # Negate dividend
@@ -361,6 +365,10 @@ def macroop IDIV_%(suffix)s
     sub t2, t2, t4
 
     %(readOp1)s
+
+    # Do the signs of the dividend and the divisor differ? rdx is overwritten
+    # by the remainder below.
+    xor t9, rdx, %(op1)s
 
     #Find the sign of the divisor
     slli t0, %(op1)s, 1, flags=(ECF,)
@@ -394,7 +402,7 @@ divLoopTop:
     br label("divLoopTop"), flags=(nCEZF,)
 
     #Unload the answer
-    divq t5
+    divqs t5, t5, t9
     divr t6
 
     # Fix up signs. The sign of the dividend is still lying around in ECF.
@@ -427,5 +435,12 @@ divLoopTop:
 """
 
 microcode += divcode % {"suffix": "R", "readOp1": "", "op1": "reg"}
-microcode += divcode % {"suffix": "M", "readOp1": sibRel % "t2", "op1": "t2"}
-microcode += divcode % {"suffix": "P", "readOp1": pcRel % "t2", "op1": "t2"}
+microcode += divcode % {"suffix": "M", "readOp1": sibRel % "t8", "op1": "t8"}
+microcode += divcode % {"suffix": "P", "readOp1": pcRel % "t8", "op1": "t8"}
+
+# idiv needs the divisor after it has written the remainder to ah or rdx, so
+# it keeps it in t8, also if it is a register.
+regCopy = "mov t8, t8, reg"
+microcode += idivcode % {"suffix": "R", "readOp1": regCopy, "op1": "t8"}
+microcode += idivcode % {"suffix": "M", "readOp1": sibRel % "t8", "op1": "t8"}
+microcode += idivcode % {"suffix": "P", "readOp1": pcRel % "t8", "op1": "t8"}

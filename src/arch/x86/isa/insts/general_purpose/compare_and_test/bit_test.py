@@ -53,7 +53,7 @@ def macroop BT_M_I {
 def macroop BT_P_I {
     rdip t7
     limm t1, imm, dataSize=asz
-    ld t1, seg, riprel, disp, dataSize=asz
+    ld t1, seg, riprel, disp
     sexti t0, t1, imm, flags=(CF,)
 };
 
@@ -61,8 +61,11 @@ def macroop BT_R_R {
     sext t0, reg, regm, flags=(CF,)
 };
 
+# With a register as the bit number, the word that holds the bit is found
+# from the signed value of the register at the operand size.
 def macroop BT_M_R {
-    srai t2, reg, 3, dataSize=asz
+    sexti t2, reg, "env.dataSize * 8 - 1", dataSize=8
+    srai t2, t2, 3, dataSize=asz
     srai t3, t2, ldsz, dataSize=asz
     lea t3, flatseg, [dsz, t3, base], dataSize=asz
     ld t1, seg, [scale, index, t3], disp
@@ -71,7 +74,8 @@ def macroop BT_M_R {
 
 def macroop BT_P_R {
     rdip t7
-    srai t2, reg, 3, dataSize=asz
+    sexti t2, reg, "env.dataSize * 8 - 1", dataSize=8
+    srai t2, t2, 3, dataSize=asz
     srai t3, t2, ldsz, dataSize=asz
     ld t1, seg, [dsz, t3, t7], disp
     sext t0, t1, reg, flags=(CF,)
@@ -141,7 +145,8 @@ def macroop BTC_R_R {
 };
 
 def macroop BTC_M_R {
-    srai t2, reg, 3, dataSize=asz
+    sexti t2, reg, "env.dataSize * 8 - 1", dataSize=8
+    srai t2, t2, 3, dataSize=asz
     srai t3, t2, ldsz, dataSize=asz
     lea t3, flatseg, [dsz, t3, base], dataSize=asz
     limm t4, 1
@@ -154,7 +159,8 @@ def macroop BTC_M_R {
 
 def macroop BTC_P_R {
     rdip t7, dataSize=asz
-    srai t2, reg, 3, dataSize=asz
+    sexti t2, reg, "env.dataSize * 8 - 1", dataSize=8
+    srai t2, t2, 3, dataSize=asz
     srai t3, t2, ldsz, dataSize=asz
     limm t4, 1
     rol t4, t4, reg
@@ -165,7 +171,8 @@ def macroop BTC_P_R {
 };
 
 def macroop BTC_LOCKED_M_R {
-    srai t2, reg, 3, dataSize=asz
+    sexti t2, reg, "env.dataSize * 8 - 1", dataSize=8
+    srai t2, t2, 3, dataSize=asz
     srai t3, t2, ldsz, dataSize=asz
     lea t3, flatseg, [dsz, t3, base], dataSize=asz
     limm t4, 1
@@ -180,7 +187,8 @@ def macroop BTC_LOCKED_M_R {
 
 def macroop BTC_LOCKED_P_R {
     rdip t7, dataSize=asz
-    srai t2, reg, 3, dataSize=asz
+    sexti t2, reg, "env.dataSize * 8 - 1", dataSize=8
+    srai t2, t2, 3, dataSize=asz
     srai t3, t2, ldsz, dataSize=asz
     limm t4, 1
     rol t4, t4, reg
@@ -253,7 +261,8 @@ def macroop BTR_R_R {
 };
 
 def macroop BTR_M_R {
-    srai t2, reg, 3, dataSize=asz
+    sexti t2, reg, "env.dataSize * 8 - 1", dataSize=8
+    srai t2, t2, 3, dataSize=asz
     srai t3, t2, ldsz, dataSize=asz
     lea t3, flatseg, [dsz, t3, base], dataSize=asz
     limm t4, "(uint64_t(-(2ULL)))"
@@ -266,7 +275,8 @@ def macroop BTR_M_R {
 
 def macroop BTR_P_R {
     rdip t7, dataSize=asz
-    srai t2, reg, 3, dataSize=asz
+    sexti t2, reg, "env.dataSize * 8 - 1", dataSize=8
+    srai t2, t2, 3, dataSize=asz
     srai t3, t2, ldsz, dataSize=asz
     limm t4, "(uint64_t(-(2ULL)))"
     rol t4, t4, reg
@@ -277,7 +287,8 @@ def macroop BTR_P_R {
 };
 
 def macroop BTR_LOCKED_M_R {
-    srai t2, reg, 3, dataSize=asz
+    sexti t2, reg, "env.dataSize * 8 - 1", dataSize=8
+    srai t2, t2, 3, dataSize=asz
     srai t3, t2, ldsz, dataSize=asz
     lea t3, flatseg, [dsz, t3, base], dataSize=asz
     limm t4, "(uint64_t(-(2ULL)))"
@@ -292,7 +303,8 @@ def macroop BTR_LOCKED_M_R {
 
 def macroop BTR_LOCKED_P_R {
     rdip t7, dataSize=asz
-    srai t2, reg, 3, dataSize=asz
+    sexti t2, reg, "env.dataSize * 8 - 1", dataSize=8
+    srai t2, t2, 3, dataSize=asz
     srai t3, t2, ldsz, dataSize=asz
     limm t4, "(uint64_t(-(2ULL)))"
     rol t4, t4, reg
@@ -365,7 +377,8 @@ def macroop BTS_R_R {
 };
 
 def macroop BTS_M_R {
-    srai t2, reg, 3, dataSize=asz
+    sexti t2, reg, "env.dataSize * 8 - 1", dataSize=8
+    srai t2, t2, 3, dataSize=asz
     srai t3, t2, ldsz, dataSize=asz
     lea t3, flatseg, [dsz, t3, base], dataSize=asz
     limm t4, 1
@@ -378,19 +391,20 @@ def macroop BTS_M_R {
 
 def macroop BTS_P_R {
     rdip t7, dataSize=asz
-    srai t2, reg, 3, dataSize=asz
+    sexti t2, reg, "env.dataSize * 8 - 1", dataSize=8
+    srai t2, t2, 3, dataSize=asz
     srai t3, t2, ldsz, dataSize=asz
-    lea t3, flatseg, [dsz, t3, base], dataSize=asz
     limm t4, 1
     rol t4, t4, reg
-    ldst t1, seg, [1, t3, t7], disp
+    ldst t1, seg, [dsz, t3, t7], disp
     sext t0, t1, reg, flags=(CF,)
     or t1, t1, t4
-    st t1, seg, [1, t3, t7], disp
+    st t1, seg, [dsz, t3, t7], disp
 };
 
 def macroop BTS_LOCKED_M_R {
-    srai t2, reg, 3, dataSize=asz
+    sexti t2, reg, "env.dataSize * 8 - 1", dataSize=8
+    srai t2, t2, 3, dataSize=asz
     srai t3, t2, ldsz, dataSize=asz
     lea t3, flatseg, [dsz, t3, base], dataSize=asz
     limm t4, 1
@@ -405,16 +419,16 @@ def macroop BTS_LOCKED_M_R {
 
 def macroop BTS_LOCKED_P_R {
     rdip t7, dataSize=asz
-    srai t2, reg, 3, dataSize=asz
+    sexti t2, reg, "env.dataSize * 8 - 1", dataSize=8
+    srai t2, t2, 3, dataSize=asz
     srai t3, t2, ldsz, dataSize=asz
-    lea t3, flatseg, [dsz, t3, base], dataSize=asz
     limm t4, 1
     rol t4, t4, reg
     mfence
-    ldstl t1, seg, [1, t3, t7], disp
+    ldstl t1, seg, [dsz, t3, t7], disp
     sext t0, t1, reg, flags=(CF,)
     or t1, t1, t4
-    stul t1, seg, [1, t3, t7], disp
+    stul t1, seg, [dsz, t3, t7], disp
     mfence
 };
 """

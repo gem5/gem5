@@ -352,17 +352,17 @@ end:
 };
 
 def macroop POPCNT_R_R {
-    popcnt reg, regm, reg, dataSize=8
+    popcnt reg, regm, reg, flags=(OF, SF, ZF, AF, PF, CF)
 };
 
 def macroop POPCNT_R_M {
     ld t1, seg, sib, disp
-    popcnt reg, t1, reg, dataSize=8
+    popcnt reg, t1, reg, flags=(OF, SF, ZF, AF, PF, CF)
 };
 
 def macroop POPCNT_R_P {
     rdip t7
     ld t1, seg, riprel, disp
-    popcnt reg, t1, reg, dataSize=8
+    popcnt reg, t1, reg, flags=(OF, SF, ZF, AF, PF, CF)
 };
 """

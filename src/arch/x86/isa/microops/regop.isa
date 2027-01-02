@@ -707,15 +707,44 @@ let {{
                 PredezfBit = PredezfBit & ~(ext & EZFBit);
         '''
 
+    # Unload the quotient of div, which has to fit the operand size. A 64 bit
+    # quotient that doesn't has already overflowed in the steps before.
     class Divq(RdRegOp):
         code = '''
-            if (Quotient != signedPick(Quotient, 0, dataSize)) {
+            if (Quotient > mask(dataSize * 8)) {
                 fault = std::make_shared<DivideError>();
             } else {
                 DestReg = merge(SrcReg1, dest, Quotient, dataSize);
             }
         '''
-        big_code = 'DestReg = Quotient & mask(dataSize * 8);'
+        big_code = '''
+            if (Quotient > mask(dataSize * 8)) {
+                fault = std::make_shared<DivideError>();
+            } else {
+                DestReg = Quotient & mask(dataSize * 8);
+            }
+        '''
+
+    # The same for idiv, which divides the magnitudes. The sign bit of op2
+    # says that the quotient is negative, and its magnitude may then be one
+    # larger.
+    class Divqs(BasicRegOp):
+        code = '''
+            if (Quotient > mask(dataSize * 8 - 1) +
+                    bits(op2, dataSize * 8 - 1)) {
+                fault = std::make_shared<DivideError>();
+            } else {
+                DestReg = merge(SrcReg1, dest, Quotient, dataSize);
+            }
+        '''
+        big_code = '''
+            if (Quotient > mask(dataSize * 8 - 1) +
+                    bits(op2, dataSize * 8 - 1)) {
+                fault = std::make_shared<DivideError>();
+            } else {
+                DestReg = Quotient & mask(dataSize * 8);
+            }
+        '''
 
     class Divr(RdRegOp):
         code = 'DestReg = merge(SrcReg1, dest, Remainder, dataSize);'
@@ -745,43 +774,44 @@ let {{
     class Sll(BasicRegOp):
         code = '''
             uint8_t shiftAmt = (op2 & ((dataSize == 8) ? mask(6) : mask(5)));
-            DestReg = merge(DestReg, dest, PSrcReg1 << shiftAmt, dataSize);
+            result = PSrcReg1 << shiftAmt;
+            DestReg = merge(DestReg, dest, result, dataSize);
             '''
         big_code = '''
             uint8_t shiftAmt = (op2 & ((dataSize == 8) ? mask(6) : mask(5)));
-            DestReg = (PSrcReg1 << shiftAmt) & mask(dataSize * 8);
+            DestReg = result = (PSrcReg1 << shiftAmt) & mask(dataSize * 8);
             '''
         flag_code = '''
             // If the shift amount is zero, no flags should be modified.
             if (shiftAmt) {
                 //Zero out any flags we might modify. This way we only have to
                 //worry about setting them.
-                PredcfofBits = PredcfofBits & ~(ext & (CFBit | OFBit));
+                ShiftcfofBits = ShiftcfofBits & ~(ext & (CFBit | OFBit));
                 PredecfBit = PredecfBit & ~(ext & ECFBit);
 
                 int CFBits = 0;
                 //Figure out if we -would- set the CF bits if requested.
                 if (shiftAmt <= dataSize * 8 &&
-                        bits(SrcReg1, dataSize * 8 - shiftAmt)) {
+                        bits(PSrcReg1, dataSize * 8 - shiftAmt)) {
                     CFBits = 1;
                 }
 
                 //If some combination of the CF bits need to be set, set them.
                 if ((ext & (CFBit | ECFBit)) && CFBits) {
-                    PredcfofBits = PredcfofBits | (ext & CFBit);
+                    ShiftcfofBits = ShiftcfofBits | (ext & CFBit);
                     PredecfBit = PredecfBit | (ext & ECFBit);
                 }
 
                 //Figure out what the OF bit should be.
                 if ((ext & OFBit) &&
-                        (CFBits ^ bits(DestReg, dataSize * 8 - 1))) {
-                    PredcfofBits = PredcfofBits | OFBit;
+                        (CFBits ^ bits(result, dataSize * 8 - 1))) {
+                    ShiftcfofBits = ShiftcfofBits | OFBit;
                 }
 
                 //Use the regular mechanisms to calculate the other flags.
                 uint64_t newFlags = genFlags(PredccFlagBits | PreddfBit |
                                 PredezfBit, ext & ~(CFBit | ECFBit | OFBit),
-                                DestReg, PSrcReg1, op2);
+                                result, PSrcReg1, op2);
 
                 PredezfBit = newFlags & EZFBit;
                 PreddfBit = newFlags & DFBit;
@@ -796,38 +826,38 @@ let {{
         code = '''
             uint8_t shiftAmt = (op2 & ((dataSize == 8) ? mask(6) : mask(5)));
             uint64_t logicalMask = mask(dataSize * 8 - shiftAmt);
-            DestReg = merge(DestReg, dest,
-                    (PSrcReg1 >> shiftAmt) & logicalMask, dataSize);
+            result = (PSrcReg1 >> shiftAmt) & logicalMask;
+            DestReg = merge(DestReg, dest, result, dataSize);
             '''
         big_code = '''
             uint8_t shiftAmt = (op2 & ((dataSize == 8) ? mask(6) : mask(5)));
             uint64_t logicalMask = mask(dataSize * 8 - shiftAmt);
-            DestReg = (PSrcReg1 >> shiftAmt) & logicalMask;
+            DestReg = result = (PSrcReg1 >> shiftAmt) & logicalMask;
             '''
         flag_code = '''
             // If the shift amount is zero, no flags should be modified.
             if (shiftAmt) {
                 //Zero out any flags we might modify. This way we only have to
                 //worry about setting them.
-                PredcfofBits = PredcfofBits & ~(ext & (CFBit | OFBit));
+                ShiftcfofBits = ShiftcfofBits & ~(ext & (CFBit | OFBit));
                 PredecfBit = PredecfBit & ~(ext & ECFBit);
 
                 //If some combination of the CF bits need to be set, set them.
                 if ((ext & (CFBit | ECFBit)) &&
                         shiftAmt <= dataSize * 8 &&
-                        bits(SrcReg1, shiftAmt - 1)) {
-                    PredcfofBits = PredcfofBits | (ext & CFBit);
+                        bits(PSrcReg1, shiftAmt - 1)) {
+                    ShiftcfofBits = ShiftcfofBits | (ext & CFBit);
                     PredecfBit = PredecfBit | (ext & ECFBit);
                 }
 
                 //Figure out what the OF bit should be.
-                if ((ext & OFBit) && bits(SrcReg1, dataSize * 8 - 1))
-                    PredcfofBits = PredcfofBits | OFBit;
+                if ((ext & OFBit) && bits(PSrcReg1, dataSize * 8 - 1))
+                    ShiftcfofBits = ShiftcfofBits | OFBit;
 
                 //Use the regular mechanisms to calculate the other flags.
                 uint64_t newFlags = genFlags(PredccFlagBits | PreddfBit |
                                 PredezfBit, ext & ~(CFBit | ECFBit | OFBit),
-                                DestReg, PSrcReg1, op2);
+                                result, PSrcReg1, op2);
 
                 PredezfBit = newFlags & EZFBit;
                 PreddfBit = newFlags & DFBit;
@@ -836,44 +866,41 @@ let {{
         '''
 
     class Sra(BasicRegOp):
-        # Because what happens to the bits shift -in- on a right shift
-        # is not defined in the C/C++ standard, we have to sign extend
-        # them manually to be sure.
+        # Shift the signed value of the operand. A count of its size or more
+        # leaves nothing but sign bits.
         code = '''
             uint8_t shiftAmt = (op2 & ((dataSize == 8) ? mask(6) : mask(5)));
-            uint64_t arithMask = (shiftAmt == 0) ? 0 :
-                -bits(PSrcReg1, dataSize * 8 - 1) << (dataSize * 8 - shiftAmt);
-            DestReg = merge(DestReg, dest,
-                    (PSrcReg1 >> shiftAmt) | arithMask, dataSize);
+            int64_t value = sext(PSrcReg1, dataSize * 8);
+            result = value >> std::min<int>(shiftAmt, dataSize * 8 - 1);
+            DestReg = merge(DestReg, dest, result, dataSize);
             '''
         big_code = '''
             uint8_t shiftAmt = (op2 & ((dataSize == 8) ? mask(6) : mask(5)));
-            uint64_t arithMask = (shiftAmt == 0) ? 0 :
-                -bits(PSrcReg1, dataSize * 8 - 1) << (dataSize * 8 - shiftAmt);
-            DestReg =
-                ((PSrcReg1 >> shiftAmt) | arithMask) & mask(dataSize * 8);
+            int64_t value = sext(PSrcReg1, dataSize * 8);
+            value >>= std::min<int>(shiftAmt, dataSize * 8 - 1);
+            DestReg = result = value & mask(dataSize * 8);
             '''
         flag_code = '''
             // If the shift amount is zero, no flags should be modified.
             if (shiftAmt) {
                 //Zero out any flags we might modify. This way we only have to
                 //worry about setting them.
-                PredcfofBits = PredcfofBits & ~(ext & (CFBit | OFBit));
+                ShiftcfofBits = ShiftcfofBits & ~(ext & (CFBit | OFBit));
                 PredecfBit = PredecfBit & ~(ext & ECFBit);
 
                 //If some combination of the CF bits need to be set, set them.
                 uint8_t effectiveShift =
                     (shiftAmt <= dataSize * 8) ? shiftAmt : (dataSize * 8);
                 if ((ext & (CFBit | ECFBit)) &&
-                        bits(SrcReg1, effectiveShift - 1)) {
-                    PredcfofBits = PredcfofBits | (ext & CFBit);
+                        bits(PSrcReg1, effectiveShift - 1)) {
+                    ShiftcfofBits = ShiftcfofBits | (ext & CFBit);
                     PredecfBit = PredecfBit | (ext & ECFBit);
                 }
 
                 //Use the regular mechanisms to calculate the other flags.
                 uint64_t newFlags = genFlags(PredccFlagBits | PreddfBit |
                                 PredezfBit, ext & ~(CFBit | ECFBit | OFBit),
-                                DestReg, PSrcReg1, op2);
+                                result, PSrcReg1, op2);
 
                 PredezfBit = newFlags & EZFBit;
                 PreddfBit = newFlags & DFBit;
@@ -889,35 +916,37 @@ let {{
             if (realShiftAmt) {
                 uint64_t top = PSrcReg1 << (dataSize * 8 - realShiftAmt);
                 uint64_t bottom = bits(PSrcReg1, dataSize * 8, realShiftAmt);
-                DestReg = merge(DestReg, dest, top | bottom, dataSize);
-            } else
-                DestReg = merge(DestReg, dest, DestReg, dataSize);
+                result = top | bottom;
+            } else {
+                result = PSrcReg1;
+            }
+            DestReg = merge(DestReg, dest, result, dataSize);
             '''
         flag_code = '''
             // If the shift amount is zero, no flags should be modified.
             if (shiftAmt) {
                 //Zero out any flags we might modify. This way we only have to
                 //worry about setting them.
-                PredcfofBits = PredcfofBits & ~(ext & (CFBit | OFBit));
+                ShiftcfofBits = ShiftcfofBits & ~(ext & (CFBit | OFBit));
                 PredecfBit = PredecfBit & ~(ext & ECFBit);
 
                 //Find the most and second most significant bits of the result.
-                int msb = bits(DestReg, dataSize * 8 - 1);
-                int smsb = bits(DestReg, dataSize * 8 - 2);
+                int msb = bits(result, dataSize * 8 - 1);
+                int smsb = bits(result, dataSize * 8 - 2);
                 //If some combination of the CF bits need to be set, set them.
                 if ((ext & (CFBit | ECFBit)) && msb) {
-                    PredcfofBits = PredcfofBits | (ext & CFBit);
+                    ShiftcfofBits = ShiftcfofBits | (ext & CFBit);
                     PredecfBit = PredecfBit | (ext & ECFBit);
                 }
 
                 //Figure out what the OF bit should be.
                 if ((ext & OFBit) && (msb ^ smsb))
-                    PredcfofBits = PredcfofBits | OFBit;
+                    ShiftcfofBits = ShiftcfofBits | OFBit;
 
                 //Use the regular mechanisms to calculate the other flags.
                 uint64_t newFlags = genFlags(PredccFlagBits | PreddfBit |
                                 PredezfBit, ext & ~(CFBit | ECFBit | OFBit),
-                                DestReg, PSrcReg1, op2);
+                                result, PSrcReg1, op2);
 
                 PredezfBit = newFlags & EZFBit;
                 PreddfBit = newFlags & DFBit;
@@ -938,9 +967,11 @@ let {{
                 uint64_t bottom = 0;
                 if (realShiftAmt != dataSize * 8)
                     bottom = bits(PSrcReg1, dataSize * 8 - 1, realShiftAmt);
-                DestReg = merge(DestReg, dest, top | bottom, dataSize);
-            } else
-                DestReg = merge(DestReg, dest, DestReg, dataSize);
+                result = top | bottom;
+            } else {
+                result = PSrcReg1;
+            }
+            DestReg = merge(DestReg, dest, result, dataSize);
             '''
         flag_code = '''
             // If the shift amount is zero, no flags should be modified.
@@ -948,26 +979,26 @@ let {{
                 int origCFBit = (cfofBits & CFBit) ? 1 : 0;
                 //Zero out any flags we might modify. This way we only have to
                 //worry about setting them.
-                PredcfofBits = PredcfofBits & ~(ext & (CFBit | OFBit));
+                ShiftcfofBits = ShiftcfofBits & ~(ext & (CFBit | OFBit));
                 PredecfBit = PredecfBit & ~(ext & ECFBit);
 
                 //Figure out what the OF bit should be.
                 if ((ext & OFBit) && (origCFBit ^
-                                      bits(SrcReg1, dataSize * 8 - 1))) {
-                    PredcfofBits = PredcfofBits | OFBit;
+                                      bits(PSrcReg1, dataSize * 8 - 1))) {
+                    ShiftcfofBits = ShiftcfofBits | OFBit;
                 }
                 //If some combination of the CF bits need to be set, set them.
                 if ((ext & (CFBit | ECFBit)) &&
                         (realShiftAmt == 0) ? origCFBit :
-                        bits(SrcReg1, realShiftAmt - 1)) {
-                    PredcfofBits = PredcfofBits | (ext & CFBit);
+                        bits(PSrcReg1, realShiftAmt - 1)) {
+                    ShiftcfofBits = ShiftcfofBits | (ext & CFBit);
                     PredecfBit = PredecfBit | (ext & ECFBit);
                 }
 
                 //Use the regular mechanisms to calculate the other flags.
                 uint64_t newFlags = genFlags(PredccFlagBits | PreddfBit |
                                 PredezfBit, ext & ~(CFBit | ECFBit | OFBit),
-                                DestReg, PSrcReg1, op2);
+                                result, PSrcReg1, op2);
 
                 PredezfBit = newFlags & EZFBit;
                 PreddfBit = newFlags & DFBit;
@@ -984,35 +1015,37 @@ let {{
                 uint64_t top = PSrcReg1 << realShiftAmt;
                 uint64_t bottom = bits(PSrcReg1, dataSize * 8 - 1,
                         dataSize * 8 - realShiftAmt);
-                DestReg = merge(DestReg, dest, top | bottom, dataSize);
-            } else
-                DestReg = merge(DestReg, dest, DestReg, dataSize);
+                result = top | bottom;
+            } else {
+                result = PSrcReg1;
+            }
+            DestReg = merge(DestReg, dest, result, dataSize);
             '''
         flag_code = '''
             // If the shift amount is zero, no flags should be modified.
             if (shiftAmt) {
                 //Zero out any flags we might modify. This way we only have to
                 //worry about setting them.
-                PredcfofBits = PredcfofBits & ~(ext & (CFBit | OFBit));
+                ShiftcfofBits = ShiftcfofBits & ~(ext & (CFBit | OFBit));
                 PredecfBit = PredecfBit & ~(ext & ECFBit);
 
                 //The CF bits, if set, would be set to the lsb of the result.
-                int lsb = DestReg & 0x1;
-                int msb = bits(DestReg, dataSize * 8 - 1);
+                int lsb = result & 0x1;
+                int msb = bits(result, dataSize * 8 - 1);
                 //If some combination of the CF bits need to be set, set them.
                 if ((ext & (CFBit | ECFBit)) && lsb) {
-                    PredcfofBits = PredcfofBits | (ext & CFBit);
+                    ShiftcfofBits = ShiftcfofBits | (ext & CFBit);
                     PredecfBit = PredecfBit | (ext & ECFBit);
                 }
 
                 //Figure out what the OF bit should be.
                 if ((ext & OFBit) && (msb ^ lsb))
-                    PredcfofBits = PredcfofBits | OFBit;
+                    ShiftcfofBits = ShiftcfofBits | OFBit;
 
                 //Use the regular mechanisms to calculate the other flags.
                 uint64_t newFlags = genFlags(PredccFlagBits | PreddfBit |
                                 PredezfBit, ext & ~(CFBit | ECFBit | OFBit),
-                                DestReg, PSrcReg1, op2);
+                                result, PSrcReg1, op2);
 
                 PredezfBit = newFlags & EZFBit;
                 PreddfBit = newFlags & DFBit;
@@ -1033,9 +1066,11 @@ let {{
                     bottom |= bits(PSrcReg1, dataSize * 8 - 1,
                             dataSize * 8 - realShiftAmt + 1);
                 }
-                DestReg = merge(DestReg, dest, top | bottom, dataSize);
-            } else
-                DestReg = merge(DestReg, dest, DestReg, dataSize);
+                result = top | bottom;
+            } else {
+                result = PSrcReg1;
+            }
+            DestReg = merge(DestReg, dest, result, dataSize);
             '''
         flag_code = '''
             // If the shift amount is zero, no flags should be modified.
@@ -1043,26 +1078,26 @@ let {{
                 int origCFBit = (cfofBits & CFBit) ? 1 : 0;
                 //Zero out any flags we might modify. This way we only have to
                 //worry about setting them.
-                PredcfofBits = PredcfofBits & ~(ext & (CFBit | OFBit));
+                ShiftcfofBits = ShiftcfofBits & ~(ext & (CFBit | OFBit));
                 PredecfBit = PredecfBit & ~(ext & ECFBit);
 
-                int msb = bits(DestReg, dataSize * 8 - 1);
-                int CFBits = bits(SrcReg1, dataSize * 8 - realShiftAmt);
+                int msb = bits(result, dataSize * 8 - 1);
+                int CFBits = bits(PSrcReg1, dataSize * 8 - realShiftAmt);
                 //If some combination of the CF bits need to be set, set them.
                 if ((ext & (CFBit | ECFBit)) &&
                         (realShiftAmt == 0) ? origCFBit : CFBits) {
-                    PredcfofBits = PredcfofBits | (ext & CFBit);
+                    ShiftcfofBits = ShiftcfofBits | (ext & CFBit);
                     PredecfBit = PredecfBit | (ext & ECFBit);
                 }
 
                 //Figure out what the OF bit should be.
                 if ((ext & OFBit) && (msb ^ CFBits))
-                    PredcfofBits = PredcfofBits | OFBit;
+                    ShiftcfofBits = ShiftcfofBits | OFBit;
 
                 //Use the regular mechanisms to calculate the other flags.
                 uint64_t newFlags = genFlags(PredccFlagBits | PreddfBit |
                                 PredezfBit, ext & ~(CFBit | ECFBit | OFBit),
-                                DestReg, PSrcReg1, op2);
+                                result, PSrcReg1, op2);
 
                 PredezfBit = newFlags & EZFBit;
                 PreddfBit = newFlags & DFBit;
@@ -1094,7 +1129,7 @@ let {{
             if (shiftAmt) {
                 //Zero out any flags we might modify. This way we only have to
                 //worry about setting them.
-                PredcfofBits = PredcfofBits & ~(ext & (CFBit | OFBit));
+                ShiftcfofBits = ShiftcfofBits & ~(ext & (CFBit | OFBit));
                 PredecfBit = PredecfBit & ~(ext & ECFBit);
                 int CFBits = 0;
 
@@ -1102,7 +1137,7 @@ let {{
                 if ((realShiftAmt == 0 &&
                         bits(DoubleBits, 0)) ||
                     (realShiftAmt <= dataBits &&
-                     bits(SrcReg1, dataBits - realShiftAmt)) ||
+                     bits(PSrcReg1, dataBits - realShiftAmt)) ||
                     (realShiftAmt > dataBits &&
                      bits(DoubleBits, 2 * dataBits - realShiftAmt))) {
                     CFBits = 1;
@@ -1110,19 +1145,19 @@ let {{
 
                 //If some combination of the CF bits need to be set, set them.
                 if ((ext & (CFBit | ECFBit)) && CFBits) {
-                    PredcfofBits = PredcfofBits | (ext & CFBit);
+                    ShiftcfofBits = ShiftcfofBits | (ext & CFBit);
                     PredecfBit = PredecfBit | (ext & ECFBit);
                 }
 
                 //Figure out what the OF bit should be.
-                if ((ext & OFBit) && (bits(SrcReg1, dataBits - 1) ^
+                if ((ext & OFBit) && (bits(PSrcReg1, dataBits - 1) ^
                                       bits(result, dataBits - 1)))
-                    PredcfofBits = PredcfofBits | OFBit;
+                    ShiftcfofBits = ShiftcfofBits | OFBit;
 
                 //Use the regular mechanisms to calculate the other flags.
                 uint64_t newFlags = genFlags(PredccFlagBits | PreddfBit |
                                 PredezfBit, ext & ~(CFBit | ECFBit | OFBit),
-                                DestReg, PSrcReg1, op2);
+                                result, PSrcReg1, op2);
 
                 PredezfBit = newFlags & EZFBit;
                 PreddfBit = newFlags & DFBit;
@@ -1160,7 +1195,7 @@ let {{
             if (shiftAmt) {
                 //Zero out any flags we might modify. This way we only have to
                 //worry about setting them.
-                PredcfofBits = PredcfofBits & ~(ext & (CFBit | OFBit));
+                ShiftcfofBits = ShiftcfofBits & ~(ext & (CFBit | OFBit));
                 PredecfBit = PredecfBit & ~(ext & ECFBit);
                 int CFBits = 0;
 
@@ -1168,7 +1203,7 @@ let {{
                 if ((realShiftAmt == 0 &&
                             bits(DoubleBits, dataBits - 1)) ||
                         (realShiftAmt <= dataBits &&
-                         bits(SrcReg1, realShiftAmt - 1)) ||
+                         bits(PSrcReg1, realShiftAmt - 1)) ||
                         (realShiftAmt > dataBits &&
                          bits(DoubleBits, realShiftAmt - dataBits - 1))) {
                     CFBits = 1;
@@ -1176,19 +1211,19 @@ let {{
 
                 //If some combination of the CF bits need to be set, set them.
                 if ((ext & (CFBit | ECFBit)) && CFBits) {
-                    PredcfofBits = PredcfofBits | (ext & CFBit);
+                    ShiftcfofBits = ShiftcfofBits | (ext & CFBit);
                     PredecfBit = PredecfBit | (ext & ECFBit);
                 }
 
                 //Figure out what the OF bit should be.
-                if ((ext & OFBit) && (bits(SrcReg1, dataBits - 1) ^
+                if ((ext & OFBit) && (bits(PSrcReg1, dataBits - 1) ^
                                       bits(result, dataBits - 1)))
-                    PredcfofBits = PredcfofBits | OFBit;
+                    ShiftcfofBits = ShiftcfofBits | OFBit;
 
                 //Use the regular mechanisms to calculate the other flags.
                 uint64_t newFlags = genFlags(PredccFlagBits | PreddfBit |
                                 PredezfBit, ext & ~(CFBit | ECFBit | OFBit),
-                                DestReg, PSrcReg1, op2);
+                                result, PSrcReg1, op2);
 
                 PredezfBit = newFlags & EZFBit;
                 PreddfBit = newFlags & DFBit;
