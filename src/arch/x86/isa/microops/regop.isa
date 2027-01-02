@@ -866,22 +866,19 @@ let {{
         '''
 
     class Sra(BasicRegOp):
-        # Because what happens to the bits shift -in- on a right shift
-        # is not defined in the C/C++ standard, we have to sign extend
-        # them manually to be sure.
+        # Shift the signed value of the operand. A count of its size or more
+        # leaves nothing but sign bits.
         code = '''
             uint8_t shiftAmt = (op2 & ((dataSize == 8) ? mask(6) : mask(5)));
-            uint64_t arithMask = (shiftAmt == 0) ? 0 :
-                -bits(PSrcReg1, dataSize * 8 - 1) << (dataSize * 8 - shiftAmt);
-            result = (PSrcReg1 >> shiftAmt) | arithMask;
+            int64_t value = sext(PSrcReg1, dataSize * 8);
+            result = value >> std::min<int>(shiftAmt, dataSize * 8 - 1);
             DestReg = merge(DestReg, dest, result, dataSize);
             '''
         big_code = '''
             uint8_t shiftAmt = (op2 & ((dataSize == 8) ? mask(6) : mask(5)));
-            uint64_t arithMask = (shiftAmt == 0) ? 0 :
-                -bits(PSrcReg1, dataSize * 8 - 1) << (dataSize * 8 - shiftAmt);
-            DestReg = result =
-                ((PSrcReg1 >> shiftAmt) | arithMask) & mask(dataSize * 8);
+            int64_t value = sext(PSrcReg1, dataSize * 8);
+            value >>= std::min<int>(shiftAmt, dataSize * 8 - 1);
+            DestReg = result = value & mask(dataSize * 8);
             '''
         flag_code = '''
             // If the shift amount is zero, no flags should be modified.
